@@ -154,6 +154,7 @@ internal sealed partial class SpicaKgApp : IHostedApp
             Y = _store.DesktopLyricsY >= 0 ? _store.DesktopLyricsY : null,
         }, _lyrics));
         SetupTray(services);
+        SetupMediaSession(services);
     }
 
     
@@ -165,6 +166,7 @@ internal sealed partial class SpicaKgApp : IHostedApp
     public void Update(in HostFrame frame)
     {
         UpdateTray();
+        DrainMediaCommands();
 
         if (Volatile.Read(ref _wakeFlag) == 1)
         {
@@ -204,6 +206,7 @@ internal sealed partial class SpicaKgApp : IHostedApp
         }
 
         _store.Update();
+        UpdateMediaSessionState();
         SpicaKgTheme.Use(frame.Scheme);
 
         if (_trace && frame.Index % 20 == 0 && _services is { } s)
@@ -234,6 +237,7 @@ internal sealed partial class SpicaKgApp : IHostedApp
 
     public void Shutdown()
     {
+        ShutdownMediaSession();
         ShutdownTray();
         _store.Flush(force: true);
         _audio?.Dispose();
