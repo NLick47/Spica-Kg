@@ -54,6 +54,7 @@ internal sealed partial class SpicaKgView
     private readonly AppStore _store;
     private readonly ViewAssets _assets;
     private readonly ViewContext _ctx;
+    private readonly Action<float, float, float, float, float, bool>? _requestThemeRift;
     private readonly AppWindowChrome _windowChrome = new();
     private readonly bool _offscreen;
     private readonly TableView _daily;
@@ -211,12 +212,14 @@ internal sealed partial class SpicaKgView
     private int _navIndex = -1;
     private PlayerState? _navPlayer;
 
-    public SpicaKgView(AppStore store, ViewAssets assets, bool offscreen)
+    public SpicaKgView(AppStore store, ViewAssets assets, bool offscreen,
+        Action<float, float, float, float, float, bool>? requestThemeRift = null)
     {
         _store = store;
         _assets = assets;
         _ctx = new ViewContext(store, assets);
         _offscreen = offscreen;
+        _requestThemeRift = requestThemeRift;
         _songTable = new SongTable(store, _ctx, OpenSongMenu);
         _daily = MakeTable(TableDailyId);
         _history = MakeTable(TableHistoryId);
@@ -996,9 +999,13 @@ internal sealed partial class SpicaKgView
         if (st.Clicked || st.Activated)
         {
             _store.SetThemeLight(!light);
-            
-            ui.RequestThemeWipe(0.9f,
-                light ? ThemeWipeDirection.BottomRightToTopLeft : ThemeWipeDirection.TopLeftToBottomRight);
+            if (ui.Context.AnimationsEnabled && !ui.Context.SystemReduceMotion)
+            {
+                if (light)
+                    _requestThemeRift?.Invoke(0.6f, btn.CenterX, btn.CenterY, 0f, 1f, true);
+                else
+                    _requestThemeRift?.Invoke(0.6f, btn.CenterX, btn.CenterY, 0f, 0f, false);
+            }
         }
     }
 

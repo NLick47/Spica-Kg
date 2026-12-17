@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Threading;
 using Spica.Abstractions;
 using Spica.Hosting;
+using Spica.Render;
 using Spica.Runtime;
 using SpicaKg.App;
 using SpicaKg.Backend;
@@ -42,6 +43,7 @@ internal sealed partial class SpicaKgApp : IHostedApp
     private ViewAssets _assets = null!;
     private DesktopLyrics? _lyrics;
     private IAudioPlayer? _audio;
+    private RiftThemeTransition? _pendingTransition;
     private int _wakeFlag;
     private bool _startupApplied;
 
@@ -134,7 +136,7 @@ internal sealed partial class SpicaKgApp : IHostedApp
         _store.CoverReady += _assets.Register;
         _store.Wake += () => Volatile.Write(ref _wakeFlag, 1);
         _store.Start();
-        _view = new SpicaKgView(_store, _assets, _headless);
+        _view = new SpicaKgView(_store, _assets, _headless, RequestThemeRift);
 
         
         _lyrics = new DesktopLyrics(_store);
@@ -215,10 +217,25 @@ internal sealed partial class SpicaKgApp : IHostedApp
 
     public void Draw(ref Ui ui) => _view.Draw(ref ui);
 
+    public IFrameTransition? TakeTransitionRequest()
+    {
+        var transition = _pendingTransition;
+        _pendingTransition = null;
+        return transition;
+    }
+
+    private void RequestThemeRift(float seconds, float originX, float originY,
+        float directionX, float directionY, bool targetDark)
+    {
+        _pendingTransition?.Dispose();
+        _pendingTransition = new RiftThemeTransition(seconds, originX, originY, directionX, directionY, targetDark);
+    }
+
     public void Shutdown()
     {
         _store.Flush(force: true);
         _audio?.Dispose();
+        _pendingTransition?.Dispose();
     }
 
     private static T? ParseEnum<T>(string variable) where T : struct, Enum
