@@ -1,0 +1,13 @@
+{
+  "coverCache": {
+    "cleanup": "auto",
+    "maxMB": 512,
+    "keepMB": 384,
+    "maxFiles": 3000,
+    "keepFiles": 2400,
+    "ttlDays": 180,
+    "recentProtectDays": 7,
+    "removeLegacy": true,
+    "verbose": false
+  }
+}

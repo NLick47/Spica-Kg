@@ -1,0 +1,6 @@
+# 私人 FM：登录后进入页面并加载推荐列表（侧栏同时显示私人 FM 和新建歌单）
+SPICA_KG_PAGE=Fm
+SPICA_KG_SIGNED_IN=1
+---
+wait:40
+shot:fm.bmp

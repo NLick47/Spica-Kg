@@ -1,0 +1,12 @@
+bin/
+obj/
+dist/
+.DS_Store
+.idea/
+*.user
+Glyphs*.txt
+.git.bak-*/
+.trae-html-share-packages/
+design/
+src/Spica-Kg/Data/snapshot-covers/
+tests/baselines/

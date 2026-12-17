@@ -1,0 +1,587 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Threading;
+using System.Threading.Tasks;
+using SpicaKg;
+using SpicaKg.App;
+using SpicaKg.Backend;
+using SpicaKg.Playback;
+
+internal static class Program
+{
+    private static int _failures;
+
+    private static void Check(bool ok, string name)
+    {
+        if (ok)
+        {
+            Console.WriteLine("ok   " + name);
+        }
+        else
+        {
+            Console.WriteLine("FAIL " + name);
+            _failures++;
+        }
+    }
+
+    private static int Main()
+    {
+        RestoredTrackResumesAtSavedPosition();
+        SeekDuringPrepareUpdatesTarget();
+        PauseDuringPrepareUsesIntent();
+        SeekWhilePlayingNeverBacktracks();
+        RestoredNearEndStartsFromZero();
+        SearchHistoryRules();
+        if (OperatingSystem.IsMacOS()) MacPlayerSeeksBeforePlaying();
+        Console.WriteLine(_failures == 0 ? "all playback tests passed" : $"{_failures} failure(s)");
+        return _failures == 0 ? 0 : 1;
+    }
+
+    private static Song MakeSong(int duration = 240) => new(
+        "id1", "Test Song", "Artist", "Album", duration, "", "320K", "", "", 0, false, "hash1");
+
+    private static LyricLine[] MakeLyrics() =>
+    [
+        new LyricLine(0, "line0"),
+        new LyricLine(100, "line100"),
+        new LyricLine(150, "line150"),
+        new LyricLine(200, "line200"),
+        new LyricLine(230, "line230"),
+    ];
+
+    private static AppStore NewStore(FakeBackend backend, ScriptedAudioPlayer audio, LocalState? saved = null)
+    {
+        var local = new MemoryLocalStateStore();
+        if (saved is not null) local.Save(saved);
+        var store = new AppStore(backend, new NullSessions(), local, audio);
+        store.Start();
+        WaitFor(store, () => store.Content == LoadState.Ready, "content ready");
+        return store;
+    }
+
+    private static void WaitFor(AppStore store, Func<bool> condition, string what, int timeoutMs = 3000)
+    {
+        var sw = Stopwatch.StartNew();
+        while (!condition())
+        {
+            if (sw.ElapsedMilliseconds > timeoutMs)
+                throw new TimeoutException($"等待超时：{what}");
+            Thread.Sleep(2);
+            store.Pump();
+        }
+        store.Pump();
+    }
+
+    private static void Step(AppStore store, int frames = 1)
+    {
+        for (int i = 0; i < frames; i++)
+        {
+            store.Update();
+            store.Pump();
+        }
+    }
+
+    private static void WaitStep(AppStore store, Func<bool> condition, string what, int timeoutMs = 3000)
+    {
+        var sw = Stopwatch.StartNew();
+        while (!condition())
+        {
+            if (sw.ElapsedMilliseconds > timeoutMs)
+                throw new TimeoutException($"等待超时：{what}");
+            Thread.Sleep(2);
+            Step(store);
+        }
+    }
+
+    
+    private static void RestoredTrackResumesAtSavedPosition()
+    {
+        var backend = new FakeBackend();
+        var song = MakeSong();
+        var saved = new LocalState([], [], PlayMode.Loop, 0.72f)
+        {
+            LastSongId = song.Id,
+            LastSong = song,
+            LastPosition = 134.6f,
+        };
+        var audio = new ScriptedAudioPlayer();
+        var store = NewStore(backend, audio, saved);
+        var player = store.Player!;
+
+        Check(player.Playing == 0 && MathF.Abs(player.Position - 134.6f) < 0.001f
+            && !player.IsPlaying && !player.Loading, "退出恢复后停在保存位置但不自动出声");
+        Check(audio.LoadCount == 0, "退出恢复不会提前加载音频");
+
+        store.TogglePlay();
+        Check(player.Loading && player.IsPlaying, "点播放后进入播放准备状态");
+        WaitFor(store, () => audio.LoadCount == 1, "加载音频");
+        Check(audio.LastStartAt is { } start && Math.Abs(start - 134.6) < 0.001, "加载目标等于保存位置");
+        Check(audio.LastAutoPlay == true, "加载期间保持播放意图");
+
+        bool alwaysSynced = true;
+        bool reachedPlaying = false;
+        for (int i = 0; i < 60; i++)
+        {
+            Step(store);
+            if (MathF.Abs(player.Position - (float)audio.Position) > 0.002f) alwaysSynced = false;
+            if (player.LyricIndex() != ExpectedLyric(audio.Position)) alwaysSynced = false;
+            if (audio.State == PlaybackState.Playing && !reachedPlaying)
+                reachedPlaying = audio.Position >= 134.6;
+        }
+        Check(alwaysSynced, "加载到播放的每一帧歌词时间都等于音频时间");
+        Check(reachedPlaying && player.Position > 134.6f, "播放从保存位置继续前进");
+    }
+
+    
+    private static void SeekDuringPrepareUpdatesTarget()
+    {
+        var backend = new FakeBackend { HoldUrl = true };
+        var audio = new ScriptedAudioPlayer();
+        var store = NewStore(backend, audio);
+        store.Play(0);
+        Step(store, 2);
+        Check(store.Player!.Position == 0f && audio.LoadCount == 0, "取地址中尚未加载音频");
+
+        store.Seek(50f);
+        Check(MathF.Abs(store.Player.Position - 50f) < 0.001f, "取地址中拖动进度立即改变唯一时间");
+        Check(audio.LoadCount == 0, "取地址中只记录目标，不直接操作音频");
+
+        backend.ReleaseUrl();
+        WaitFor(store, () => audio.LoadCount == 1, "URL 到达后加载音频");
+        Check(audio.LastStartAt is { } start && Math.Abs(start - 50) < 0.001, "加载目标是最新的拖动位置");
+        Check(audio.LastAutoPlay == true, "拖动进度不改变播放意图");
+        Step(store, 40);
+        Check(audio.State == PlaybackState.Playing && store.Player.Position >= 50f, "从最新目标位置开始出声");
+    }
+
+    private static void PauseDuringPrepareUsesIntent()
+    {
+        var backend = new FakeBackend { HoldUrl = true };
+        var audio = new ScriptedAudioPlayer();
+        var store = NewStore(backend, audio);
+        store.Play(0);
+        Step(store, 1);
+        store.TogglePlay(); 
+        Check(!store.Player!.IsPlaying && store.Player.Loading, "取地址中可以取消自动播放意图");
+        backend.ReleaseUrl();
+        WaitFor(store, () => audio.LoadCount == 1, "URL 到达");
+        Check(audio.LastAutoPlay == false, "取消自动播放后不直接出声");
+        Step(store, 20);
+        Check(audio.State == PlaybackState.Paused && !store.Player.IsPlaying && !store.Player.Loading,
+            "加载完成后停在起点且不播放");
+        store.TogglePlay();
+        Step(store, 10);
+        Check(audio.State == PlaybackState.Playing && store.Player.IsPlaying, "再次点播放从暂停位置继续");
+    }
+
+    
+    private static void SeekWhilePlayingNeverBacktracks()
+    {
+        var backend = new FakeBackend();
+        var audio = new ScriptedAudioPlayer { ReadyFrames = 2, SeekFrames = 4 };
+        var store = NewStore(backend, audio);
+        store.Play(0);
+        WaitStep(store, () => audio.State == PlaybackState.Playing, "开始播放");
+        Step(store, 10);
+        var player = store.Player!;
+        float before = player.Position;
+        Check(before > 0f, "播放进度在前进");
+
+        store.Seek(200f);
+        bool synced = MathF.Abs(player.Position - (float)audio.Position) < 0.001f && MathF.Abs(player.Position - 200f) < 0.001f;
+        bool backtracked = false;
+        bool resumed = false;
+        for (int i = 0; i < 30; i++)
+        {
+            Step(store);
+            if (MathF.Abs(player.Position - (float)audio.Position) > 0.002f) synced = false;
+            if (player.LyricIndex() != ExpectedLyric(audio.Position)) synced = false;
+            if (player.Position < 200f - 0.002f) backtracked = true;
+            if (audio.State == PlaybackState.Playing && audio.Position > 200.05) resumed = true;
+        }
+        Check(synced, "拖动后的每一帧歌词时间都等于音频时间");
+        Check(!backtracked, "定位过程中时间不会跳回旧位置");
+        Check(resumed, "定位完成后从目标位置继续播放");
+    }
+
+    private static void RestoredNearEndStartsFromZero()
+    {
+        var backend = new FakeBackend(60);
+        var song = backend.Song;
+        var saved = new LocalState([], [], PlayMode.Loop, 0.72f)
+        {
+            LastSongId = song.Id,
+            LastSong = song,
+            LastPosition = 59.8f,
+        };
+        var audio = new ScriptedAudioPlayer();
+        var store = NewStore(backend, audio, saved);
+        store.TogglePlay();
+        WaitFor(store, () => audio.LoadCount == 1, "恢复位置接近结尾时加载音频");
+        Check(audio.LastStartAt is { } start && Math.Abs(start) < 0.001, "恢复位置接近结尾时从头播放");
+    }
+
+    
+    private static void SearchHistoryRules()
+    {
+        var backend = new FakeBackend();
+        var saved = new LocalState([], [], PlayMode.Loop, 0.72f)
+        {
+            SearchHistory = ["  alpha  ", "ALPHA", "", "beta", "gamma", "d4", "d5", "d6", "d7", "d8", "d9", "d10", "d11"],
+        };
+        var local = new MemoryLocalStateStore();
+        local.Save(saved);
+        var store = new AppStore(backend, new NullSessions(), local, new ScriptedAudioPlayer());
+        store.Start();
+        WaitFor(store, () => store.Content == LoadState.Ready, "content ready");
+
+        Check(store.SearchHistory.Length == 10
+            && store.SearchHistory[0] == "alpha"
+            && store.SearchHistory[1] == "beta"
+            && store.SearchHistory[9] == "d10",
+            "启动时整理搜索历史：去空白、去重、只留最近 10 条");
+
+        store.Search(" ALPHA ");
+        WaitFor(store, () => store.Player!.SearchKeyword == "ALPHA" && !store.Player.SearchLoading, "搜索完成");
+        Check(store.SearchHistory.Length == 10
+            && store.SearchHistory[0] == "ALPHA"
+            && store.SearchHistory[1] == "beta"
+            && store.SearchHistory[9] == "d10",
+            "重复搜索忽略大小写移到最前，不新增重复项");
+
+        store.Search("新词");
+        WaitFor(store, () => store.Player!.SearchKeyword == "新词" && !store.Player.SearchLoading, "新词搜索完成");
+        Check(store.SearchHistory.Length == 10
+            && store.SearchHistory[0] == "新词"
+            && store.SearchHistory[1] == "ALPHA"
+            && store.SearchHistory[9] == "d9",
+            "新搜索放在最前，超过 10 条丢弃最旧的");
+
+        store.Flush(force: true);
+        var persisted = local.Load().SearchHistory;
+        Check(persisted.Length == 10 && persisted[0] == "新词", "搜索历史随本机状态落盘");
+
+        string path = Path.Combine(Path.GetTempPath(), $"spica-search-history-{Environment.ProcessId}.json");
+        try
+        {
+            var file = new FileLocalStateStore(path);
+            file.Save(saved with { SearchHistory = persisted });
+            var loaded = file.Load();
+            Check(loaded.SearchHistory.Length == 10 && loaded.SearchHistory[0] == "新词",
+                "搜索历史写入状态文件后可读回");
+        }
+        finally
+        {
+            try { File.Delete(path); } catch { }
+        }
+
+        store.ClearSearchHistory();
+        Check(store.SearchHistory.Length == 0, "清空搜索历史");
+        store.Flush(force: true);
+        Check(local.Load().SearchHistory.Length == 0, "清空后的搜索历史落盘");
+    }
+
+    private static int ExpectedLyric(double position)
+    {
+        var lines = MakeLyrics();
+        int k = 0;
+        for (int i = 0; i < lines.Length; i++)
+            if (lines[i].Time <= position) k = i;
+        return k;
+    }
+
+    
+    private static void MacPlayerSeeksBeforePlaying()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"spica-playback-test-{Environment.ProcessId}.wav");
+        try
+        {
+            WriteSilentWav(path, seconds: 3, sampleRate: 8000);
+            using var player = new MacAudioPlayer();
+            player.Load(new Uri(path).AbsoluteUri, 3.0, 1.2, autoPlay: true);
+            Check(Math.Abs(player.Position - 1.2) < 0.001, "mac 播放器加载即报告目标位置");
+            bool sawPlaying = false;
+            bool jumpedBack = false;
+            bool syncedDuringLoading = true;
+            var sw = Stopwatch.StartNew();
+            while (sw.ElapsedMilliseconds < 2500)
+            {
+                player.Pump();
+                if (player.State == PlaybackState.Playing)
+                {
+                    sawPlaying = true;
+                    if (player.Position < 1.195) jumpedBack = true;
+                }
+                else if (player.State == PlaybackState.Loading)
+                {
+                    if (Math.Abs(player.Position - 1.2) > 0.001) syncedDuringLoading = false;
+                }
+                if (sawPlaying && player.Position > 1.35) break;
+                Thread.Sleep(8);
+            }
+            Check(sawPlaying && !jumpedBack, "mac 定位完成后才播放，不先从头出声再跳");
+            Check(syncedDuringLoading, "mac 加载定位期间位置保持目标值");
+
+            player.Seek(0.4);
+            Check(Math.Abs(player.Position - 0.4) < 0.001, "mac 拖动后立即报告目标位置");
+            bool leakedOldPosition = false;
+            bool resumedFromTarget = false;
+            sw.Restart();
+            while (sw.ElapsedMilliseconds < 1800)
+            {
+                player.Pump();
+                if (player.State == PlaybackState.Playing || player.State == PlaybackState.Loading)
+                {
+                    if (player.Position > 0.9) leakedOldPosition = true;
+                    if (player.State == PlaybackState.Playing && player.Position > 0.55) resumedFromTarget = true;
+                }
+                if (resumedFromTarget) break;
+                Thread.Sleep(8);
+            }
+            Check(!leakedOldPosition, "mac 定位过程中不会停在旧位置播放");
+            Check(resumedFromTarget, "mac 定位完成后从目标位置继续播放");
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine("FAIL mac player test: " + ex.Message);
+            _failures++;
+        }
+        finally
+        {
+            try { File.Delete(path); } catch { }
+        }
+    }
+
+    private static void WriteSilentWav(string path, int seconds, int sampleRate)
+    {
+        int dataBytes = seconds * sampleRate * 2;
+        using var writer = new BinaryWriter(File.Create(path));
+        writer.Write("RIFF"u8.ToArray());
+        writer.Write(36 + dataBytes);
+        writer.Write("WAVE"u8.ToArray());
+        writer.Write("fmt "u8.ToArray());
+        writer.Write(16);
+        writer.Write((short)1);
+        writer.Write((short)1);
+        writer.Write(sampleRate);
+        writer.Write(sampleRate * 2);
+        writer.Write((short)2);
+        writer.Write((short)16);
+        writer.Write("data"u8.ToArray());
+        writer.Write(dataBytes);
+        writer.Write(new byte[dataBytes]);
+    }
+}
+
+
+internal sealed class ScriptedAudioPlayer : IAudioPlayer
+{
+    public PlaybackState State { get; private set; } = PlaybackState.Idle;
+    public string? Error => null;
+    public double Position { get; private set; }
+    public double Duration { get; private set; }
+    public float Volume { get; set; } = 0.72f;
+
+    public int ReadyFrames = 3;
+    public int SeekFrames = 2;
+    public int LoadCount;
+    public double? LastStartAt;
+    public bool? LastAutoPlay;
+    public int SeekCount;
+
+    private bool _wantPlaying;
+    private bool _positioned;
+    private int _readyIn;
+    private int _seekIn;
+    private double _seekTarget;
+
+    public void Load(string url, double durationHint, double startAt, bool autoPlay)
+    {
+        LoadCount++;
+        LastStartAt = startAt;
+        LastAutoPlay = autoPlay;
+        Duration = durationHint;
+        Position = startAt;
+        State = PlaybackState.Loading;
+        _wantPlaying = autoPlay;
+        _positioned = startAt <= 0.0005;
+        _readyIn = ReadyFrames;
+        _seekIn = _positioned ? 0 : SeekFrames;
+        _seekTarget = startAt;
+    }
+
+    public void Play()
+    {
+        _wantPlaying = true;
+        if (State == PlaybackState.Paused) State = PlaybackState.Playing;
+    }
+
+    public void Pause()
+    {
+        _wantPlaying = false;
+        if (State == PlaybackState.Playing) State = PlaybackState.Paused;
+    }
+
+    public void Seek(double seconds)
+    {
+        SeekCount++;
+        Position = seconds;
+        if (State == PlaybackState.Idle) return;
+        if (_readyIn > 0)
+        {
+            _seekTarget = seconds;
+            _positioned = seconds <= 0.0005;
+            return;
+        }
+        if (State == PlaybackState.Ended && _wantPlaying) State = PlaybackState.Playing;
+        _seekTarget = seconds;
+        _seekIn = SeekFrames;
+        _positioned = false;
+        State = PlaybackState.Loading;
+    }
+
+    public void Stop()
+    {
+        State = PlaybackState.Idle;
+        Position = 0;
+        _wantPlaying = false;
+        _positioned = false;
+    }
+
+    public void Pump()
+    {
+        if (State == PlaybackState.Idle || State == PlaybackState.Ended || State == PlaybackState.Failed) return;
+        if (_readyIn > 0)
+        {
+            _readyIn--;
+            if (_readyIn > 0) return;
+            if (!_positioned)
+            {
+                _seekIn = SeekFrames;
+                if (SeekFrames > 0) return;
+                Position = _seekTarget;
+                _positioned = true;
+            }
+            State = _wantPlaying ? PlaybackState.Playing : PlaybackState.Paused;
+            return;
+        }
+        if (!_positioned)
+        {
+            if (_seekIn > 0)
+            {
+                _seekIn--;
+                if (_seekIn > 0) return;
+            }
+            Position = _seekTarget;
+            _positioned = true;
+            State = _wantPlaying ? PlaybackState.Playing : PlaybackState.Paused;
+            return;
+        }
+        if (State != PlaybackState.Playing) return;
+        Position += 0.016;
+        if (Duration > 0 && Position >= Duration)
+        {
+            Position = Duration;
+            State = PlaybackState.Ended;
+        }
+    }
+
+    public void Dispose() => Stop();
+}
+
+internal sealed class FakeBackend : IMusicBackend
+{
+    private TaskCompletionSource<string?>? _urlGate;
+    public bool HoldUrl
+    {
+        get => _urlGate is not null;
+        set
+        {
+            if (value) _urlGate = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+            else _urlGate = null;
+        }
+    }
+
+    public string Name => "fake";
+
+    public FakeBackend(int duration = 240)
+        => Song = new Song("id1", "Test Song", "Artist", "Album", duration, "", "320K", "", "", 0, false, "hash1");
+
+    public Song Song { get; }
+
+    public void ReleaseUrl()
+    {
+        var gate = _urlGate;
+        _urlGate = null;
+        gate?.TrySetResult("http://fake/audio");
+    }
+
+    public Task<QrLoginTicket> CreateQrLoginAsync(CancellationToken ct = default) => throw new NotImplementedException();
+    public Task<QrLoginStatus> PollQrLoginAsync(string key, CancellationToken ct = default) => throw new NotImplementedException();
+    public Task<AuthSession?> RestoreAsync(AuthSession session, CancellationToken ct = default) => Task.FromResult<AuthSession?>(null);
+    public Task SignOutAsync(CancellationToken ct = default) => Task.CompletedTask;
+
+    public Task<Catalog> GetCatalogAsync(CancellationToken ct = default) => Task.FromResult(new Catalog(
+        [Song], [], [], [], [], [], new Dictionary<string, LyricLine[]>()));
+
+    public Task<DiscoverChannel[]> GetDiscoverChannelsAsync(CancellationToken ct = default)
+        => Task.FromResult(Array.Empty<DiscoverChannel>());
+    public Task<DiscoverChannel[]> GetDiscoverChannelsAsync(int start, int count, int songsPerChannel, CancellationToken ct = default)
+        => Task.FromResult(Array.Empty<DiscoverChannel>());
+
+    public Task<string?> FetchCoverAsync(string cover, int pixels, CancellationToken ct = default) => Task.FromResult<string?>(null);
+
+    public Task<Playlist[]> GetRecommendedPlaylistsAsync(CancellationToken ct = default) => Task.FromResult(Array.Empty<Playlist>());
+    public Task<Playlist[]> GetUserPlaylistsAsync(CancellationToken ct = default) => Task.FromResult(Array.Empty<Playlist>());
+    public Task<RankData> GetRanksAsync(CancellationToken ct = default) => Task.FromResult(new RankData([], []));
+    public Task<RankData> GetRanksAsync(int start, int count, int pageSize, CancellationToken ct = default) => Task.FromResult(new RankData([], []));
+    public Task<HistoryEntry[]> GetPlayHistoryAsync(CancellationToken ct = default) => Task.FromResult(Array.Empty<HistoryEntry>());
+    public Task<string[]> GetLikedSongIdsAsync(CancellationToken ct = default) => Task.FromResult(Array.Empty<string>());
+
+    public Task<DailyRecommend> GetDailyRecommendAsync(CancellationToken ct = default)
+        => Task.FromResult(new DailyRecommend("date", "title", [Song]));
+
+    public Task<PersonalFmResult> GetPersonalFmAsync(string mode = "normal", string action = "play", Song? current = null,
+        int playtimeSeconds = 0, bool isOverplay = false, int remainCount = 0, CancellationToken ct = default)
+        => throw new NotImplementedException();
+
+    public Task<string?> GetPlayUrlAsync(Song song, string quality, CancellationToken ct = default)
+        => _urlGate is { } gate ? gate.Task : Task.FromResult<string?>("http://fake/audio");
+
+    public Task<LyricLine[]> GetLyricsAsync(Song song, CancellationToken ct = default)
+        => Task.FromResult(new[]
+        {
+            new LyricLine(0, "line0"), new LyricLine(100, "line100"), new LyricLine(150, "line150"),
+            new LyricLine(200, "line200"), new LyricLine(230, "line230"),
+        });
+
+    public Task<Song[]> SearchAsync(string keyword, CancellationToken ct = default) => Task.FromResult(Array.Empty<Song>());
+    public Task<Playlist[]> SearchPlaylistsAsync(string keyword, CancellationToken ct = default) => Task.FromResult(Array.Empty<Playlist>());
+    public Task<Album[]> SearchAlbumsAsync(string keyword, CancellationToken ct = default) => Task.FromResult(Array.Empty<Album>());
+    public Task<Artist[]> SearchArtistsAsync(string keyword, CancellationToken ct = default) => Task.FromResult(Array.Empty<Artist>());
+    public Task<string[]> GetSearchTipsAsync(string keyword, CancellationToken ct = default) => throw new NotImplementedException();
+    public Task<string[]> GetHotSearchAsync(CancellationToken ct = default) => throw new NotImplementedException();
+    public Task<Song[]> GetPlaylistSongsAsync(Playlist playlist, CancellationToken ct = default) => throw new NotImplementedException();
+    public Task<string?> GetPlaylistCoverAsync(Playlist playlist, CancellationToken ct = default) => Task.FromResult<string?>(null);
+    public Task<bool> SetLikedAsync(Song song, bool liked, CancellationToken ct = default) => throw new NotImplementedException();
+    public Task<Playlist?> CreatePlaylistAsync(string name, CancellationToken ct = default) => throw new NotImplementedException();
+    public Task AddSongToPlaylistAsync(Playlist playlist, Song song, CancellationToken ct = default) => throw new NotImplementedException();
+    public Task RemoveSongFromPlaylistAsync(Playlist playlist, Song song, CancellationToken ct = default) => throw new NotImplementedException();
+    public Task<Playlist?> CollectPlaylistAsync(Playlist playlist, CancellationToken ct = default) => throw new NotImplementedException();
+    public Task UncollectPlaylistAsync(Playlist playlist, CancellationToken ct = default) => throw new NotImplementedException();
+    public Task DeletePlaylistAsync(Playlist playlist, CancellationToken ct = default) => throw new NotImplementedException();
+    public Task ReportPlayedAsync(Song song, DateTimeOffset playedAt, CancellationToken ct = default) => Task.CompletedTask;
+    public Task<AlbumDetail> GetAlbumAsync(string albumId, CancellationToken ct = default) => throw new NotImplementedException();
+    public Task CollectAlbumAsync(Album album, CancellationToken ct = default) => throw new NotImplementedException();
+    public Task UncollectAlbumAsync(Album album, CancellationToken ct = default) => throw new NotImplementedException();
+    public Task<ArtistDetail> GetArtistAsync(string artistId, CancellationToken ct = default) => throw new NotImplementedException();
+}
+
+internal sealed class NullSessions : ISessionStore
+{
+    public Task<AuthSession?> LoadAsync(CancellationToken ct = default) => Task.FromResult<AuthSession?>(null);
+    public Task SaveAsync(AuthSession session, CancellationToken ct = default) => Task.CompletedTask;
+    public Task ClearAsync(CancellationToken ct = default) => Task.CompletedTask;
+}

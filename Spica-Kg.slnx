@@ -1,0 +1,24 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Spica-Kg/Spica-Kg.csproj" />
+  </Folder>
+  <Folder Name="/SpicaUI/">
+    <Project Path="SpicaUI/src/Spica.Abstractions/Spica.Abstractions.csproj" />
+    <Project Path="SpicaUI/src/Spica.Native.Sdl/Spica.Native.Sdl.csproj" />
+    <Project Path="SpicaUI/src/Spica.Runtime/Spica.Runtime.csproj" />
+    <Project Path="SpicaUI/src/Spica.Widgets/Spica.Widgets.csproj" />
+    <Project Path="SpicaUI/src/Spica.Text/Spica.Text.csproj" />
+    <Project Path="SpicaUI/src/Spica.Render/Spica.Render.csproj" />
+    <Project Path="SpicaUI/src/Spica.Render.Sdl/Spica.Render.Sdl.csproj" />
+    <Project Path="SpicaUI/src/Spica.Platform/Spica.Platform.csproj" />
+    <Project Path="SpicaUI/src/Spica.Platform.Fonts/Spica.Platform.Fonts.csproj" />
+    <Project Path="SpicaUI/src/Spica.Hosting/Spica.Hosting.csproj" />
+    <Project Path="SpicaUI/src/Spica.Recording/Spica.Recording.csproj" />
+    <Project Path="SpicaUI/src/Spica.GlyphGen/Spica.GlyphGen.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/CacheTests/SpicaKg.CacheTests.csproj" />
+    <Project Path="tests/PlaybackTests/SpicaKg.PlaybackTests.csproj" />
+    <Project Path="tests/WireTests/SpicaKg.WireTests.csproj" />
+  </Folder>
+</Solution>

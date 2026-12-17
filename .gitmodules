@@ -1,0 +1,3 @@
+[submodule "SpicaUI"]
+	path = SpicaUI
+	url = https://github.com/NLick47/SpicaUI.git

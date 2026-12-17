@@ -1,0 +1,635 @@
+using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Threading;
+using System.Threading.Tasks;
+using SpicaKg.Backend;
+using SpicaKg.Playback;
+
+namespace SpicaKg.App;
+
+public sealed partial class AppStore
+{
+    
+
+    
+    public void Update()
+    {
+        _clock.Tick();
+        var player = Player;
+        if (player is null) return;
+        if (!ReferenceEquals(player, PlayerState.Empty) && Content == LoadState.Ready)
+        {
+            EnsurePageData(player);
+            if (player.Page == Page.Discover && !_discoverRestStarted
+                && _channelsState == LoadState.Ready
+                && _recommendedPlaylistsState == LoadState.Ready
+                && _ranksState == LoadState.Ready)
+                StartDiscoverRest(player, _generation);
+        }
+
+        if (_clock.Failed)
+        {
+            Notice = _clock.Error ?? "播放失败";
+            _clock.Hold(_clock.Position);
+        }
+        else if (_clock.Ended)
+        {
+            GoNext(manual: false);
+        }
+
+        if (_localDirty && Environment.TickCount64 - _lastLocalSave > 1000) Flush();
+
+        
+        if (!_historyUploadSent && _historyUploadTrack >= 0
+            && player.Playing == _historyUploadTrack && IsSignedIn)
+        {
+            var song = player[_historyUploadTrack];
+            if (song.Source.Length > 0)
+            {
+                float threshold = MathF.Min(15f, MathF.Max(3f, song.Duration * 0.25f));
+                if (player.Position >= threshold)
+                {
+                    _historyUploadSent = true;
+                    var at = DateTimeOffset.Now;
+                    _ = Task.Run(async () =>
+                    {
+                        try
+                        {
+                            await _backend.ReportPlayedAsync(song, at).ConfigureAwait(false);
+                        }
+                        catch (Exception ex)
+                        {
+                            Console.Error.WriteLine($"[Store] cloud history report failed: {ex.Message}");
+                        }
+                    });
+                }
+            }
+        }
+    }
+
+    public void Play(int track) => StartTrack(track);
+
+    
+    public void SetQuality(string quality)
+    {
+        var player = Player;
+        if (player is null) return;
+        string tier = QualityTier.Normalize(quality);
+        if (player.Quality == tier) return;
+        player.Quality = tier;
+        _localDirty = true;
+        if (player.Playing >= 0) StartTrack(player.Playing, keepPosition: true, play: player.IsPlaying, keepHistory: true);
+    }
+
+    
+    public void PlayAll(ReadOnlySpan<int> tracks)
+    {
+        var player = Player;
+        if (player is null) return;
+        int first = player.PlayAll(tracks);
+        if (first >= 0) StartTrack(first);
+    }
+
+    
+    public void PlayFrom(ReadOnlySpan<int> tracks, int index)
+    {
+        var player = Player;
+        if (player is null) return;
+        int track = player.PlayFrom(tracks, index);
+        if (track >= 0) StartTrack(track);
+    }
+
+    public void TogglePlay()
+    {
+        var player = Player;
+        if (player is null) return;
+        if (player.Playing < 0)
+        {
+            
+            if (player.Daily.Count > 0) Play(player.Daily[0]);
+            return;
+        }
+
+        if (_clock.IsPreparing)
+        {
+            
+            if (_clock.IsPlaying) _clock.Pause();
+            else _clock.Play();
+            _localDirty = true;
+            return;
+        }
+        if (_clock.IsLive)
+        {
+            if (_clock.Ended)
+            {
+                
+                _clock.Hold(0f);
+                StartTrack(player.Playing, keepPosition: false, play: true);
+            }
+            else if (_clock.IsPlaying)
+            {
+                _clock.Pause();
+            }
+            else
+            {
+                _clock.Play();
+            }
+            _localDirty = true;
+            return;
+        }
+        
+        if (player.Current.Duration > 0 && _clock.Position >= player.Current.Duration - 0.5f)
+            _clock.Hold(0f);
+        StartTrack(player.Playing, keepPosition: _clock.Position > 0f, play: true);
+        _localDirty = true;
+    }
+
+    public void Next() => GoNext(manual: true);
+
+    private void GoNext(bool manual)
+    {
+        var player = Player;
+        if (player is null || player.Playing < 0) return;
+        int track = player.TakeNext(manual);
+        if (track < 0)
+        {
+            if (!manual) _clock.Hold(player.Current.Duration);
+            else Notice = "已经是最后一首";
+            return;
+        }
+        
+        if (track == player.Playing && _clock.IsLive)
+        {
+            _clock.Seek(0f);
+            _clock.Play();
+            _localDirty = true;
+            return;
+        }
+        StartTrack(track);
+    }
+
+    public void Prev()
+    {
+        var player = Player;
+        if (player is null || player.Playing < 0) return;
+        if (player.Position > 3f)
+        {
+            Seek(0f);
+            return;
+        }
+        int track = player.TakePrev();
+        if (track >= 0) StartTrack(track);
+    }
+
+    
+    public void Seek(float seconds)
+    {
+        var player = Player;
+        if (player is null || player.Playing < 0) return;
+        float duration = player.Current.Duration;
+        float target = duration > 0f ? Math.Clamp(seconds, 0f, duration) : MathF.Max(0f, seconds);
+        _clock.Seek(target);
+        _localDirty = true;
+    }
+
+    public void SeekBy(float delta)
+    {
+        if (Player is { } player) Seek(player.Position + delta);
+    }
+
+    public void PlayNext(int track)
+    {
+        var player = Player;
+        if (player is null || (uint)track >= (uint)player.SongCount) return;
+        if (track == player.Playing)
+        {
+            Notice = "这首歌正在播放";
+            return;
+        }
+        player.PlayNext(track);
+        _localDirty = true;
+    }
+
+    public void AddToQueue(int track)
+    {
+        if (Player is not { } player || !player.Enqueue(track)) return;
+        _localDirty = true;
+    }
+
+    public void RemoveQueueAt(int index)
+    {
+        if (Player is not { } player || !player.RemoveQueueAt(index)) return;
+        _localDirty = true;
+    }
+
+    public void MoveQueue(int from, int to)
+    {
+        if (Player is not { } player || !player.MoveQueue(from, to)) return;
+        _localDirty = true;
+    }
+
+    public void ClearQueue()
+    {
+        if (Player is not { } player || player.QueueCount == 0) return;
+        player.ClearQueue();
+        _localDirty = true;
+    }
+
+    public void PlayQueueAt(int index)
+    {
+        if (Player is not { } player) return;
+        int track = player.TakeQueueAt(index);
+        if (track >= 0) StartTrack(track);
+        _localDirty = true;
+    }
+
+    public void SetPlaylistSort(int sort)
+    {
+        if (Player is not { } player) return;
+        if (player.PlaylistSort == Math.Clamp(sort, 0, 3)) return;
+        player.SetPlaylistSort(sort);
+        _localDirty = true;
+    }
+
+    public void EnsurePersonalFm()
+    {
+        var player = Player;
+        if (player is null || !IsSignedIn || player.FmLoading || player.FmLoaded) return;
+        LoadPersonalFm(playWhenLoaded: false);
+    }
+
+    public void RefreshPersonalFm()
+    {
+        if (Player is null || !IsSignedIn) return;
+        LoadPersonalFm(playWhenLoaded: false);
+    }
+
+    public void SetPersonalFmMode(int mode, bool playWhenLoaded = false)
+    {
+        var player = Player;
+        if (player is null || !IsSignedIn) return;
+        mode = Math.Clamp(mode, 0, 2);
+        if (player.FmMode == mode && player.FmLoaded && !player.FmLoading) return;
+        player.FmMode = mode;
+        LoadPersonalFm(playWhenLoaded);
+    }
+
+    public void PlayPersonalFm()
+    {
+        var player = Player;
+        if (player is null || !IsSignedIn) return;
+        if (player.FmSongs.Count > 0)
+        {
+            PlayAll(player.FmSongs.Tracks);
+            return;
+        }
+        if (!player.FmLoading) LoadPersonalFm(playWhenLoaded: true);
+    }
+
+    public void DislikePersonalFm()
+    {
+        var player = Player;
+        if (player is null || !IsSignedIn || player.Playing < 0) return;
+        int at = player.FmSongs.IndexOf(player.Playing);
+        if (at < 0)
+        {
+            Notice = "当前没有在播放私人 FM 歌曲";
+            return;
+        }
+        var current = player[player.Playing];
+        var fallback = new List<Song>();
+        for (int i = at + 1; i < player.FmSongs.Count; i++) fallback.Add(player[player.FmSongs[i]]);
+        for (int i = 0; i < at; i++) fallback.Add(player[player.FmSongs[i]]);
+        int remain = Math.Max(0, player.FmSongs.Count - at - 1);
+        int mode = player.FmMode;
+        int request = ++_fmRequest;
+        player.FmLoading = true;
+        player.FmError = null;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                var result = await _backend.GetPersonalFmAsync(FmModeApi(mode), "garbage", current, 0, false, remain)
+                    .ConfigureAwait(false);
+                Post(() =>
+                {
+                    if (request != _fmRequest || !ReferenceEquals(player, Player)) return;
+                    player.FmLoading = false;
+                    var songs = new List<Song>();
+                    foreach (var song in result.Songs)
+                    {
+                        if (LikeKeyOf(song) == LikeKeyOf(current)) continue;
+                        if (songs.Exists(x => LikeKeyOf(x) == LikeKeyOf(song))) continue;
+                        songs.Add(song);
+                    }
+                    if (songs.Count == 0) songs.AddRange(fallback);
+                    player.SetFmSongs(songs.ToArray());
+                    if (player.FmSongs.Count > 0) PlayAll(player.FmSongs.Tracks);
+                    else Notice = "暂时没有新的私人 FM 推荐";
+                });
+            }
+            catch (Exception ex)
+            {
+                Post(() =>
+                {
+                    if (request != _fmRequest || !ReferenceEquals(player, Player)) return;
+                    player.FmLoading = false;
+                    Notice = Describe(ex);
+                });
+            }
+        });
+    }
+
+    private void LoadPersonalFm(bool playWhenLoaded)
+    {
+        var player = Player;
+        if (player is null || !IsSignedIn) return;
+        int request = ++_fmRequest;
+        int mode = player.FmMode;
+        player.FmLoading = true;
+        player.FmError = null;
+        player.FmLoaded = false;
+        string apiMode = FmModeApi(mode);
+        Run(async ct =>
+        {
+            var result = await _backend.GetPersonalFmAsync(apiMode, "play", null, 0, false, 0, ct).ConfigureAwait(false);
+            return () =>
+            {
+                if (request != _fmRequest || !ReferenceEquals(player, Player)) return;
+                player.FmLoading = false;
+                player.FmError = null;
+                player.FmMode = ParseFmMode(result.Mode, mode);
+                player.SetFmSongs(result.Songs);
+                foreach (var song in result.Songs)
+                    if (song.Cover.Length > 0) RequestCover(song.Cover, CoverSlot.Small);
+                if (playWhenLoaded && player.FmSongs.Count > 0) PlayAll(player.FmSongs.Tracks);
+            };
+        }, ex =>
+        {
+            if (request != _fmRequest || !ReferenceEquals(player, Player)) return;
+            player.FmLoading = false;
+            player.FmLoaded = true;
+            player.FmError = Describe(ex);
+        });
+    }
+
+    private static string FmModeApi(int mode) => mode switch
+    {
+        1 => "small",
+        2 => "peak",
+        _ => "normal",
+    };
+
+    private static int ParseFmMode(string? mode, int fallback) => mode?.ToLowerInvariant() switch
+    {
+        "small" => 1,
+        "peak" => 2,
+        "normal" => 0,
+        _ => fallback,
+    };
+
+    private static string LikeKeyOf(Song song) => song.Source.Length > 0 ? song.Source : song.Id;
+
+    public void SetVolume(float volume)
+    {
+        var player = Player;
+        if (player is null) return;
+        player.Volume = Math.Clamp(volume, 0f, 1f);
+        _audio.Volume = player.Volume;
+        _localDirty = true;
+    }
+
+    public void CycleMode()
+    {
+        if (Player is not { } player) return;
+        player.CycleMode();
+        _localDirty = true;
+    }
+
+    
+    
+    public void ToggleLike(int track)
+    {
+        if (Player is not { } player || (uint)track >= (uint)player.SongCount) return;
+        bool target = !player.IsLiked(track);
+        player.SetLiked(track, target);
+        _localDirty = true;
+        if (player[track].Source.Length == 0 || !IsSignedIn) return;
+
+        var song = player[track];
+        int generation = _generation;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                bool confirmed = await _backend.SetLikedAsync(song, target).ConfigureAwait(false);
+                if (confirmed == target) return;
+                Post(() =>
+                {
+                    if (generation != _generation || !ReferenceEquals(player, Player)) return;
+                    int at = player.IndexOf(song.Id);
+                    if (at >= 0) player.SetLiked(at, confirmed);
+                    _localDirty = true;
+                });
+            }
+            catch (Exception ex)
+            {
+                Post(() =>
+                {
+                    if (generation != _generation || !ReferenceEquals(player, Player)) return;
+                    int at = player.IndexOf(song.Id);
+                    
+                    if (at >= 0 && player.IsLiked(at) == target) player.SetLiked(at, !target);
+                    _localDirty = true;
+                    Notice = Describe(ex);
+                });
+            }
+        });
+    }
+
+    public void SetSidebarCollapsed(bool collapsed)
+    {
+        if (SidebarCollapsed == collapsed) return;
+        SidebarCollapsed = collapsed;
+        _localDirty = true;
+    }
+
+    
+    public void SetLyricsPanel(bool open)
+    {
+        if (LyricsPanel == open) return;
+        LyricsPanel = open;
+        _localDirty = true;
+    }
+
+    
+    public void SetLyricsTranslation(bool on)
+    {
+        if (LyricsTranslation == on) return;
+        LyricsTranslation = on;
+        _localDirty = true;
+    }
+
+    public void SetDesktopLyrics(bool on)
+    {
+        if (DesktopLyrics == on) return;
+        DesktopLyrics = on;
+        _localDirty = true;
+    }
+
+    
+    public void SetDesktopLyricsLocked(bool locked)
+    {
+        if (DesktopLyricsLocked == locked) return;
+        DesktopLyricsLocked = locked;
+        _localDirty = true;
+    }
+
+    public void SetDesktopLyricsPosition(int x, int y)
+    {
+        if (DesktopLyricsX == x && DesktopLyricsY == y) return;
+        DesktopLyricsX = x;
+        DesktopLyricsY = y;
+        _localDirty = true;
+    }
+
+    
+    public void SetThemeLight(bool light)
+    {
+        if (ThemeLight == light) return;
+        ThemeLight = light;
+        _localDirty = true;
+    }
+
+    
+    public string? TakeNotice()
+    {
+        string? notice = Notice;
+        Notice = null;
+        return notice;
+    }
+
+    
+    
+    public void Flush(bool force = false)
+    {
+        var player = Player;
+        if (player is null || (!force && !_localDirty)) return;
+        _localDirty = false;
+        _lastLocalSave = Environment.TickCount64;
+        bool playing = player.Playing >= 0;
+        var queueSongs = new Song[player.QueueCount];
+        for (int i = 0; i < queueSongs.Length; i++) queueSongs[i] = player[player.Queue[i]];
+        _local.Save(new LocalState(player.HistoryEntries, player.LikedIds, player.Mode, player.Volume)
+        {
+            FavoritePlaylists = player.FavoriteIds,
+            FavoriteAlbums = player.FavoriteAlbumIds,
+            SearchHistory = _searchHistory,
+            SidebarCollapsed = SidebarCollapsed,
+            LyricsPanel = LyricsPanel,
+            LyricsTranslation = LyricsTranslation,
+            DesktopLyrics = DesktopLyrics,
+            DesktopLyricsLocked = DesktopLyricsLocked,
+            DesktopLyricsX = DesktopLyricsX,
+            DesktopLyricsY = DesktopLyricsY,
+            ThemeLight = ThemeLight,
+            Quality = player.Quality,
+            PlaylistSort = player.PlaylistSort,
+            LastSongId = playing ? player.Current.Id : "",
+            LastSong = playing ? player.Current : null,
+            LastPosition = playing ? player.Position : 0f,
+            QueueSongs = queueSongs,
+        });
+    }
+
+    private void StartTrack(int track, bool keepPosition = false, bool play = true, bool keepHistory = false)
+    {
+        var player = Player;
+        if (player is null || (uint)track >= (uint)player.SongCount) return;
+
+        float position = keepPosition ? _clock.Position : 0f;
+        player.SetPlaying(track);
+        _clock.Begin(position, play);
+        int request = ++_trackRequest;
+
+        var song = player[track];
+        string quality = player.Quality;
+        bool needLyrics = !player.HasLyrics(track);
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                string? url = await _backend.GetPlayUrlAsync(song, quality).ConfigureAwait(false);
+                Post(() =>
+                {
+                    if (request != _trackRequest || !ReferenceEquals(player, Player)) return;
+                    if (url is null)
+                    {
+                        _clock.CancelPrepare();
+                        Notice = $"「{song.Title}」暂时无法播放" + (SkipUnplayable() ? "，已跳到下一首" : "");
+                        return;
+                    }
+                    _unplayable = 0;
+                    _clock.Attach(url, song.Duration);
+
+                    
+                    if (!keepHistory)
+                    {
+                        player.AddHistory(song, DateTimeOffset.Now);
+                        _historyUploadTrack = track;
+                        _historyUploadSent = false;
+                    }
+                    _localDirty = true;
+                    RequestCover(song.Cover, CoverSlot.Large);
+                });
+                
+                if (url is not null && needLyrics && request == _trackRequest && ReferenceEquals(player, Player))
+                    FetchLyrics(player, song, track, request);
+            }
+            catch (Exception ex)
+            {
+                Post(() =>
+                {
+                    if (request != _trackRequest || !ReferenceEquals(player, Player)) return;
+                    _clock.CancelPrepare();
+                    Notice = Describe(ex) + (SkipUnplayable() ? "，已跳到下一首" : "");
+                });
+            }
+        });
+    }
+
+    
+    
+    private bool SkipUnplayable()
+    {
+        var player = Player;
+        if (player is null || ++_unplayable >= 4) return false;
+        int track = player.TakeNext(manual: true);
+        if (track < 0 || track == player.Playing) return false;
+        StartTrack(track);
+        return true;
+    }
+
+    private void FetchLyrics(PlayerState player, Song song, int track, int request)
+    {
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                var lines = await _backend.GetLyricsAsync(song).ConfigureAwait(false);
+                if (lines.Length == 0) return;
+                Post(() =>
+                {
+                    if (request == _trackRequest && ReferenceEquals(player, Player)) player.SetLyrics(track, lines);
+                });
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine($"[Store] lyrics failed: {ex.Message}");
+            }
+        });
+    }
+
+}

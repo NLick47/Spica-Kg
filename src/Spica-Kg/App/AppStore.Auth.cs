@@ -1,0 +1,139 @@
+using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Threading;
+using System.Threading.Tasks;
+using SpicaKg.Backend;
+using SpicaKg.Playback;
+
+namespace SpicaKg.App;
+
+public sealed partial class AppStore
+{
+    
+
+    
+    public void Start()
+    {
+        _prefs = _local.Load();
+        SidebarCollapsed = _prefs.SidebarCollapsed;
+        LyricsPanel = _prefs.LyricsPanel;
+        LyricsTranslation = _prefs.LyricsTranslation;
+        DesktopLyrics = _prefs.DesktopLyrics;
+        DesktopLyricsLocked = _prefs.DesktopLyricsLocked;
+        DesktopLyricsX = _prefs.DesktopLyricsX;
+        DesktopLyricsY = _prefs.DesktopLyricsY;
+        ThemeLight = _prefs.ThemeLight;
+        _searchHistory = NormalizeSearchHistory(_prefs.SearchHistory);
+
+        Run(async _ =>
+        {
+            
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+            var ct = timeout.Token;
+            var saved = await _sessions.LoadAsync(ct).ConfigureAwait(false);
+            var session = saved is null ? null : await _backend.RestoreAsync(saved, ct).ConfigureAwait(false);
+            return () =>
+            {
+                Auth = session;
+                if (session is not null) RequestAvatar(session);
+                LoadContent();
+            };
+        }, _ => LoadContent());
+    }
+
+    
+    public void StartQrLogin()
+    {
+        int generation = ++_qrGeneration;
+        Qr = null;
+        QrLoading = true;
+        QrError = null;
+        QrMessage = null;
+        QrState = QrLoginState.WaitingScan;
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                var ticket = await _backend.CreateQrLoginAsync().ConfigureAwait(false);
+                Post(() =>
+                {
+                    if (generation != _qrGeneration) return;
+                    Qr = ticket;
+                    QrLoading = false;
+                });
+
+                while (generation == Volatile.Read(ref _qrGeneration))
+                {
+                    
+                    var status = await _backend.PollQrLoginAsync(ticket.Key).ConfigureAwait(false);
+                    Post(() => ApplyQr(status, generation));
+                    if (status.State is QrLoginState.Expired or QrLoginState.Success) break;
+                    await Task.Delay(QrPollMs).ConfigureAwait(false);
+                }
+            }
+            catch (Exception ex)
+            {
+                Post(() =>
+                {
+                    if (generation != _qrGeneration) return;
+                    QrLoading = false;
+                    QrError = Describe(ex);
+                });
+            }
+        });
+    }
+
+    
+    public void StopQrLogin()
+    {
+        _qrGeneration++;
+        Qr = null;
+        QrLoading = false;
+        QrError = null;
+        QrMessage = null;
+    }
+
+    private void ApplyQr(QrLoginStatus status, int generation)
+    {
+        if (generation != _qrGeneration) return;
+        QrState = status.State;
+        QrMessage = status.Message;
+        if (status.State == QrLoginState.Success && status.Session is not null) SignIn(status.Session);
+    }
+
+    
+    public void SignOut()
+    {
+        if (Auth is null) return;
+        Flush();
+        StopQrLogin();
+        Auth = null;
+        var leaving = Task.Run(async () =>
+        {
+            try
+            {
+                await _backend.SignOutAsync().ConfigureAwait(false);
+                await _sessions.ClearAsync().ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine($"[Store] sign-out failed: {ex.Message}");
+            }
+        });
+        LoadContent(leaving);
+    }
+
+    public void Reload() => LoadContent();
+
+    private void SignIn(AuthSession session)
+    {
+        StopQrLogin();
+        Auth = session;
+        RequestAvatar(session);
+        _ = _sessions.SaveAsync(session);
+        LoadContent();
+    }
+
+}

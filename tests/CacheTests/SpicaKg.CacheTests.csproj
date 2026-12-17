@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>SpicaKg.CacheTests</RootNamespace>
+    <AssemblyName>SpicaKg.CacheTests</AssemblyName>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <IsAotCompatible>false</IsAotCompatible>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../src/Spica-Kg/Backend/Kugou/CoverCacheOptions.cs" Link="CoverCacheOptions.cs" />
+    <Compile Include="../../src/Spica-Kg/Backend/Kugou/CoverCacheJanitor.cs" Link="CoverCacheJanitor.cs" />
+  </ItemGroup>
+</Project>

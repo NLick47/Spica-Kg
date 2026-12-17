@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>SpicaKg.WireTests</RootNamespace>
+    <AssemblyName>SpicaKg.WireTests</AssemblyName>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <IsAotCompatible>false</IsAotCompatible>
+  </PropertyGroup>
+  <ItemGroup>
+    
+    <Compile Include="../../src/Spica-Kg/Backend/Models.cs" Link="Models.cs" />
+    <Compile Include="../../src/Spica-Kg/Backend/IMusicBackend.cs" Link="IMusicBackend.cs" />
+    <Compile Include="../../src/Spica-Kg/Backend/Kugou/KugouProtocol.cs" Link="KugouProtocol.cs" />
+    <Compile Include="../../src/Spica-Kg/Backend/Kugou/KugouWireSession.cs" Link="KugouWireSession.cs" />
+    <Compile Include="../../src/Spica-Kg/Backend/Kugou/CoverCacheOptions.cs" Link="CoverCacheOptions.cs" />
+    <Compile Include="../../src/Spica-Kg/Backend/Kugou/CoverCacheJanitor.cs" Link="CoverCacheJanitor.cs" />
+    <Compile Include="../../src/Spica-Kg/Backend/Kugou/KugouMusicBackend.cs" Link="KugouMusicBackend.cs" />
+    <Compile Include="../../src/Spica-Kg/Backend/QualityTier.cs" Link="QualityTier.cs" />
+    <PackageReference Include="QRCoder" Version="1.6.0" />
+    <PackageReference Include="StbImageSharp" Version="2.30.15" />
+    <None Include="rsa_vector.txt" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="jpeg_vector.txt" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

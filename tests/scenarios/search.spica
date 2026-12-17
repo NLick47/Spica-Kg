@@ -1,0 +1,2 @@
+# 搜索态：回车前就把关键词灌进搜索框（中文单字，覆盖 fallback 字形）
+SPICA_KG_SEARCH=星

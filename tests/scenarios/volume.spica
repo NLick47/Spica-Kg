@@ -1,0 +1,7 @@
+# 音量面板：点播放条右下的音量按钮 (691, 697)，等面板淡入后截图。
+# 详情页那个同名面板锚在 ui.Anchor("detail-volume") 上，这个场景锚在 "player-volume"。
+---
+wait:30
+click:691:697
+wait:40
+shot:volume.bmp

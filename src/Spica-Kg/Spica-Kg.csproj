@@ -1,0 +1,42 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>SpicaKg</RootNamespace>
+    <AssemblyName>Spica-Kg</AssemblyName>
+    <PublishAot Condition="'$(PublishAot)' == ''">false</PublishAot>
+    <StripSymbols>true</StripSymbols>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(RuntimeIdentifier)' == 'win-x64'">
+    <OutputType>WinExe</OutputType>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="QRCoder" Version="1.6.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../SpicaUI/src/Spica.Abstractions/Spica.Abstractions.csproj" />
+    <ProjectReference Include="../../SpicaUI/src/Spica.Runtime/Spica.Runtime.csproj" />
+    <ProjectReference Include="../../SpicaUI/src/Spica.Widgets/Spica.Widgets.csproj" />
+    <ProjectReference Include="../../SpicaUI/src/Spica.Render/Spica.Render.csproj" />
+    <ProjectReference Include="../../SpicaUI/src/Spica.Platform/Spica.Platform.csproj" />
+    <ProjectReference Include="../../SpicaUI/src/Spica.Native.Sdl/Spica.Native.Sdl.csproj" />
+    <ProjectReference Include="../../SpicaUI/src/Spica.Hosting/Spica.Hosting.csproj" />
+    <ProjectReference Include="../../SpicaUI/src/Spica.Text/Spica.Text.csproj" />
+    <ProjectReference Include="../../SpicaUI/src/Spica.GlyphGen/Spica.GlyphGen.csproj"
+                      OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(Configuration)' == 'Debug' or '$(Configuration)' == ''">
+    <ProjectReference Include="../../SpicaUI/src/Spica.Recording/Spica.Recording.csproj" />
+  </ItemGroup>
+
+  <Import Project="../../SpicaUI/build/Spica.Native.targets" />
+
+  <ItemGroup>
+    <AdditionalFiles Include="Glyphs*.txt" />
+    <None Include="../../config.example.json" Link="config.example.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Data/*.json" Link="Data/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

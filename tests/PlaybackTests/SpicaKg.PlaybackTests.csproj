@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>SpicaKg.PlaybackTests</RootNamespace>
+    <AssemblyName>SpicaKg.PlaybackTests</AssemblyName>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <IsAotCompatible>false</IsAotCompatible>
+  </PropertyGroup>
+  <ItemGroup>
+    
+    <Compile Include="../../src/Spica-Kg/App/AppStore.cs" Link="AppStore.cs" />
+    <Compile Include="../../src/Spica-Kg/App/AppStore.*.cs" Link="App/%(Filename)%(Extension)" />
+    <Compile Include="../../src/Spica-Kg/App/LocalState.cs" Link="LocalState.cs" />
+    <Compile Include="../../src/Spica-Kg/App/PlayerState.cs" Link="PlayerState.cs" />
+    <Compile Include="../../src/Spica-Kg/App/PlayerState.*.cs" Link="%(Filename)%(Extension)" />
+    <Compile Include="../../src/Spica-Kg/Backend/QualityTier.cs" Link="QualityTier.cs" />
+    <Compile Include="../../src/Spica-Kg/Backend/Models.cs" Link="Models.cs" />
+    <Compile Include="../../src/Spica-Kg/Backend/IMusicBackend.cs" Link="IMusicBackend.cs" />
+    <Compile Include="../../src/Spica-Kg/Backend/FileSessionStore.cs" Link="FileSessionStore.cs" />
+    <Compile Include="../../src/Spica-Kg/Playback/IAudioPlayer.cs" Link="IAudioPlayer.cs" />
+    <Compile Include="../../src/Spica-Kg/Playback/PlaybackClock.cs" Link="PlaybackClock.cs" />
+    <Compile Include="../../src/Spica-Kg/Playback/VirtualAudioPlayer.cs" Link="VirtualAudioPlayer.cs" />
+    <Compile Include="../../src/Spica-Kg/Playback/MacAudioPlayer.cs" Link="MacAudioPlayer.cs" />
+    <Compile Include="../../src/Spica-Kg/Playback/ObjC.cs" Link="ObjC.cs" />
+  </ItemGroup>
+</Project>
