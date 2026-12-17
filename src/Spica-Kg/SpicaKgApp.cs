@@ -127,12 +127,8 @@ internal sealed partial class SpicaKgApp : IHostedApp
 
         
         
-        string? audioMode = Environment.GetEnvironmentVariable("SPICA_KG_AUDIO");
-        bool useAvPlayer = OperatingSystem.IsMacOS()
-            && (audioMode == "avplayer" || (audioMode is null && !_fixture && !_headless));
-        _audio = useAvPlayer
-            ? new MacAudioPlayer()
-            : new VirtualAudioPlayer(_headless ? () => services.Window.Now : null);
+        _audio = AudioPlayerFactory.Create(_headless, _fixture,
+            _headless ? () => services.Window.Now : null);
 
         _store = new AppStore(musicBackend, sessions, local, _audio);
         _store.CoverReady += _assets.Register;

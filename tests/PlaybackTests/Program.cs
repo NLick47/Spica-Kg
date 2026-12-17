@@ -13,7 +13,7 @@ internal static class Program
 {
     private static int _failures;
 
-    private static void Check(bool ok, string name)
+    private static void Check(bool ok, string name, string? detail = null)
     {
         if (ok)
         {
@@ -21,7 +21,7 @@ internal static class Program
         }
         else
         {
-            Console.WriteLine("FAIL " + name);
+            Console.WriteLine("FAIL " + name + (string.IsNullOrEmpty(detail) ? "" : " (" + detail + ")"));
             _failures++;
         }
     }
@@ -34,7 +34,9 @@ internal static class Program
         SeekWhilePlayingNeverBacktracks();
         RestoredNearEndStartsFromZero();
         SearchHistoryRules();
+        AudioPlayerSelection();
         if (OperatingSystem.IsMacOS()) MacPlayerSeeksBeforePlaying();
+        if (OperatingSystem.IsWindows()) WindowsPlayerSeeksBeforePlaying();
         Console.WriteLine(_failures == 0 ? "all playback tests passed" : $"{_failures} failure(s)");
         return _failures == 0 ? 0 : 1;
     }
@@ -293,6 +295,34 @@ internal static class Program
     }
 
     
+    private static void AudioPlayerSelection()
+    {
+        string? saved = Environment.GetEnvironmentVariable("SPICA_KG_AUDIO");
+        try
+        {
+            Environment.SetEnvironmentVariable("SPICA_KG_AUDIO", null);
+            using (var player = AudioPlayerFactory.Create(headless: true, fixture: false, null))
+                Check(player is VirtualAudioPlayer, "离屏模式选择虚拟播放器");
+            using (var player = AudioPlayerFactory.Create(headless: false, fixture: true, null))
+                Check(player is VirtualAudioPlayer, "fixture 模式选择虚拟播放器");
+
+            Environment.SetEnvironmentVariable("SPICA_KG_AUDIO", "virtual");
+            using (var player = AudioPlayerFactory.Create(headless: false, fixture: false, null))
+                Check(player is VirtualAudioPlayer, "SPICA_KG_AUDIO=virtual 强制虚拟播放器");
+
+            if (OperatingSystem.IsWindows())
+            {
+                Environment.SetEnvironmentVariable("SPICA_KG_AUDIO", "windows");
+                using (var player = AudioPlayerFactory.Create(headless: false, fixture: false, null))
+                    Check(player is WindowsAudioPlayer, "Windows 可显式选择 Media Foundation 播放器");
+            }
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("SPICA_KG_AUDIO", saved);
+        }
+    }
+
     private static void MacPlayerSeeksBeforePlaying()
     {
         string path = Path.Combine(Path.GetTempPath(), $"spica-playback-test-{Environment.ProcessId}.wav");
@@ -346,6 +376,166 @@ internal static class Program
         catch (Exception ex)
         {
             Console.WriteLine("FAIL mac player test: " + ex.Message);
+            _failures++;
+        }
+        finally
+        {
+            try { File.Delete(path); } catch { }
+        }
+    }
+
+    private static void WindowsPlayerSeeksBeforePlaying()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"spica-playback-test-{Environment.ProcessId}.wav");
+        try
+        {
+            WriteSilentWav(path, seconds: 3, sampleRate: 44100);
+            using var player = new WindowsAudioPlayer();
+            player.Volume = 0.5f;
+            string uri = new Uri(path).AbsoluteUri;
+            player.Load(uri, 3.0, 1.2, autoPlay: true);
+            Check(Math.Abs(player.Position - 1.2) < 0.001, "win 播放器加载即报告目标位置",
+                $"position={player.Position}");
+            bool sawPlaying = false;
+            bool jumpedBack = false;
+            bool syncedDuringLoading = true;
+            var sw = Stopwatch.StartNew();
+            while (sw.ElapsedMilliseconds < 3000)
+            {
+                player.Pump();
+                if (player.State == PlaybackState.Failed)
+                {
+                    Check(false, "win 播放器加载失败", player.Error);
+                    return;
+                }
+                if (player.State == PlaybackState.Playing)
+                {
+                    sawPlaying = true;
+                    if (player.Position < 1.195) jumpedBack = true;
+                }
+                else if (player.State == PlaybackState.Loading)
+                {
+                    if (Math.Abs(player.Position - 1.2) > 0.001) syncedDuringLoading = false;
+                }
+                if (sawPlaying && player.Position > 1.35) break;
+                Thread.Sleep(8);
+            }
+            Check(sawPlaying && !jumpedBack, "win 定位完成后才播放，不先从头出声再跳",
+                $"state={player.State} pos={player.Position:F3} err={player.Error}");
+            Check(syncedDuringLoading, "win 加载定位期间位置保持目标值");
+            Check(Math.Abs(player.Duration - 3.0) < 0.05, "win 读取到音频时长", player.Duration.ToString("F3"));
+            Check(Math.Abs(player.Volume - 0.5f) < 0.001f, "win 音量设置生效");
+
+            player.Pause();
+            sw.Restart();
+            while (sw.ElapsedMilliseconds < 1000 && player.State != PlaybackState.Paused)
+            {
+                player.Pump();
+                Thread.Sleep(8);
+            }
+            Check(player.State == PlaybackState.Paused, "win 暂停进入 Paused", $"state={player.State}");
+            double pausedAt = player.Position;
+            for (int i = 0; i < 10; i++) { player.Pump(); Thread.Sleep(8); }
+            Check(player.State == PlaybackState.Paused && Math.Abs(player.Position - pausedAt) < 0.05,
+                "win 暂停后进度停止", $"pos={player.Position:F3} pausedAt={pausedAt:F3}");
+
+            player.Play();
+            sw.Restart();
+            bool resumedPlaying = false;
+            while (sw.ElapsedMilliseconds < 1500)
+            {
+                player.Pump();
+                if (player.State == PlaybackState.Playing && player.Position > pausedAt + 0.05)
+                {
+                    resumedPlaying = true;
+                    break;
+                }
+                Thread.Sleep(8);
+            }
+            Check(resumedPlaying, "win 暂停后继续播放", $"state={player.State} pos={player.Position:F3}");
+
+            player.Seek(0.4);
+            Check(Math.Abs(player.Position - 0.4) < 0.001, "win 拖动后立即报告目标位置");
+            bool leakedOldPosition = false;
+            bool resumedFromTarget = false;
+            sw.Restart();
+            while (sw.ElapsedMilliseconds < 1800)
+            {
+                player.Pump();
+                if (player.State == PlaybackState.Failed)
+                {
+                    Check(false, "win 定位失败", player.Error);
+                    return;
+                }
+                if (player.State == PlaybackState.Playing || player.State == PlaybackState.Loading)
+                {
+                    if (player.Position > 0.9) leakedOldPosition = true;
+                    if (player.State == PlaybackState.Playing && player.Position > 0.55) resumedFromTarget = true;
+                }
+                if (resumedFromTarget) break;
+                Thread.Sleep(8);
+            }
+            Check(!leakedOldPosition, "win 定位过程中不会停在旧位置播放");
+            Check(resumedFromTarget, "win 定位完成后从目标位置继续播放",
+                $"state={player.State} pos={player.Position:F3} err={player.Error}");
+
+            player.Load(uri, 3.0, 1.0, autoPlay: false);
+            sw.Restart();
+            while (sw.ElapsedMilliseconds < 1500 && player.State == PlaybackState.Loading)
+            {
+                player.Pump();
+                Thread.Sleep(8);
+            }
+            Check(player.State == PlaybackState.Paused && Math.Abs(player.Position - 1.0) < 0.05,
+                "win 不自动播放时停在目标位置", $"state={player.State} pos={player.Position:F3} err={player.Error}");
+            player.Play();
+            sw.Restart();
+            bool playedFromPausedLoad = false;
+            while (sw.ElapsedMilliseconds < 1500)
+            {
+                player.Pump();
+                if (player.State == PlaybackState.Playing && player.Position > 1.05)
+                {
+                    playedFromPausedLoad = true;
+                    break;
+                }
+                Thread.Sleep(8);
+            }
+            Check(playedFromPausedLoad, "win 暂停加载后再点播放能从目标位置出声",
+                $"state={player.State} pos={player.Position:F3} err={player.Error}");
+
+            player.Seek(2.9);
+            sw.Restart();
+            bool reachedEnd = false;
+            while (sw.ElapsedMilliseconds < 1500)
+            {
+                player.Pump();
+                if (player.State == PlaybackState.Ended) { reachedEnd = true; break; }
+                Thread.Sleep(8);
+            }
+            Check(reachedEnd, "win 播到结尾进入 Ended", $"state={player.State} pos={player.Position:F3} err={player.Error}");
+
+            using var bad = new WindowsAudioPlayer();
+            string missing = Path.Combine(Path.GetTempPath(), $"spica-missing-{Environment.ProcessId}.wav");
+            bad.Load(new Uri(missing).AbsoluteUri, 3.0, 0, autoPlay: true);
+            sw.Restart();
+            bool failedWithoutCrash = false;
+            while (sw.ElapsedMilliseconds < 3000)
+            {
+                bad.Pump();
+                if (bad.State == PlaybackState.Failed)
+                {
+                    failedWithoutCrash = true;
+                    break;
+                }
+                Thread.Sleep(8);
+            }
+            Check(failedWithoutCrash && !string.IsNullOrEmpty(bad.Error), "win 无效地址进入 Failed",
+                $"state={bad.State} err={bad.Error}");
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine("FAIL win player test: " + ex.Message);
             _failures++;
         }
         finally
