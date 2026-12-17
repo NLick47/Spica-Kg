@@ -41,9 +41,23 @@ public sealed partial class PlayerState
     {
         if (Playing < 0) return 0;
         var lines = LyricsOf(Playing);
-        int k = 0;
-        for (int i = 0; i < lines.Length; i++)
-            if (lines[i].Time <= Position) k = i;
+        if (lines.Length == 0) return 0;
+        // 歌词行按时间升序排列：二分找最后一条已开始的歌词，主界面和桌面歌词每帧都要调用
+        double pos = Position;
+        int lo = 0, hi = lines.Length - 1, k = 0;
+        while (lo <= hi)
+        {
+            int mid = (lo + hi) >> 1;
+            if (lines[mid].Time <= pos)
+            {
+                k = mid;
+                lo = mid + 1;
+            }
+            else
+            {
+                hi = mid - 1;
+            }
+        }
         return k;
     }
 
