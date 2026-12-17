@@ -480,13 +480,26 @@ public sealed class KugouMusicBackend : IMusicBackend, IDisposable
                 try { File.SetLastAccessTimeUtc(path, DateTime.UtcNow); } catch { }
                 return path;
             }
-            await Task.Run(() =>
+            try
             {
-                Directory.CreateDirectory(CoverCacheDir);
-                KugouWireSession.Cover(url, path);
-            }, ct).ConfigureAwait(false);
-            CacheJanitor.NoteNewFile();
-            return path;
+                await Task.Run(() =>
+                {
+                    Directory.CreateDirectory(CoverCacheDir);
+                    KugouWireSession.Cover(url, path);
+                }, ct).ConfigureAwait(false);
+                CacheJanitor.NoteNewFile();
+                return path;
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                // 封面下载/格式不支持时降级为空白封面，不中断界面
+                Console.Error.WriteLine($"[Kugou] cover skipped: {ex.Message}");
+                return null;
+            }
         }
         finally
         {

@@ -41,4 +41,8 @@
     <None Include="../../config.example.json" Link="config.example.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Data/*.json" Link="Data/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
+
+  <Target Name="PrintSpicaUIPath" BeforeTargets="BeforeBuild">
+    <Message Importance="High" Text="SpicaUI source: $(SpicaUIPath)" />
+  </Target>
 </Project>

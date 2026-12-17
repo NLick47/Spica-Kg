@@ -52,6 +52,7 @@ internal static class Program
         Qr();
         Jpeg();
         Png();
+        CoverFormats();
         CanonicalJson();
         PlaylistCrypto();
         FinishAuthMerge();
@@ -188,6 +189,17 @@ internal static class Program
         }
         for (int i = 0; i < rgba.Length; i++) if (restored[i] != rgba[i]) roundTrip = false;
         Check(roundTrip, "png pixels round trip");
+    }
+
+    private static void CoverFormats()
+    {
+        byte[] rgbPng = Convert.FromBase64String(
+            "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAE0lEQVR4nGP4z8DAAMIM/7lE5AAaWAM6VmOiPAAAAABJRU5ErkJggg==");
+        Check(KugouProtocol.IsPng(rgbPng), "rgb png recognized");
+        Check(KugouProtocol.IsSupportedCover(rgbPng), "rgb png cover accepted");
+        Check(!KugouProtocol.IsPlainRgbaPng(rgbPng), "rgb png is not plain rgba");
+        Check(KugouProtocol.IsSupportedCover(Convert.FromBase64String(JpegVector)), "jpeg cover accepted via cover check");
+        Check(!KugouProtocol.IsSupportedCover(Encoding.ASCII.GetBytes("not an image")), "unknown cover rejected");
     }
 
     private static void CanonicalJson()

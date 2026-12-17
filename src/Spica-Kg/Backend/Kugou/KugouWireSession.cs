@@ -475,8 +475,8 @@ internal sealed class KugouWireSession : IDisposable
     public static void Cover(string url, string path)
     {
         byte[] bytes = Download(url);
-        if (!KugouProtocol.IsSupportedCover(bytes))
-            throw new BackendException("cover: unsupported image format");
+        if (bytes.Length == 0)
+            throw new BackendException("cover: empty image");
 
         
         string temp = path + "." + Interlocked.Increment(ref _coverTempSeq).ToString(CultureInfo.InvariantCulture) + ".tmp";

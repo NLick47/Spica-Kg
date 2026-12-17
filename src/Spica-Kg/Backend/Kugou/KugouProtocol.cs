@@ -467,17 +467,23 @@ internal static class KugouProtocol
     }
 
     
-    public static bool IsPlainRgbaPng(byte[] bytes)
+    public static bool IsJpeg(byte[] bytes)
+        => bytes.Length >= 3 && bytes[0] == 0xFF && bytes[1] == 0xD8 && bytes[2] == 0xFF;
+
+    public static bool IsPng(byte[] bytes)
         => bytes.Length > 33
             && bytes.AsSpan(0, 8).SequenceEqual(PngSignature)
-            && bytes.AsSpan(12, 4).SequenceEqual("IHDR"u8)
+            && bytes[8] == 0 && bytes[9] == 0 && bytes[10] == 0 && bytes[11] == 13
+            && bytes.AsSpan(12, 4).SequenceEqual("IHDR"u8);
+
+    public static bool IsPlainRgbaPng(byte[] bytes)
+        => IsPng(bytes)
             && bytes[24] == 8
             && bytes[25] == 6
             && bytes[28] == 0;
 
     public static bool IsSupportedCover(byte[] bytes)
-        => IsPlainRgbaPng(bytes)
-            || (bytes.Length >= 3 && bytes[0] == 0xFF && bytes[1] == 0xD8 && bytes[2] == 0xFF);
+        => IsPng(bytes) || IsJpeg(bytes);
 }
 
 
