@@ -6,7 +6,6 @@ using System.Threading;
 using Spica.Abstractions;
 using Spica.Hosting;
 using Spica.Runtime;
-using Spica.Text;
 using SpicaKg.App;
 using SpicaKg.Backend;
 using SpicaKg.Backend.Kugou;
@@ -160,57 +159,10 @@ internal sealed partial class SpicaKgApp : IHostedApp
     }
 
     
+    // 字体配方：字号梯度、回退链、粗体回退由框架按主题给默认实现；
+    // 逻辑字号到物理像素的 DPI 换算也在框架内完成。
     public FontSession BuildFonts(in FontRecipeContext recipe)
-    {
-        float uiScale = recipe.Dpi <= 0f ? 1f : recipe.Dpi;
-        float[] typeSizes = SpicaKgTheme.PhysicalTypeSizes(uiScale);
-
-        var baker = new FontBaker(recipe.Atlas, recipe.FontPath, 14f, 65536, recipe.PhaseCount);
-        baker.BakeRange(32, 126);
-        baker.BakeText(recipe.Text);
-        baker.EnableOnDemand();
-
-        var bakery = new FontBakery(recipe.Atlas, recipe.FontPath, recipe.Text, 65536, recipe.PhaseCount);
-
-        
-        
-        foreach (float size in typeSizes)
-            bakery.Bake(size, size / uiScale < 18f ? recipe.Text : recipe.CoreText);
-
-        
-        
-        string[] fontPaths = FontLocator.ResolveAll();
-        for (int i = 1; i < fontPaths.Length && i < 4; i++)
-        {
-            bakery.BakeFallback(fontPaths[i], 14f * uiScale, bakeCharset: false);
-            bakery.BakeFallback(fontPaths[i], 22f * uiScale, bakeCharset: false);
-        }
-
-        var fonts = new FontSet(baker.Table);
-        fonts.SetFactory(size => bakery.Bake(size));
-
-        
-        FontBakery? boldBakery = null;
-        if (recipe.BoldFontPath is not null)
-        {
-            boldBakery = new FontBakery(recipe.Atlas, recipe.BoldFontPath, recipe.Text, 65536,
-                recipe.PhaseCount, isBold: true);
-            if (boldBakery.Bake(14f * uiScale, bakeCharset: false) is not null)
-            {
-                fonts.SetBoldFactory(size =>
-                {
-                    var boldTable = boldBakery.Bake(size, bakeCharset: false);
-                    if (boldTable is null) return null;
-                    
-                    var normal = bakery.Bake(size, bakeCharset: size / uiScale < 18f);
-                    if (normal is not null) boldTable.AddFallback(normal);
-                    return boldTable;
-                });
-            }
-        }
-
-        return new FontSession(baker, bakery, boldBakery, fonts);
-    }
+        => recipe.BuildDefault(SpicaKgTheme.Type);
 
     public void Update(in HostFrame frame)
     {

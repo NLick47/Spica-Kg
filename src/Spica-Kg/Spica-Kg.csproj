@@ -5,6 +5,8 @@
     <AssemblyName>Spica-Kg</AssemblyName>
     <PublishAot Condition="'$(PublishAot)' == ''">false</PublishAot>
     <StripSymbols>true</StripSymbols>
+    <!-- 默认用仓库内子模块；本地开发可设置 SpicaUIPath -->
+    <SpicaUIPath Condition="'$(SpicaUIPath)' == ''">$(MSBuildThisFileDirectory)..\..\SpicaUI</SpicaUIPath>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(RuntimeIdentifier)' == 'win-x64'">
@@ -16,23 +18,23 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="../../SpicaUI/src/Spica.Abstractions/Spica.Abstractions.csproj" />
-    <ProjectReference Include="../../SpicaUI/src/Spica.Runtime/Spica.Runtime.csproj" />
-    <ProjectReference Include="../../SpicaUI/src/Spica.Widgets/Spica.Widgets.csproj" />
-    <ProjectReference Include="../../SpicaUI/src/Spica.Render/Spica.Render.csproj" />
-    <ProjectReference Include="../../SpicaUI/src/Spica.Platform/Spica.Platform.csproj" />
-    <ProjectReference Include="../../SpicaUI/src/Spica.Native.Sdl/Spica.Native.Sdl.csproj" />
-    <ProjectReference Include="../../SpicaUI/src/Spica.Hosting/Spica.Hosting.csproj" />
-    <ProjectReference Include="../../SpicaUI/src/Spica.Text/Spica.Text.csproj" />
-    <ProjectReference Include="../../SpicaUI/src/Spica.GlyphGen/Spica.GlyphGen.csproj"
+    <ProjectReference Include="$(SpicaUIPath)/src/Spica.Abstractions/Spica.Abstractions.csproj" />
+    <ProjectReference Include="$(SpicaUIPath)/src/Spica.Runtime/Spica.Runtime.csproj" />
+    <ProjectReference Include="$(SpicaUIPath)/src/Spica.Widgets/Spica.Widgets.csproj" />
+    <ProjectReference Include="$(SpicaUIPath)/src/Spica.Render/Spica.Render.csproj" />
+    <ProjectReference Include="$(SpicaUIPath)/src/Spica.Platform/Spica.Platform.csproj" />
+    <ProjectReference Include="$(SpicaUIPath)/src/Spica.Native.Sdl/Spica.Native.Sdl.csproj" />
+    <ProjectReference Include="$(SpicaUIPath)/src/Spica.Hosting/Spica.Hosting.csproj" />
+    <ProjectReference Include="$(SpicaUIPath)/src/Spica.Text/Spica.Text.csproj" />
+    <ProjectReference Include="$(SpicaUIPath)/src/Spica.GlyphGen/Spica.GlyphGen.csproj"
                       OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
   </ItemGroup>
 
   <ItemGroup Condition="'$(Configuration)' == 'Debug' or '$(Configuration)' == ''">
-    <ProjectReference Include="../../SpicaUI/src/Spica.Recording/Spica.Recording.csproj" />
+    <ProjectReference Include="$(SpicaUIPath)/src/Spica.Recording/Spica.Recording.csproj" />
   </ItemGroup>
 
-  <Import Project="../../SpicaUI/build/Spica.Native.targets" />
+  <Import Project="$(SpicaUIPath)/build/Spica.Native.targets" />
 
   <ItemGroup>
     <AdditionalFiles Include="Glyphs*.txt" />

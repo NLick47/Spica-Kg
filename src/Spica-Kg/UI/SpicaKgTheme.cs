@@ -11,7 +11,6 @@ internal static class SpicaKgTheme
     public static readonly TypeScale Type = TypeScale.Default;
 
     public static float ScaleFor(float size) => Type.ScaleFor(size);
-    public static float[] PhysicalTypeSizes(float dpi) => Type.PhysicalSizes(dpi);
 
     
     public static class Space

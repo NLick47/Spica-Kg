@@ -10,3 +10,4 @@ Glyphs*.txt
 design/
 src/Spica-Kg/Data/snapshot-covers/
 tests/baselines/
+Directory.Build.local.props

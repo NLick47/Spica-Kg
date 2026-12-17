@@ -1,15 +1,22 @@
 using System;
 using System.IO;
 using Spica.Hosting;
+using SpicaKg.UI.WindowChrome;
 
 namespace SpicaKg;
 
 internal static class Program
 {
+    private static readonly WindowChromeStyle ChromeStyle = WindowChromeStyle.Current;
+
     private static readonly HostOptions Options = new()
     {
         MinWindowWidth = 800,
         MinWindowHeight = 560,
+        // Spica-Kg 自绘窗口边框和标题栏按钮（macOS 保留系统红绿灯，窗口仍由应用铺满）
+        OverlayChrome = true,
+        TransparentWindow = ChromeStyle.TransparentWindow,
+        WindowCornerRadius = ChromeStyle.CornerRadius,
     };
 
     private static void Main(string[] args)

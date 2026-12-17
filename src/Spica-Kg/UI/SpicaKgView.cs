@@ -6,6 +6,7 @@ using Spica.Runtime;
 using Spica.Widgets;
 using SpicaKg.App;
 using SpicaKg.Backend;
+using SpicaKg.UI.WindowChrome;
 
 namespace SpicaKg.UI;
 
@@ -24,7 +25,6 @@ internal sealed partial class SpicaKgView
     public const float BarMargin = 12f;      
     public const float Pad = 24f;
 
-    
     private const int NavIdBase = 0x1000_0000;
     private const int PlaylistIdBase = 0x1100_0000;
     private const int TopBarIdBase = 0x2000_0000;
@@ -54,6 +54,7 @@ internal sealed partial class SpicaKgView
     private readonly AppStore _store;
     private readonly ViewAssets _assets;
     private readonly ViewContext _ctx;
+    private readonly AppWindowChrome _windowChrome = new();
     private readonly bool _offscreen;
     private readonly TableView _daily;
     private readonly TableView _history;
@@ -296,7 +297,7 @@ internal sealed partial class SpicaKgView
         if (player is null || (ReferenceEquals(player, PlayerState.Empty) && _store.Content == LoadState.Failed))
         {
             DrawGate(ref ui, w, h);
-            DragRegion(ref ui, frame);
+            DragRegion(ref ui, _windowChrome.TrimDragRegion(frame, w));
         }
         else
         {
@@ -340,9 +341,11 @@ internal sealed partial class SpicaKgView
                 
                 ui.Context.HitClip = frame.Inset(0f, 0f, 0f, BarH + BarMargin);
                 DrawSidebar(ref ui, sideW, h);
+                // 顶栏只属于左侧主内容区，歌词栏从窗口顶部开始占满高度。
+                // 窗口按钮固定在主窗口右上角，开关歌词栏不会改变它们的位置。
                 DrawTopBar(ref ui, sideW, w - panelW);
                 
-                DragRegion(ref ui, main.Take(main.W, TopBarH));
+                DragRegion(ref ui, _windowChrome.TrimDragRegion(main.Take(main.W, TopBarH), w));
 
                 
                 var content = main.Inset(0f, TopBarH, 0f, 0f);
@@ -372,9 +375,10 @@ internal sealed partial class SpicaKgView
 
                 if (panelW > 1f)
                 {
+                    // 歌词栏贴窗口顶部占满整高，不被顶栏压掉上方空间。
                     var lyricsPanel = RightPart(frame, panelW);
                     DrawPanel(ref ui, lyricsPanel, panelTarget);
-                    DragRegion(ref ui, lyricsPanel.Take(panelW, 12f));
+                    DragRegion(ref ui, _windowChrome.TrimDragRegion(lyricsPanel.Take(panelW, 10f), w));
                 }
 
                 if (TraceScroll is { } traceFile && _activeTable is { } traced
@@ -439,6 +443,7 @@ internal sealed partial class SpicaKgView
             if (player.IsPlaying || player.Loading) ui.Context.RequestWakeAt(ui.Context.Now + 1.0 / 60.0);
         }
 
+        _windowChrome.Draw(ref ui);
         ui.EndFrame();
     }
 
@@ -714,7 +719,9 @@ internal sealed partial class SpicaKgView
 
         
         float left = ui.Context.Chrome.SystemButtonRegion.Right;
-        DragRegion(ref ui, new Rect(left, 0f, MathF.Max(0f, sideW - left), AccountRow(sideW).Y - 2f));
+        DragRegion(ref ui, _windowChrome.TrimDragRegion(
+            new Rect(left, 0f, MathF.Max(0f, sideW - left), AccountRow(sideW).Y - 2f),
+            ui.Context.ViewportW));
     }
 
     private void ToggleLogin()
@@ -848,6 +855,7 @@ internal sealed partial class SpicaKgView
         var bar = new Rect(sideW, 0f, w - sideW, TopBarH);
         ui.Fill(bar, tok.HeaderBackground);
         ui.Hairline(bar.X, bar.Bottom, bar.W, vertical: false, tok.Divider);
+        float captionReserve = _windowChrome.TopBarRightReserve(bar, ui.Context.ViewportW);
 
         
         var back = bar.Inset(14f, 20f, 0f, 0f).Take(32f, 32f);
@@ -872,7 +880,7 @@ internal sealed partial class SpicaKgView
         const float ThemeToggleInset = 14f;
         const float ThemeToggleGap = 8f;
         float searchW = MathF.Min(SearchW,
-            MathF.Max(160f, bar.W - SearchX - ThemeToggleInset - ThemeToggleSize - ThemeToggleGap));
+            MathF.Max(160f, bar.W - SearchX - captionReserve - ThemeToggleInset - ThemeToggleSize - ThemeToggleGap));
         var search = bar.Inset(SearchX, 22f, 0f, 0f).Take(searchW, 36f);
         ui.Anchor("search", search);
         bool focused = ui.Context.FocusedId == WidgetId.Hash("search");
@@ -959,15 +967,15 @@ internal sealed partial class SpicaKgView
         if (!focused) _searchOpen = false;
         _searchHadFocus = focused;
 
-        DrawThemeToggle(ref ui, bar);
+        DrawThemeToggle(ref ui, bar, captionReserve);
     }
 
     
-    private void DrawThemeToggle(ref Ui ui, in Rect bar)
+    private void DrawThemeToggle(ref Ui ui, in Rect bar, float rightReserve = 0f)
     {
         var tok = ui.Theme.ResolvedTokens;
         const float Size = 32f;
-        var btn = new Rect(bar.Right - 14f - Size, bar.Y + (TopBarH - Size) * 0.5f, Size, Size);
+        var btn = new Rect(bar.Right - rightReserve - 14f - Size, bar.Y + (TopBarH - Size) * 0.5f, Size, Size);
         var st = ui.Action(ThemeToggleId, btn, focusRadius: Size * 0.5f);
         if (st.HoverT > 0.01f)
             ui.Box(btn, Fill(Color.Lerp(Color.Transparent, tok.Nav.HoverBackground.WithAlpha(0.9f), st.HoverT), Size * 0.5f));
@@ -1180,7 +1188,10 @@ internal sealed partial class SpicaKgView
             ui.Fill(panel, tok.SidebarBackground);
             ui.Hairline(panel.X, 0f, panel.H, vertical: true, tok.Divider);
 
-            var np = panel.Inset(16f, 20f, 0f, 0f).Take(52f, 52f);
+            // 自绘窗口时，右上角留给固定窗口按钮；封面与标题/歌手块按同一中线对齐，文字在按钮左侧收边。
+            bool customFrame = _windowChrome.DrawsAppFrame;
+            float headerTop = customFrame ? 10f : 20f;
+            var np = panel.Inset(16f, headerTop, 0f, 0f).Take(52f, 52f);
             var npSt = ui.Action(PanelIdBase + 0, np, focusRadius: 14f);
             FadeCover(ref ui, np, cur.Cover, large: false, SpicaKgTheme.Surface2, SpicaKgTheme.Radius.Md);
             if (cur.Cover.Length == 0 && !_coverFading)
@@ -1190,14 +1201,16 @@ internal sealed partial class SpicaKgView
             
             if ((npSt.Clicked || npSt.Activated) && s.Playing >= 0) OpenDetail(ref ui);
 
-            float metaW = panel.W - 16f - 52f - 12f - 16f;
+            float metaRightInset = customFrame ? _windowChrome.CaptionReserve + 8f : 16f;
+            float metaW = MathF.Max(0f, panel.W - 16f - 52f - 12f - metaRightInset);
             
             var meta = np.RightOf(metaW, 12f);
-            ui.TextFit(cur.Title, meta.Inset(0f, 4f, 0f, 0f).Take(metaW, 22f), Txt(tok.Player.PrimaryText, 14f, bold: true));
+            ui.TextFit(cur.Title, meta.Inset(0f, 4f, 0f, 0f).Take(metaW, 22f),
+                Txt(tok.Player.PrimaryText, 14f, bold: true));
             ui.TextFit(s.Playing >= 0 ? cur.Artist : "选一首歌开始播放",
                 meta.Inset(0f, 28f, 0f, 0f).Take(metaW, 18f), Txt(tok.Player.SecondaryText, 12f));
 
-            var body = panel.Inset(10f, 92f, 10f, BarH + BarMargin + 10f);
+            var body = panel.Inset(10f, customFrame ? 82f : 92f, 10f, BarH + BarMargin + 10f);
             if (body.H > 60f && s.Playing >= 0)
             {
                 
@@ -2395,7 +2408,8 @@ internal sealed partial class SpicaKgView
         if (closeSt.HoverT > 0.01f) ui.Box(close, Fill(ink.WithAlpha(0.08f * closeSt.HoverT), 15f));
         ui.Icon(IconId.ChevronDown, close.Center(18f, 18f), inkDim);
         if (closeSt.Clicked || closeSt.Activated) CloseDetail(ref ui);
-        DragRegion(ref ui, new Rect(close.Right + 8f, y0, MathF.Max(0f, w - close.Right - 16f), 40f));
+        DragRegion(ref ui, _windowChrome.TrimDragRegion(
+            new Rect(close.Right + 8f, y0, MathF.Max(0f, w - close.Right - 16f), 40f), w));
 
         
         if (s.Playing < 0) return;

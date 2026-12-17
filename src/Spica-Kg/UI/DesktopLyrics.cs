@@ -71,28 +71,25 @@ internal sealed class DesktopLyrics : ISatelliteApp
     
     public FontSession BuildFonts(in FontRecipeContext recipe)
     {
-        float uiScale = recipe.Dpi <= 0f ? 1f : recipe.Dpi;
-
-        var baker = new FontBaker(recipe.Atlas, recipe.FontPath, 14f * uiScale, 65536, recipe.PhaseCount);
+        var baker = recipe.CreateBaker(14f, 65536);
         baker.EnableOnDemand();
 
-        var bakery = new FontBakery(recipe.Atlas, recipe.FontPath, recipe.Text, 65536, recipe.PhaseCount);
+        var bakery = recipe.CreateBakery(recipe.FontPath, recipe.Text, 65536);
         var fonts = new FontSet(baker.Table);
-        fonts.SetFactory(size => bakery.Bake(size, bakeCharset: false));
+        fonts.SetFactory(size => bakery.BakePhysical(size, bakeCharset: false));
 
         FontBakery? boldBakery = null;
         if (recipe.BoldFontPath is not null)
         {
-            boldBakery = new FontBakery(recipe.Atlas, recipe.BoldFontPath, recipe.Text, 65536,
-                recipe.PhaseCount, isBold: true);
-            if (boldBakery.Bake(14f * uiScale, bakeCharset: false) is not null)
+            boldBakery = recipe.CreateBakery(recipe.BoldFontPath, recipe.Text, 65536, isBold: true);
+            if (boldBakery.Bake(14f, bakeCharset: false) is not null)
             {
                 fonts.SetBoldFactory(size =>
                 {
-                    var boldTable = boldBakery.Bake(size, bakeCharset: false);
+                    var boldTable = boldBakery.BakePhysical(size, bakeCharset: false);
                     if (boldTable is null) return null;
                     
-                    var normal = bakery.Bake(size, bakeCharset: false);
+                    var normal = bakery.BakePhysical(size, bakeCharset: false);
                     if (normal is not null) boldTable.AddFallback(normal);
                     return boldTable;
                 });
