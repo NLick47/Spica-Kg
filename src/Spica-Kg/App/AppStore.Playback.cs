@@ -15,6 +15,7 @@ public sealed partial class AppStore
     
     public void Update()
     {
+        CheckInTick();
         _clock.Tick();
         var player = Player;
         if (player is null) return;
@@ -540,6 +541,9 @@ public sealed partial class AppStore
             LastSong = playing ? player.Current : null,
             LastPosition = playing ? player.Position : 0f,
             QueueSongs = queueSongs,
+            CheckInDay = _checkInDay,
+            CheckInUserId = _checkInUserId,
+            CheckInResult = _checkInResult,
         });
     }
 

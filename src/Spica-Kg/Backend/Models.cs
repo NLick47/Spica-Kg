@@ -104,6 +104,36 @@ public sealed record Catalog(
 
 public sealed record DailyRecommend(string Date, string Title, Song[] Songs, string Cover = "");
 
+public sealed record DailyCheckInResult(
+    bool Claimed,
+    bool AlreadyClaimed,
+    bool Upgraded,
+    bool AlreadyUpgraded,
+    int UpgradeHours,
+    string ClaimMessage,
+    string UpgradeMessage)
+{
+    public bool ClaimSettled => Claimed || AlreadyClaimed;
+    public bool UpgradeSettled => Upgraded || AlreadyUpgraded;
+    public bool Completed => ClaimSettled && UpgradeSettled;
+    public bool Changed => Claimed || Upgraded;
+
+    public string Summary
+    {
+        get
+        {
+            if (Completed)
+            {
+                if (!Changed) return "今日已签到";
+                if (Upgraded && UpgradeHours > 0) return $"签到成功，概念版 VIP +{UpgradeHours} 小时";
+                return "签到成功";
+            }
+            if (!ClaimSettled && !UpgradeSettled) return $"签到未完成：{ClaimMessage}；{UpgradeMessage}";
+            return $"签到未完成：{(!ClaimSettled ? ClaimMessage : UpgradeMessage)}";
+        }
+    }
+}
+
 public sealed record PersonalFmResult(Song[] Songs, string Mode = "normal");
 
 

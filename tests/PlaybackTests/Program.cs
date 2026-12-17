@@ -34,6 +34,7 @@ internal static class Program
         SeekWhilePlayingNeverBacktracks();
         RestoredNearEndStartsFromZero();
         SearchHistoryRules();
+        AutoCheckInOncePerDay();
         AudioPlayerSelection();
         if (OperatingSystem.IsMacOS()) MacPlayerSeeksBeforePlaying();
         if (OperatingSystem.IsWindows()) WindowsPlayerSeeksBeforePlaying();
@@ -283,6 +284,32 @@ internal static class Program
         Check(store.SearchHistory.Length == 0, "清空搜索历史");
         store.Flush(force: true);
         Check(local.Load().SearchHistory.Length == 0, "清空后的搜索历史落盘");
+    }
+
+    private static void AutoCheckInOncePerDay()
+    {
+        var session = new AuthSession("42", "tok", "", DateTimeOffset.MaxValue,
+            new UserProfile("42", "测试", "测"), "state");
+        var backend = new FakeBackend { RestoreSession = session };
+        var local = new MemoryLocalStateStore();
+        var store = new AppStore(backend, new StaticSessions(session), local, new ScriptedAudioPlayer());
+        store.Start();
+        WaitFor(store, () => store.Content == LoadState.Ready && store.CheckInDay.Length == 10, "自动签到完成");
+
+        Check(backend.CheckInCalls == 1, "恢复登录后自动签到一次", backend.CheckInCalls.ToString());
+        Check(store.CheckedInToday && store.CheckInResult.Contains("+24"), "签到结果记录为今日已完成");
+        Check(store.TakeNotice() is { } notice && notice.Contains("+24"), "首次签到成功给出提示");
+        store.Flush(force: true);
+        var persisted = local.Load();
+        Check(persisted.CheckInDay == store.CheckInDay && persisted.CheckInUserId == "42"
+            && persisted.CheckInResult == store.CheckInResult, "签到日期、账号与结果落盘");
+
+        var backend2 = new FakeBackend { RestoreSession = session };
+        var store2 = new AppStore(backend2, new StaticSessions(session), local, new ScriptedAudioPlayer());
+        store2.Start();
+        WaitFor(store2, () => store2.Content == LoadState.Ready, "第二次启动内容就绪");
+        Step(store2, 3);
+        Check(backend2.CheckInCalls == 0, "同一天重复启动不重复签到", backend2.CheckInCalls.ToString());
     }
 
     private static int ExpectedLyric(double position)
@@ -710,8 +737,22 @@ internal sealed class FakeBackend : IMusicBackend
 
     public Task<QrLoginTicket> CreateQrLoginAsync(CancellationToken ct = default) => throw new NotImplementedException();
     public Task<QrLoginStatus> PollQrLoginAsync(string key, CancellationToken ct = default) => throw new NotImplementedException();
-    public Task<AuthSession?> RestoreAsync(AuthSession session, CancellationToken ct = default) => Task.FromResult<AuthSession?>(null);
+    public Task<AuthSession?> RestoreAsync(AuthSession session, CancellationToken ct = default)
+        => Task.FromResult(RestoreSession is not null && session.UserId == RestoreSession.UserId ? RestoreSession : null);
     public Task SignOutAsync(CancellationToken ct = default) => Task.CompletedTask;
+
+    public AuthSession? RestoreSession { get; set; }
+    private int _checkInCalls;
+    public int CheckInCalls => Volatile.Read(ref _checkInCalls);
+    public DailyCheckInResult CheckInResponse { get; set; } = new(
+        Claimed: true, AlreadyClaimed: false, Upgraded: true, AlreadyUpgraded: false,
+        UpgradeHours: 24, ClaimMessage: "已领取今日 VIP", UpgradeMessage: "概念版 VIP +24 小时");
+
+    public Task<DailyCheckInResult> CheckInAsync(CancellationToken ct = default)
+    {
+        Interlocked.Increment(ref _checkInCalls);
+        return Task.FromResult(CheckInResponse);
+    }
 
     public Task<Catalog> GetCatalogAsync(CancellationToken ct = default) => Task.FromResult(new Catalog(
         [Song], [], [], [], [], [], new Dictionary<string, LyricLine[]>()));
@@ -772,6 +813,17 @@ internal sealed class FakeBackend : IMusicBackend
 internal sealed class NullSessions : ISessionStore
 {
     public Task<AuthSession?> LoadAsync(CancellationToken ct = default) => Task.FromResult<AuthSession?>(null);
+    public Task SaveAsync(AuthSession session, CancellationToken ct = default) => Task.CompletedTask;
+    public Task ClearAsync(CancellationToken ct = default) => Task.CompletedTask;
+}
+
+internal sealed class StaticSessions : ISessionStore
+{
+    private readonly AuthSession? _session;
+
+    public StaticSessions(AuthSession? session) => _session = session;
+
+    public Task<AuthSession?> LoadAsync(CancellationToken ct = default) => Task.FromResult(_session);
     public Task SaveAsync(AuthSession session, CancellationToken ct = default) => Task.CompletedTask;
     public Task ClearAsync(CancellationToken ct = default) => Task.CompletedTask;
 }

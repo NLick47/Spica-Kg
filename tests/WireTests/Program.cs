@@ -57,6 +57,7 @@ internal static class Program
         PlaylistCrypto();
         FinishAuthMerge();
         HttpWire();
+        CheckInSpecs();
         Lyrics();
         return _failures == 0 ? 0 : 1;
     }
@@ -282,6 +283,37 @@ internal static class Program
             using JsonDocument unchanged = fresh.FinishAuth(failed, tempKey);
             Equal(unchanged.RootElement.GetProperty("status").GetInt32(), 2, "finish_auth non-success unchanged");
         }
+    }
+
+    private static void CheckInSpecs()
+    {
+        var claim = KugouMusicBackend.DailyVipClaimSpec("2026-12-17");
+        Check(claim.Method == "POST" && claim.Path == "/youth/v1/recharge/receive_vip_listen_song",
+            "daily vip claim endpoint");
+        Check(claim.Params.Contains(("source_id", "90139"))
+            && claim.Params.Contains(("receive_day", "2026-12-17")), "daily vip claim params");
+
+        var upgrade = KugouMusicBackend.DailyVipUpgradeSpec("42");
+        Check(upgrade.Method == "POST" && upgrade.Path == "/youth/v1/listen_song/upgrade_vip_reward",
+            "daily vip upgrade endpoint");
+        Check(upgrade.Params.Contains(("kugouid", "42")) && upgrade.Params.Contains(("ad_type", "1")),
+            "daily vip upgrade params");
+
+        using var claimedDoc = JsonDocument.Parse("{\"status\":1,\"error_code\":0}");
+        var claimed = KugouMusicBackend.ParseClaimResult(claimedDoc.RootElement);
+        Check(claimed.New && !claimed.Already && claimed.Message.Length > 0, "claim status 1 parsed as claimed");
+
+        using var duplicateDoc = JsonDocument.Parse("{\"status\":0,\"error_code\":131001}");
+        var duplicate = KugouMusicBackend.ParseClaimResult(duplicateDoc.RootElement);
+        Check(!duplicate.New && duplicate.Already, "claim 131001 parsed as already claimed");
+
+        using var upgradeDoc = JsonDocument.Parse("{\"status\":1,\"error_code\":0,\"data\":{\"recharge_hours\":24}}");
+        var upgraded = KugouMusicBackend.ParseUpgradeResult(upgradeDoc.RootElement);
+        Check(upgraded.New && !upgraded.Already && upgraded.Hours == 24, "upgrade status 1 parsed with hours");
+
+        using var upgradeDuplicateDoc = JsonDocument.Parse("{\"status\":0,\"error_code\":297002,\"error_msg\":\"已经领取过升级vip奖励\"}");
+        var upgradeDuplicate = KugouMusicBackend.ParseUpgradeResult(upgradeDuplicateDoc.RootElement);
+        Check(!upgradeDuplicate.New && upgradeDuplicate.Already, "upgrade 297002 parsed as already claimed");
     }
 
     private static void Lyrics()

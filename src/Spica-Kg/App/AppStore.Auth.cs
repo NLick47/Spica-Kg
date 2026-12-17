@@ -25,6 +25,7 @@ public sealed partial class AppStore
         DesktopLyricsY = _prefs.DesktopLyricsY;
         ThemeLight = _prefs.ThemeLight;
         _searchHistory = NormalizeSearchHistory(_prefs.SearchHistory);
+        InitCheckIn();
 
         Run(async _ =>
         {
@@ -36,7 +37,11 @@ public sealed partial class AppStore
             return () =>
             {
                 Auth = session;
-                if (session is not null) RequestAvatar(session);
+                if (session is not null)
+                {
+                    RequestAvatar(session);
+                    TryStartDailyCheckIn();
+                }
                 LoadContent();
             };
         }, _ => LoadContent());
@@ -110,6 +115,7 @@ public sealed partial class AppStore
         Flush();
         StopQrLogin();
         Auth = null;
+        _checkInAttemptKey = "";
         var leaving = Task.Run(async () =>
         {
             try
@@ -133,6 +139,7 @@ public sealed partial class AppStore
         Auth = session;
         RequestAvatar(session);
         _ = _sessions.SaveAsync(session);
+        TryStartDailyCheckIn();
         LoadContent();
     }
 

@@ -20,6 +20,9 @@ public interface IMusicBackend
 
     Task SignOutAsync(CancellationToken ct = default);
 
+    // 概念版每日签到：领取今日畅听 VIP 并升级概念版 VIP（重复领取视为已完成）
+    Task<DailyCheckInResult> CheckInAsync(CancellationToken ct = default);
+
     
     Task<Catalog> GetCatalogAsync(CancellationToken ct = default);
 

@@ -34,6 +34,11 @@ public sealed record LocalState(HistoryEntry[] History, string[] LikedIds, PlayM
     public int DesktopLyricsX { get; init; } = -1;
     public int DesktopLyricsY { get; init; } = -1;
 
+    
+    public string CheckInDay { get; init; } = "";
+    public string CheckInUserId { get; init; } = "";
+    public string CheckInResult { get; init; } = "";
+
     public static readonly LocalState Empty = new([], [], PlayMode.Loop, 0.72f);
 }
 
