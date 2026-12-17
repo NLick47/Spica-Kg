@@ -33,6 +33,17 @@ internal sealed class ViewAssets
     public AtlasRect? CoverLg(string key)
         => Cover(key, _lg, _pathLg, "-lg", LgTarget, LgTarget, LgCornerRatio);
 
+    public bool TryGetSmallPath(string key, out string path)
+    {
+        if (key.Length > 0 && _pathSm.TryGetValue(key, out string? found))
+        {
+            path = found;
+            return true;
+        }
+        path = "";
+        return false;
+    }
+
     public AtlasRect? CoverSm(string key)
         => Cover(key, _sm, _pathSm, "-sm", SmTarget, SmTarget, SmCornerRatio);
 

@@ -153,7 +153,7 @@ internal sealed partial class SpicaKgApp : IHostedApp
             X = _store.DesktopLyricsX >= 0 ? _store.DesktopLyricsX : null,
             Y = _store.DesktopLyricsY >= 0 ? _store.DesktopLyricsY : null,
         }, _lyrics));
-
+        SetupTray(services);
     }
 
     
@@ -164,7 +164,8 @@ internal sealed partial class SpicaKgApp : IHostedApp
 
     public void Update(in HostFrame frame)
     {
-        
+        UpdateTray();
+
         if (Volatile.Read(ref _wakeFlag) == 1)
         {
             Volatile.Write(ref _wakeFlag, 0);
@@ -233,6 +234,7 @@ internal sealed partial class SpicaKgApp : IHostedApp
 
     public void Shutdown()
     {
+        ShutdownTray();
         _store.Flush(force: true);
         _audio?.Dispose();
         _pendingTransition?.Dispose();
