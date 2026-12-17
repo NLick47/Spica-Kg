@@ -14,7 +14,7 @@ rm -rf "$OUT"
 case "$(uname -s)" in
   MINGW*|MSYS*|CYGWIN*|Windows_NT)
     dotnet publish src/Spica-Kg/Spica-Kg.csproj -c Release -r win-x64 --self-contained true \
-      -p:PublishAot=true -p:DebugType=None -p:DebugSymbols=false -o "$OUT"
+      -p:PublishProfile=win-x64 -p:DebugType=None -p:DebugSymbols=false -o "$OUT"
     ;;
   *)
     LLD_LINK=${SpicaKgLldLink:-}
@@ -43,7 +43,7 @@ case "$(uname -s)" in
 
     export LIB="$XWIN/sdk/lib/um/x86_64;$XWIN/sdk/lib/ucrt/x86_64;$XWIN/crt/lib/x86_64"
     dotnet publish src/Spica-Kg/Spica-Kg.csproj -c Release -r win-x64 --self-contained true \
-      -p:PublishAot=true -p:DebugType=None -p:DebugSymbols=false \
+      -p:PublishProfile=win-x64 -p:DebugType=None -p:DebugSymbols=false \
       -p:DisableUnsupportedError=true -p:IlcUseEnvironmentalTools=true \
       -p:CppLinker="$LLD_LINK" -o "$OUT"
     ;;

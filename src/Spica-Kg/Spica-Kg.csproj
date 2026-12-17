@@ -27,7 +27,8 @@
     <ProjectReference Include="$(SpicaUIPath)/src/Spica.Hosting/Spica.Hosting.csproj" />
     <ProjectReference Include="$(SpicaUIPath)/src/Spica.Text/Spica.Text.csproj" />
     <ProjectReference Include="$(SpicaUIPath)/src/Spica.GlyphGen/Spica.GlyphGen.csproj"
-                      OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+                      OutputItemType="Analyzer" ReferenceOutputAssembly="false"
+                      GlobalPropertiesToRemove="PublishAot;PublishTrimmed;SelfContained" />
   </ItemGroup>
 
   <ItemGroup Condition="'$(Configuration)' == 'Debug' or '$(Configuration)' == ''">
@@ -39,7 +40,7 @@
   <ItemGroup>
     <AdditionalFiles Include="Glyphs*.txt" />
     <None Include="../../config.example.json" Link="config.example.json" CopyToOutputDirectory="PreserveNewest" />
-    <None Include="Data/*.json" Link="Data/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Data/*.json" Link="Data/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Never" />
   </ItemGroup>
 
   <Target Name="PrintSpicaUIPath" BeforeTargets="BeforeBuild">
