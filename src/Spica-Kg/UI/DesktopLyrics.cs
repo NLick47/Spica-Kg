@@ -75,7 +75,9 @@ internal sealed class DesktopLyrics : ISatelliteApp
         baker.EnableOnDemand();
 
         var bakery = recipe.CreateBakery(recipe.FontPath, recipe.Text, 65536);
-        var fonts = new FontSet(baker.Table);
+        // 自定义配方也使用带回退链的正文表，缺字由框架统一处理
+        var body = bakery.Bake(14f, bakeCharset: false);
+        var fonts = new FontSet(body ?? baker.Table);
         fonts.SetFactory(size => bakery.BakePhysical(size, bakeCharset: false));
 
         FontBakery? boldBakery = null;
