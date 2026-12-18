@@ -77,6 +77,7 @@ internal sealed partial class SpicaKgApp
             {
                 ToolTip = "Spica-Kg",
                 IconPainter = TrayIconArt.Render,
+                NotificationIconPainter = TrayIconArt.RenderAppIcon,
                 ContextMenuRequested = OnTrayContextMenu,
                 Activated = () => PostTray(ShowMainWindow),
             });
