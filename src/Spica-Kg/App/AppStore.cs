@@ -87,6 +87,7 @@ public sealed partial class AppStore
     public bool DesktopLyricsTranslation { get; private set; } = true;
     public bool? ThemeLight { get; private set; }
     private LocalState _prefs = LocalState.Empty;
+    private string _preferredQuality = QualityTier.Lossless;
 
     
     private LoadState _mineState = LoadState.Idle;

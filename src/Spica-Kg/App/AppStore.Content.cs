@@ -45,6 +45,7 @@ public sealed partial class AppStore
                 if (generation != _generation) return;
                 var catalog = new Catalog([], [], [], [], [], [], new Dictionary<string, LyricLine[]>());
                 Player = new PlayerState(catalog, daily, _prefs, [], _clock);
+                SyncPlayerQuality(Player);
                 _audio.Volume = Player.Volume;
                 Content = LoadState.Ready;
                 

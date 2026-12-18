@@ -1601,7 +1601,8 @@ internal sealed partial class SpicaKgView
                 tierInk = Color.Lerp(tok.Nav.NormalIcon, tok.Nav.SelectedText, tierSt.HoverT);
             }
             ui.Text(tierLabel, tier, Txt(tierInk, 12f, bold: true, alignX: 0.5f));
-            ui.TooltipFor(PlayerIdBase + 32, $"音质 · {tierLabel}", tier, tierSt.Hovered,
+            string tierTip = _store.IsSignedIn ? $"音质 · {tierLabel}" : $"音质 · {tierLabel}（登录后可切换）";
+            ui.TooltipFor(PlayerIdBase + 32, tierTip, tier, tierSt.Hovered,
                 OverlayWidgets.TooltipPlacement.Auto);
             if (tierSt.Clicked || tierSt.Activated) ToggleQuality(ref ui);
 
@@ -2165,10 +2166,10 @@ internal sealed partial class SpicaKgView
     
     private PopoverResult DrawQualityPopover(ref Ui ui, float w, bool detail)
     {
-        const float RowH = 30f, PadY = 5f;
+        const float RowH = 30f, PadY = 5f, HintH = 26f;
         Rect anchor = ui.RectOf(detail ? "detail-quality" : "player-quality");
         float popW = MathF.Max(136f, anchor.W);
-        float popH = RowH * QualityTier.Ordered.Length + PadY * 2f;
+        float popH = RowH * QualityTier.Ordered.Length + PadY * 2f + (_store.IsSignedIn ? 0f : HintH);
         var options = PopoverOptions.Default with
         {
             Width = popW,
@@ -2189,25 +2190,41 @@ internal sealed partial class SpicaKgView
     {
         var s = _state;
         var tok = ui.Theme.ResolvedTokens;
-        const float RowH = 30f, PadY = 5f;
+        bool signedIn = _store.IsSignedIn;
+        string active = signedIn ? s.Quality : QualityTier.Standard;
+        const float RowH = 30f, PadY = 5f, HintH = 26f;
         for (int i = 0; i < QualityTier.Ordered.Length; i++)
         {
             string tier = QualityTier.Ordered[i];
-            bool on = tier == s.Quality;
+            bool locked = !signedIn && tier != QualityTier.Standard;
+            bool on = tier == active;
             var row = new Rect(pop.X + 5f, pop.Y + PadY + i * RowH, pop.W - 10f, RowH);
             var st = ui.Action(DetailIdBase + 40 + i, row, focusRadius: 8f, drawFocusRing: false);
-            float hover = MathF.Max(st.HoverT, on ? 1f : 0f);
+            float hover = locked ? 0f : MathF.Max(st.HoverT, on ? 1f : 0f);
             if (hover > 0.01f)
                 ui.Box(row, Fill(Color.Lerp(Color.Transparent, tok.Nav.HoverBackground, hover), 8f));
+            Color ink = locked
+                ? tok.Nav.SectionText.MultiplyAlpha(0.65f)
+                : on ? tok.Nav.SelectedText : tok.Nav.SectionText;
             ui.Text(QualityTier.Label(tier), row.Inset(12f, 0f, 26f, 0f),
-                Txt(on ? tok.Nav.SelectedText : tok.Nav.SectionText, 12f, bold: on));
+                Txt(ink, 12f, bold: on));
             if (on)
                 ui.Icon(IconId.Check, RightPart(row, 24f).Inset(0f, 7f, 9f, 7f), tok.Nav.ActiveIndicator);
+            else if (locked)
+                ui.Icon(IconId.Lock, RightPart(row, 24f).Inset(4f, 7f, 9f, 7f),
+                    tok.Nav.SectionText.MultiplyAlpha(0.55f));
             if (st.Clicked || st.Activated)
             {
                 _store.SetQuality(tier);
                 _qualityOpen = false;
             }
+        }
+        if (!signedIn)
+        {
+            var hint = new Rect(pop.X + 5f, pop.Y + PadY + RowH * QualityTier.Ordered.Length, pop.W - 10f, HintH);
+            ui.Fill(new Rect(hint.X + 8f, hint.Y, hint.W - 16f, 1f), tok.Nav.SectionText.MultiplyAlpha(0.25f));
+            ui.Text("登录后可切换高音质", new Rect(hint.X, hint.Y + 2f, hint.W, hint.H - 2f),
+                Txt(tok.Nav.SectionText, 11f, alignX: 0.5f));
         }
     }
 

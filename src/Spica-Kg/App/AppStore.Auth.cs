@@ -16,6 +16,8 @@ public sealed partial class AppStore
     public void Start()
     {
         _prefs = _local.Load();
+        _preferredQuality = QualityTier.Normalize(_prefs.Quality);
+        _prefs = _prefs with { Quality = _preferredQuality };
         SidebarCollapsed = _prefs.SidebarCollapsed;
         LyricsPanel = _prefs.LyricsPanel;
         LyricsTranslation = _prefs.LyricsTranslation;

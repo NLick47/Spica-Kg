@@ -72,12 +72,23 @@ public sealed partial class AppStore
     public void Play(int track) => StartTrack(track);
 
     
+    private string EffectiveQuality => IsSignedIn ? _preferredQuality : QualityTier.Standard;
+
+    private void SyncPlayerQuality(PlayerState player) => player.Quality = EffectiveQuality;
+
     public void SetQuality(string quality)
     {
         var player = Player;
         if (player is null) return;
         string tier = QualityTier.Normalize(quality);
+        if (!IsSignedIn)
+        {
+            if (tier != QualityTier.Standard) Notice = "登录后可切换音质";
+            return;
+        }
         if (player.Quality == tier) return;
+        _preferredQuality = tier;
+        _prefs = _prefs with { Quality = tier };
         player.Quality = tier;
         _localDirty = true;
         if (player.Playing >= 0) StartTrack(player.Playing, keepPosition: true, play: player.IsPlaying, keepHistory: true);
@@ -558,7 +569,7 @@ public sealed partial class AppStore
             DesktopLyricsFontSize = DesktopLyricsFontSize,
             DesktopLyricsTranslation = DesktopLyricsTranslation,
             ThemeLight = ThemeLight,
-            Quality = player.Quality,
+            Quality = _preferredQuality,
             PlaylistSort = player.PlaylistSort,
             LastSongId = playing ? player.Current.Id : "",
             LastSong = playing ? player.Current : null,
