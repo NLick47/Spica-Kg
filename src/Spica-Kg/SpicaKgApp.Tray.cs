@@ -24,6 +24,8 @@ internal sealed partial class SpicaKgApp
 
     private ITrayIcon? _tray;
     private TrayMenu? _trayMenu;
+    private long _nextTrayRetryAt;
+    private bool _traySetupFailureLogged;
     private readonly Queue<Action> _trayCommands = new();
     private string? _lastTrayToolTip;
     private bool _hideToTrayRequested;
@@ -59,60 +61,103 @@ internal sealed partial class SpicaKgApp
 
     private void SetupTray(HostServices services)
     {
-        if (services.Headless || services.Platform is not { } platform) return;
-        bool isMac = OperatingSystem.IsMacOS();
-        if (isMac)
-        {
-            // macOS 菜单栏：平时显示歌词（逐字高亮），悬停切换为播放控制，右键走原生菜单
-            _tray = platform.CreateTrayIcon(new TrayIconOptions
-            {
-                ToolTip = "",
-                MenuProvider = BuildMacTrayMenu,
-                StatusBar = new TrayStatusBarOptions
-                {
-                    IconPainter = TrayIconArt.RenderLogo,
-                    Activated = () => PostTray(ShowMainWindow),
-                },
-            });
-        }
-        else
-        {
-            _tray = platform.CreateTrayIcon(new TrayIconOptions
-            {
-                ToolTip = "Spica-Kg",
-                IconPainter = TrayIconArt.Render,
-                NotificationIconPainter = TrayIconArt.RenderAppIcon,
-                ContextMenuRequested = OnTrayContextMenu,
-                Activated = () => PostTray(ShowMainWindow),
-            });
-        }
-        if (_tray is null) return;
+        if (services.Headless || services.Platform is null) return;
+        // 首次创建失败时也先接管关闭请求，并在 UpdateTray 中定时重试创建托盘图标；
+        // 重试成功前 _tray 为空，关闭请求仍按原有逻辑放行退出，避免藏进没有图标的托盘。
+        services.Window.OnCloseRequested = OnWindowCloseRequested;
+        if (!TryCreateTray(services) && (OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()))
+            _nextTrayRetryAt = Environment.TickCount64 + 1000;
+    }
 
+    private bool TryCreateTray(HostServices services)
+    {
+        if (services.Headless || services.Platform is not { } platform) return false;
+        bool isMac = OperatingSystem.IsMacOS();
+        ITrayIcon? tray;
+        try
+        {
+            if (isMac)
+            {
+                // macOS 菜单栏：平时显示歌词（逐字高亮），悬停切换为播放控制，右键走原生菜单
+                tray = platform.CreateTrayIcon(new TrayIconOptions
+                {
+                    ToolTip = "",
+                    MenuProvider = BuildMacTrayMenu,
+                    StatusBar = new TrayStatusBarOptions
+                    {
+                        IconPainter = TrayIconArt.RenderLogo,
+                        Activated = () => PostTray(ShowMainWindow),
+                    },
+                });
+            }
+            else
+            {
+                tray = platform.CreateTrayIcon(new TrayIconOptions
+                {
+                    ToolTip = "Spica-Kg",
+                    IconPainter = TrayIconArt.Render,
+                    NotificationIconPainter = TrayIconArt.RenderAppIcon,
+                    ContextMenuRequested = OnTrayContextMenu,
+                    Activated = () => PostTray(ShowMainWindow),
+                });
+            }
+        }
+        catch (Exception ex)
+        {
+            ReportTraySetupFailure("create failed: " + ex.Message);
+            return false;
+        }
+        if (tray is null)
+        {
+            ReportTraySetupFailure("create returned null");
+            return false;
+        }
+
+        TrayMenu? menu = null;
         if (!isMac)
         {
-            _trayMenu = new TrayMenu(_store, _assets, platform,
-                () => _services?.Window.Visible ?? false,
-                () => PostTray(ToggleMainWindow),
-                () => PostTray(RequestExitFromTray));
-            _trayMenu.Attach(services.OpenSatellite(new SatelliteOptions
+            try
             {
-                Title = "Spica-Kg 托盘菜单",
-                Width = TrayMenu.WindowWidth,
-                Height = TrayMenu.WindowHeight,
-                AtlasSize = 1024,
-                Images = true,
-                Transparent = true,
-                AlwaysOnTop = true,
-                Utility = true,
-                Focusable = true,
-                X = 0,
-                Y = 0,
-            }, _trayMenu));
+                menu = new TrayMenu(_store, _assets, platform,
+                    () => _services?.Window.Visible ?? false,
+                    () => PostTray(ToggleMainWindow),
+                    () => PostTray(RequestExitFromTray));
+                menu.Attach(services.OpenSatellite(new SatelliteOptions
+                {
+                    Title = "Spica-Kg 托盘菜单",
+                    Width = TrayMenu.WindowWidth,
+                    Height = TrayMenu.WindowHeight,
+                    AtlasSize = 1024,
+                    Images = true,
+                    Transparent = true,
+                    AlwaysOnTop = true,
+                    Utility = true,
+                    Focusable = true,
+                    X = 0,
+                    Y = 0,
+                }, menu));
+            }
+            catch (Exception ex)
+            {
+                tray.Dispose();
+                ReportTraySetupFailure("menu setup failed: " + ex.Message);
+                return false;
+            }
         }
 
+        _tray = tray;
+        _trayMenu = menu;
+        _traySetupFailureLogged = false;
         platform.SetReopenHandler(() => PostTray(ShowMainWindow));
-        services.Window.OnCloseRequested = OnWindowCloseRequested;
         UpdateTrayStatusBar();
+        return true;
+    }
+
+    private void ReportTraySetupFailure(string message)
+    {
+        if (_traySetupFailureLogged) return;
+        _traySetupFailureLogged = true;
+        Console.Error.WriteLine("[tray] " + message + "; will retry");
     }
 
     private IReadOnlyList<TrayMenuEntry> BuildMacTrayMenu()
@@ -179,6 +224,16 @@ internal sealed partial class SpicaKgApp
     {
         DrainTrayCommands();
         if (_services is null) return;
+        if (_tray is null && !_exitRequested && !_services.Headless && _services.Platform is not null
+            && (OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()))
+        {
+            long now = Environment.TickCount64;
+            if (now >= _nextTrayRetryAt)
+            {
+                _nextTrayRetryAt = now + 1000;
+                TryCreateTray(_services);
+            }
+        }
         if (_hideToTrayRequested)
         {
             _hideToTrayRequested = false;

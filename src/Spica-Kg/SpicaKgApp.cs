@@ -228,6 +228,9 @@ internal sealed partial class SpicaKgApp : IHostedApp
 
     public void Draw(ref Ui ui) => _view.Draw(ref ui);
 
+    // 第二个实例启动时通过单实例管道回调到这里，统一切回主线程显示主窗口。
+    internal void RequestShowFromSecondInstance() => PostTray(ShowMainWindow);
+
     public IFrameTransition? TakeTransitionRequest()
     {
         var transition = _pendingTransition;

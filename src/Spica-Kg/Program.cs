@@ -33,16 +33,31 @@ internal static class Program
             }
 
             var app = new SpicaKgApp();
-
-#if DEBUG
-            if (Spica.Recording.InputRecorder.TryCreate() is { } recorder)
+            SingleInstance? singleInstance = null;
+#if !DEBUG
+            if (Environment.GetEnvironmentVariable("SPICA_HEADLESS") is null)
             {
-                AppHost.Run(app, Options, sink: recorder);
-                return;
+                singleInstance = SingleInstance.TryAcquire(app.RequestShowFromSecondInstance, out bool alreadyRunning);
+                if (alreadyRunning) return;
             }
 #endif
 
-            AppHost.Run(app, Options);
+            try
+            {
+#if DEBUG
+                if (Spica.Recording.InputRecorder.TryCreate() is { } recorder)
+                {
+                    AppHost.Run(app, Options, sink: recorder);
+                    return;
+                }
+#endif
+
+                AppHost.Run(app, Options);
+            }
+            finally
+            {
+                singleInstance?.Dispose();
+            }
         }
         catch (Exception ex)
         {
