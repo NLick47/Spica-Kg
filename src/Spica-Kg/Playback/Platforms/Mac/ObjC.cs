@@ -89,14 +89,14 @@ internal static partial class ObjC
         LocalizedDescription = Selector("localizedDescription");
     }
 
-    private static IntPtr Class(string name)
+    internal static IntPtr Class(string name)
     {
         IntPtr handle = objc_getClass(name);
         if (handle == IntPtr.Zero) throw new PlatformNotSupportedException($"找不到 Objective-C 类 {name}");
         return handle;
     }
 
-    private static IntPtr Selector(string name)
+    internal static IntPtr Selector(string name)
     {
         IntPtr handle = sel_registerName(name);
         if (handle == IntPtr.Zero) throw new PlatformNotSupportedException($"无法注册 selector {name}");

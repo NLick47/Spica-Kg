@@ -22,7 +22,7 @@ Spica-Kg 是基于 [SpicaUI](https://github.com/NLick47/SpicaUI) 构建的酷狗
 - 播放：macOS 使用 AVPlayer，Windows 使用 Media Foundation；支持切歌、拖动进度、音量、循环 / 单曲 / 随机 / 顺序播放、播放队列和音质切换（标准 / 高品 / 无损 / Hi-Res）
 - 歌词：歌词栏和播放页同步显示歌词与翻译，支持可拖动、锁定后鼠标穿透的桌面歌词悬浮窗
 - 外观：浅色 / 深色主题，切换时带有撕裂光效过渡；窗口最小尺寸 800×560
-- 桌面集成：macOS / Windows 托盘常驻和自绘托盘菜单，Windows 接入系统媒体控制（SMTC）
+- 桌面集成：macOS / Windows 托盘常驻和自绘托盘菜单；macOS 菜单栏歌词状态条与系统「正在播放」（控制中心 / 锁屏 / 媒体键）；Windows 接入系统媒体控制（SMTC）
 - 本地数据：封面缓存自动清理，可用 `config.example.json` 或环境变量调整
 
 ## 运行

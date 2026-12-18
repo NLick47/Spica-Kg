@@ -38,6 +38,7 @@ internal static class Program
         AutoCheckInOncePerDay();
         AudioPlayerSelection();
         if (OperatingSystem.IsMacOS()) MacPlayerSeeksBeforePlaying();
+        if (OperatingSystem.IsMacOS()) MacNowPlayingUpdates();
         if (OperatingSystem.IsWindows()) WindowsPlayerSeeksBeforePlaying();
         Console.WriteLine(_failures == 0 ? "all playback tests passed" : $"{_failures} failure(s)");
         return _failures == 0 ? 0 : 1;
@@ -380,6 +381,61 @@ internal static class Program
         {
             Environment.SetEnvironmentVariable("SPICA_KG_AUDIO", saved);
         }
+    }
+
+    private static void MacNowPlayingUpdates()
+    {
+        var session = MacNowPlayingSession.TryCreate(null);
+        Check(session is { Available: true }, "macOS Now Playing 会话创建");
+        if (session is null) return;
+
+        IntPtr commandCenter = ObjC.Send(ObjC.Class("MPRemoteCommandCenter"), ObjC.Selector("sharedCommandCenter"));
+        Check(ObjC.SendBoolResult(ObjC.Send(commandCenter, ObjC.Selector("playCommand")), ObjC.Selector("hasTargets"))
+            && ObjC.SendBoolResult(ObjC.Send(commandCenter, ObjC.Selector("togglePlayPauseCommand")), ObjC.Selector("hasTargets"))
+            && ObjC.SendBoolResult(ObjC.Send(commandCenter, ObjC.Selector("changePlaybackPositionCommand")), ObjC.Selector("hasTargets")),
+            "macOS Now Playing 注册远程命令目标");
+        Check(!ObjC.SendBoolResult(ObjC.Send(commandCenter, ObjC.Selector("stopCommand")), ObjC.Selector("isEnabled")),
+            "macOS Now Playing 关闭不支持的停止命令");
+        double uptime = ObjC.SendDoubleResult(
+            ObjC.Send(ObjC.Class("NSProcessInfo"), ObjC.Selector("processInfo")), ObjC.Selector("systemUptime"));
+        Check(uptime > 0, "objc_msgSend double 返回值");
+
+        string pngPath = Path.Combine(Path.GetTempPath(), "spica-nowplaying-test.png");
+        File.WriteAllBytes(pngPath, Convert.FromBase64String(
+            "iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAIAAAAlC+aJAAAAgElEQVR4nNXOQREAIAzAsFJdKEEnAhGxB9coyLr7UCZxEidxEidxEidxEidxEidxEidxEidxEidxEidxEidxEidxEidxEidxEidxEidxEidxEidxEidxEidxEidxEidxEidxEidxEidxEidxEidxEufvwNQDdNwBylZPSEUAAAAASUVORK5CYII="));
+        try
+        {
+            IntPtr center = ObjC.Send(ObjC.Class("MPNowPlayingInfoCenter"), ObjC.Selector("defaultCenter"));
+            var infoSel = ObjC.Selector("nowPlayingInfo");
+            var stateSel = ObjC.Selector("playbackState");
+            var track = new MediaTrack("song-1", "测试歌曲", "测试歌手", "测试专辑", "", pngPath);
+            session.Update(new MediaSnapshot(true, true, false, 12, 180, track));
+            IntPtr info = ObjC.Send(center, infoSel);
+            IntPtr artwork = info != IntPtr.Zero
+                ? ObjC.Send(info, ObjC.Selector("objectForKey:"), ObjC.NsStringFrom("artwork"))
+                : IntPtr.Zero;
+            IntPtr artworkImage = artwork != IntPtr.Zero
+                ? ObjC.SendCGSizeArg(artwork, ObjC.Selector("imageWithSize:"), new CGSize { Width = 256, Height = 256 })
+                : IntPtr.Zero;
+            Check(info != IntPtr.Zero && artwork != IntPtr.Zero && artworkImage != IntPtr.Zero
+                && ObjC.SendIntegerResult(center, stateSel) == 1,
+                "macOS Now Playing 写入元数据/封面并进入播放态");
+            session.Update(new MediaSnapshot(true, false, false, 30, 180, track));
+            Check(ObjC.SendIntegerResult(center, stateSel) == 2, "macOS Now Playing 暂停态同步");
+            session.Update(new MediaSnapshot(true, true, true, 30, 180, track));
+            Check(ObjC.SendIntegerResult(center, stateSel) == 2, "macOS Now Playing 缓冲态不误报播放");
+            session.Update(new MediaSnapshot(false, false, false, 0, 0, null));
+            Check(ObjC.Send(center, infoSel) == IntPtr.Zero
+                && ObjC.SendIntegerResult(center, stateSel) == 3,
+                "macOS Now Playing 停止后清空信息");
+            Check(session.Available, "macOS Now Playing 更新后仍可用");
+        }
+        finally
+        {
+            session.Dispose();
+            try { File.Delete(pngPath); } catch { }
+        }
+        Check(!session.Available, "macOS Now Playing 释放后不可用");
     }
 
     private static void MacPlayerSeeksBeforePlaying()
@@ -771,6 +827,7 @@ internal sealed class FakeBackend : IMusicBackend
     public Task<QrLoginStatus> PollQrLoginAsync(string key, CancellationToken ct = default) => throw new NotImplementedException();
     public Task<AuthSession?> RestoreAsync(AuthSession session, CancellationToken ct = default)
         => Task.FromResult(RestoreSession is not null && session.UserId == RestoreSession.UserId ? RestoreSession : null);
+    public void CommitSession(AuthSession session) { }
     public Task SignOutAsync(CancellationToken ct = default) => Task.CompletedTask;
 
     public AuthSession? RestoreSession { get; set; }
@@ -810,8 +867,17 @@ internal sealed class FakeBackend : IMusicBackend
         int playtimeSeconds = 0, bool isOverplay = false, int remainCount = 0, CancellationToken ct = default)
         => throw new NotImplementedException();
 
-    public Task<string?> GetPlayUrlAsync(Song song, string quality, CancellationToken ct = default)
-        => _urlGate is { } gate ? gate.Task : Task.FromResult<string?>("http://fake/audio");
+    public async Task<string?> GetPlayUrlAsync(Song song, string quality, CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (_urlGate is not { } gate) return "http://fake/audio";
+        var canceled = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var registration = ct.Register(static state =>
+            ((TaskCompletionSource<bool>)state!).TrySetResult(true), canceled);
+        var completed = await Task.WhenAny(gate.Task, canceled.Task).ConfigureAwait(false);
+        if (completed != gate.Task) throw new OperationCanceledException(ct);
+        return await gate.Task.ConfigureAwait(false);
+    }
 
     public Task<LyricLine[]> GetLyricsAsync(Song song, CancellationToken ct = default)
         => Task.FromResult(new[]

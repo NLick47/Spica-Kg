@@ -18,11 +18,14 @@
     <Compile Include="../../src/Spica-Kg/Backend/Models.cs" Link="Models.cs" />
     <Compile Include="../../src/Spica-Kg/Backend/IMusicBackend.cs" Link="IMusicBackend.cs" />
     <Compile Include="../../src/Spica-Kg/Backend/FileSessionStore.cs" Link="FileSessionStore.cs" />
+    <Compile Include="../../src/Spica-Kg/Playback/MediaSession.cs" Link="MediaSession.cs" />
     <Compile Include="../../src/Spica-Kg/Playback/IAudioPlayer.cs" Link="IAudioPlayer.cs" />
     <Compile Include="../../src/Spica-Kg/Playback/PlaybackClock.cs" Link="PlaybackClock.cs" />
     <Compile Include="../../src/Spica-Kg/Playback/VirtualAudioPlayer.cs" Link="VirtualAudioPlayer.cs" />
     <Compile Include="../../src/Spica-Kg/Playback/AudioPlayerFactory.cs" Link="AudioPlayerFactory.cs" />
     <Compile Include="../../src/Spica-Kg/Playback/Platforms/Mac/MacAudioPlayer.cs" Link="Platforms/Mac/MacAudioPlayer.cs" />
+    <Compile Include="../../src/Spica-Kg/Playback/Platforms/Mac/MacNowPlayingSession.cs" Link="Platforms/Mac/MacNowPlayingSession.cs" />
+    <Compile Include="../../src/Spica-Kg/Playback/Platforms/Mac/MacMediaPlayerInterop.cs" Link="Platforms/Mac/MacMediaPlayerInterop.cs" />
     <Compile Include="../../src/Spica-Kg/Playback/Platforms/Mac/ObjC.cs" Link="Platforms/Mac/ObjC.cs" />
     <Compile Include="../../src/Spica-Kg/Playback/Platforms/Windows/WindowsAudioPlayer.cs" Link="Platforms/Windows/WindowsAudioPlayer.cs" />
     <Compile Include="../../src/Spica-Kg/Playback/Platforms/Windows/MediaFoundationInterop.cs" Link="Platforms/Windows/MediaFoundationInterop.cs" />

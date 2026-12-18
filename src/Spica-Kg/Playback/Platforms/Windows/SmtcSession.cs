@@ -6,34 +6,13 @@ using System.Threading;
 
 namespace SpicaKg.Playback;
 
-internal enum SmtcCommandKind
-{
-    Play,
-    Pause,
-    Next,
-    Previous,
-    Seek,
-}
-
-internal readonly record struct SmtcCommand(SmtcCommandKind Kind, double PositionSeconds = 0);
-
-internal readonly record struct SmtcTrack(string Id, string Title, string Artist, string Album, string CoverUrl);
-
-internal readonly record struct SmtcSnapshot(
-    bool HasTrack,
-    bool Playing,
-    bool Loading,
-    double Position,
-    double Duration,
-    SmtcTrack? Track);
-
 // 系统媒体传输控制（SMTC）会话：把播放器状态同步给 Windows，并把系统媒体键/控制中心操作
 // 放进线程安全队列，由 UI 线程每帧排空后调用 AppStore。
-internal sealed unsafe class SmtcSession : IDisposable
+internal sealed unsafe class SmtcSession : IMediaSession
 {
     private readonly Action? _wake;
     private readonly bool _roInitialized;
-    private readonly ConcurrentQueue<SmtcCommand> _commands = new();
+    private readonly ConcurrentQueue<MediaCommand> _commands = new();
 
     private nint _smtc;
     private nint _smtc2;
@@ -158,7 +137,7 @@ internal sealed unsafe class SmtcSession : IDisposable
         }
     }
 
-    public void Update(in SmtcSnapshot snapshot)
+    public void Update(in MediaSnapshot snapshot)
     {
         if (_disposed || _smtc == 0) return;
         try
@@ -203,7 +182,7 @@ internal sealed unsafe class SmtcSession : IDisposable
         }
     }
 
-    private void UpdateMetadata(SmtcTrack? track)
+    private void UpdateMetadata(MediaTrack? track)
     {
         if (_updater == 0) return;
         SmtcInterop.CallVoid(_updater, SmtcInterop.UpdaterClearAll);
@@ -248,7 +227,7 @@ internal sealed unsafe class SmtcSession : IDisposable
         return null;
     }
 
-    private void UpdateTimeline(in SmtcSnapshot snapshot)
+    private void UpdateTimeline(in MediaSnapshot snapshot)
     {
         double duration = Math.Max(0, snapshot.Duration);
         long durationTicks = duration > 0 ? (long)Math.Round(duration * TimeSpan.TicksPerSecond) : 0;
@@ -294,9 +273,9 @@ internal sealed unsafe class SmtcSession : IDisposable
         SmtcInterop.PutCom(_smtc2, SmtcInterop.Smtc2UpdateTimeline, _timeline);
     }
 
-    public bool TryDequeueCommand(out SmtcCommand command) => _commands.TryDequeue(out command);
+    public bool TryDequeueCommand(out MediaCommand command) => _commands.TryDequeue(out command);
 
-    internal void PostCommand(SmtcCommand command)
+    internal void PostCommand(MediaCommand command)
     {
         if (_disposed) return;
         _commands.Enqueue(command);
@@ -404,21 +383,21 @@ internal sealed unsafe class SmtcEventHandler
             if (_kind == 0)
             {
                 if (SmtcInterop.GetInt(args, SmtcInterop.ButtonArgsGetButton, out int button) < 0) return;
-                SmtcCommandKind? command = button switch
+                MediaCommandKind? command = button switch
                 {
-                    0 => SmtcCommandKind.Play,
-                    1 => SmtcCommandKind.Pause,
-                    6 => SmtcCommandKind.Next,
-                    7 => SmtcCommandKind.Previous,
+                    0 => MediaCommandKind.Play,
+                    1 => MediaCommandKind.Pause,
+                    6 => MediaCommandKind.Next,
+                    7 => MediaCommandKind.Previous,
                     _ => null,
                 };
-                if (command is { } kind) _session.PostCommand(new SmtcCommand(kind));
+                if (command is { } kind) _session.PostCommand(new MediaCommand(kind));
             }
             else
             {
                 if (SmtcInterop.GetLong(args, SmtcInterop.PositionArgsGetPosition, out long ticks) < 0) return;
                 double seconds = ticks / (double)TimeSpan.TicksPerSecond;
-                _session.PostCommand(new SmtcCommand(SmtcCommandKind.Seek, Math.Max(0, seconds)));
+                _session.PostCommand(new MediaCommand(MediaCommandKind.Seek, Math.Max(0, seconds)));
             }
         }
         catch (Exception ex)

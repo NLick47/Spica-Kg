@@ -44,6 +44,17 @@ internal sealed class ViewAssets
         return false;
     }
 
+    public bool TryGetLargePath(string key, out string path)
+    {
+        if (key.Length > 0 && _pathLg.TryGetValue(key, out string? found))
+        {
+            path = found;
+            return true;
+        }
+        path = "";
+        return false;
+    }
+
     public AtlasRect? CoverSm(string key)
         => Cover(key, _sm, _pathSm, "-sm", SmTarget, SmTarget, SmCornerRatio);
 
