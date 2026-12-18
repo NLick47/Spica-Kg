@@ -150,7 +150,8 @@ public sealed partial class PlayerState
 
     private readonly List<Song> _songs = new();
     private readonly Dictionary<string, int> _index = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, LyricLine[]> _lyrics;
+    private string _lyricsSongId = "";
+    private LyricLine[]? _lyricsLines;
     private readonly HashSet<string> _liked;
     private readonly HashSet<string> _favorites;     
     private readonly HashSet<string> _favoriteAlbums; 
@@ -181,7 +182,6 @@ public sealed partial class PlayerState
         Playlists = catalog.Playlists;
         Mine = catalog.Mine;
         Ranks = catalog.Ranks;
-        _lyrics = new Dictionary<string, LyricLine[]>(catalog.Lyrics, StringComparer.Ordinal);
         _liked = new HashSet<string>(catalog.LikedSongIds, StringComparer.Ordinal);
         _favorites = new HashSet<string>(local?.FavoritePlaylists ?? [], StringComparer.Ordinal);
         _favoriteAlbums = new HashSet<string>(local?.FavoriteAlbums ?? [], StringComparer.Ordinal);
@@ -255,6 +255,13 @@ public sealed partial class PlayerState
         {
             if (track == Playing || QueueCount >= Queue.Length) continue;
             Queue[QueueCount++] = track;
+        }
+        if (Playing >= 0 && _songs[Playing].Id.Length > 0
+            && catalog.Lyrics.TryGetValue(_songs[Playing].Id, out var catalogLines)
+            && catalogLines.Length > 0)
+        {
+            _lyricsSongId = _songs[Playing].Id;
+            _lyricsLines = catalogLines;
         }
 
         RebuildVisible();

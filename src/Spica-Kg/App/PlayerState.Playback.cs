@@ -9,13 +9,23 @@ public sealed partial class PlayerState
 {
     
 
-    public bool HasLyrics(int song) => (uint)song < (uint)_songs.Count && _lyrics.ContainsKey(_songs[song].Id);
+    // 只保存当前播放曲目的歌词：切歌后旧歌词自然被替换，不随播放历史无限累积
+    public bool HasLyrics(int song)
+        => (uint)song < (uint)_songs.Count && _lyricsLines is { Length: > 0 }
+           && string.Equals(_lyricsSongId, _songs[song].Id, StringComparison.Ordinal);
 
-    public void SetLyrics(int song, LyricLine[] lines) => _lyrics[_songs[song].Id] = lines;
+    public void SetLyrics(int song, LyricLine[] lines)
+    {
+        if ((uint)song >= (uint)_songs.Count || lines is null || song != Playing) return;
+        _lyricsSongId = _songs[song].Id;
+        _lyricsLines = lines;
+    }
 
     public LyricLine[] LyricsOf(int song)
     {
-        if (_lyrics.TryGetValue(_songs[song].Id, out var lines) && lines.Length > 0) return lines;
+        if ((uint)song < (uint)_songs.Count && _lyricsLines is { Length: > 0 }
+            && string.Equals(_lyricsSongId, _songs[song].Id, StringComparison.Ordinal))
+            return _lyricsLines;
         
         if (_fallback is null || _fallbackSong != song)
         {
