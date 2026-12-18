@@ -112,6 +112,7 @@ internal sealed partial class SpicaKgApp : IHostedApp
     public void Setup(HostServices services)
     {
         _services = services;
+        if (!services.Headless) AppIcon.Apply();
 
         
         _assets = ViewAssets.Load(services.ImageStore);

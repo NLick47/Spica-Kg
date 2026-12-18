@@ -3,6 +3,7 @@
     <OutputType>Exe</OutputType>
     <RootNamespace>SpicaKg</RootNamespace>
     <AssemblyName>Spica-Kg</AssemblyName>
+    <ApplicationIcon>Assets/Icons/app.ico</ApplicationIcon>
     <PublishAot Condition="'$(PublishAot)' == ''">false</PublishAot>
     <StripSymbols>true</StripSymbols>
     <!-- 默认用仓库内子模块；本地开发可设置 SpicaUIPath -->
@@ -39,6 +40,8 @@
 
   <ItemGroup>
     <AdditionalFiles Include="Glyphs*.txt" />
+    <EmbeddedResource Include="Assets/Icons/app-512.png" LogicalName="SpicaKg.Assets.Icons.app-512.png" />
+    <EmbeddedResource Include="Assets/Icons/tray-glyph.png" LogicalName="SpicaKg.Assets.Icons.tray-glyph.png" />
     <None Include="../../config.example.json" Link="config.example.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Data/*.json" Link="Data/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Never" />
   </ItemGroup>
