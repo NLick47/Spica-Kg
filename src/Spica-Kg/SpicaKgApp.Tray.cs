@@ -5,6 +5,7 @@ using Spica.Abstractions;
 using Spica.Hosting;
 using Spica.Runtime;
 using SpicaKg.App;
+using SpicaKg.Backend;
 using SpicaKg.UI;
 
 namespace SpicaKg;
@@ -18,6 +19,26 @@ internal sealed partial class SpicaKgApp
     private bool _hideToTrayRequested;
     private bool _trayHintShown;
     private bool _exitRequested;
+
+    // 托盘文本变化很慢，缓存上一次输入避免每帧重新拼字符串（仍每帧调用 SetStatusBar 保留悬停轮询）
+    private bool _trayStatusCached;
+    private bool _trayStatusLight;
+    private bool _trayStatusReady;
+    private bool _trayStatusHasTrack;
+    private bool _trayStatusPlaying;
+    private bool _trayStatusLiked;
+    private int _trayStatusTrack = -1;
+    private int _trayStatusLyricIndex = -1;
+    private LyricLine[]? _trayStatusLyricLines;
+    private PlayerState? _trayStatusPlayer;
+    private TrayStatusBarState _trayStatusState;
+
+    private bool _trayToolTipCached;
+    private bool _trayToolTipReady;
+    private bool _trayToolTipPlaying;
+    private int _trayToolTipTrack = -1;
+    private PlayerState? _trayToolTipPlayer;
+    private string _trayToolTipValue = "Spica-Kg";
 
     private void SetupTray(HostServices services)
     {
@@ -143,7 +164,27 @@ internal sealed partial class SpicaKgApp
         if (!_services.Window.Visible) _store.Pump();
         UpdateTrayStatusBar();
         if (_tray is ITrayStatusBar) return;
-        string toolTip = BuildTrayToolTip();
+        var player = _store.Player;
+        bool ready = _store.Content == LoadState.Ready && player is not null
+            && !ReferenceEquals(player, PlayerState.Empty) && player.Playing >= 0;
+        int track = ready && player is not null ? player.Playing : -1;
+        bool playing = ready && player is not null && player.IsPlaying;
+        string toolTip;
+        if (_trayToolTipCached && ReferenceEquals(_trayToolTipPlayer, player)
+            && _trayToolTipReady == ready && _trayToolTipPlaying == playing && _trayToolTipTrack == track)
+        {
+            toolTip = _trayToolTipValue;
+        }
+        else
+        {
+            toolTip = BuildTrayToolTip();
+            _trayToolTipValue = toolTip;
+            _trayToolTipReady = ready;
+            _trayToolTipPlaying = playing;
+            _trayToolTipTrack = track;
+            _trayToolTipPlayer = player;
+            _trayToolTipCached = true;
+        }
         if (string.Equals(toolTip, _lastTrayToolTip, StringComparison.Ordinal)) return;
         _lastTrayToolTip = toolTip;
         _tray.SetToolTip(toolTip);
@@ -153,15 +194,44 @@ internal sealed partial class SpicaKgApp
     {
         if (_tray is not ITrayStatusBar statusBar || _services is null) return;
         bool light = _services.Platform?.ColorScheme == ColorScheme.Light;
-        var textColor = light ? new Color(0, 118, 188) : new Color(101, 214, 255);
         var player = _store.Player;
         bool ready = _store.Content == LoadState.Ready && player is not null
             && !ReferenceEquals(player, PlayerState.Empty);
         bool hasTrack = ready && player!.Playing >= 0;
         bool playing = hasTrack && player!.IsPlaying;
         bool liked = hasTrack && player!.IsLiked(player.Playing);
-        string text = BuildStatusBarText(player, hasTrack);
-        statusBar.SetStatusBar(new TrayStatusBarState(text, textColor, playing, hasTrack, liked));
+        LyricLine[]? lines = null;
+        int lyricIndex = -1;
+        int track = -1;
+        if (hasTrack && player is not null)
+        {
+            track = player.Playing;
+            lines = player.LyricsOf(track);
+            lyricIndex = player.LyricIndex();
+        }
+        bool unchanged = _trayStatusCached && _trayStatusLight == light
+            && _trayStatusReady == ready && _trayStatusHasTrack == hasTrack
+            && _trayStatusPlaying == playing && _trayStatusLiked == liked
+            && _trayStatusTrack == track && _trayStatusLyricIndex == lyricIndex
+            && ReferenceEquals(_trayStatusLyricLines, lines)
+            && ReferenceEquals(_trayStatusPlayer, player);
+        if (!unchanged)
+        {
+            var textColor = light ? new Color(0, 118, 188) : new Color(101, 214, 255);
+            string text = BuildStatusBarText(player, hasTrack);
+            _trayStatusState = new TrayStatusBarState(text, textColor, playing, hasTrack, liked);
+            _trayStatusLight = light;
+            _trayStatusReady = ready;
+            _trayStatusHasTrack = hasTrack;
+            _trayStatusPlaying = playing;
+            _trayStatusLiked = liked;
+            _trayStatusTrack = track;
+            _trayStatusLyricIndex = lyricIndex;
+            _trayStatusLyricLines = lines;
+            _trayStatusPlayer = player;
+            _trayStatusCached = true;
+        }
+        statusBar.SetStatusBar(_trayStatusState);
     }
 
     private static string BuildStatusBarText(PlayerState? player, bool hasTrack)
