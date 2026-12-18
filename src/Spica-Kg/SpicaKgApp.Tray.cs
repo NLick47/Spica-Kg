@@ -20,7 +20,6 @@ internal sealed partial class SpicaKgApp
     private readonly Queue<Action> _trayCommands = new();
     private string? _lastTrayToolTip;
     private bool _hideToTrayRequested;
-    private bool _trayHintShown;
     private bool _exitRequested;
 
     // 托盘文本变化很慢，缓存上一次输入避免每帧重新拼字符串（仍每帧调用 SetStatusBar 保留悬停轮询）
@@ -178,7 +177,7 @@ internal sealed partial class SpicaKgApp
         if (_hideToTrayRequested)
         {
             _hideToTrayRequested = false;
-            HideMainWindowToTray(notify: true);
+            HideMainWindowToTray();
         }
         if (_tray is null) return;
         // 主窗口隐藏后宿主不再调用 Draw，异步结果需要在这里落到 Store
@@ -414,7 +413,7 @@ internal sealed partial class SpicaKgApp
         _store.ToggleLike(player.Playing);
     }
 
-    private void HideMainWindowToTray(bool notify)
+    private void HideMainWindowToTray()
     {
         if (_services is null) return;
         if (_tray is null)
@@ -423,9 +422,6 @@ internal sealed partial class SpicaKgApp
             return;
         }
         _services.Window.Visible = false;
-        if (!notify || _trayHintShown) return;
-        _trayHintShown = true;
-        _tray.ShowNotification("Spica-Kg", "已最小化到托盘，仍在后台运行。单击托盘图标可恢复窗口。");
     }
 
     private void ShowMainWindow()
@@ -439,7 +435,7 @@ internal sealed partial class SpicaKgApp
     private void ToggleMainWindow()
     {
         if (_services is null) return;
-        if (_services.Window.Visible) HideMainWindowToTray(notify: false);
+        if (_services.Window.Visible) HideMainWindowToTray();
         else ShowMainWindow();
     }
 

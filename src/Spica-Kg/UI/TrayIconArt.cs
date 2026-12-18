@@ -23,19 +23,19 @@ internal static class TrayIconArt
 
     private static readonly byte[] GlyphAlpha;
     private static readonly int GlyphGrid;
-    private static readonly byte[] AppIconPixels;
+    private static byte[]? _appIconPixels;
 
     static TrayIconArt()
     {
         (GlyphAlpha, GlyphGrid) = LoadGlyphAlpha();
-        AppIconPixels = LoadRgba(AppIconResourceName, AppIconSourceSize);
     }
 
-    // 通知图标：完整应用图标按目标尺寸面积重采样成 RGBA。
+    // 通知图标：完整应用图标按目标尺寸面积重采样成 RGBA（仅在真正显示通知时按需加载）。
     public static TrayIconImage RenderAppIcon(int size)
     {
         size = Math.Clamp(size, 24, 256);
-        return new TrayIconImage(size, size, RenderRgba(AppIconPixels, AppIconSourceSize, size));
+        _appIconPixels ??= LoadRgba(AppIconResourceName, AppIconSourceSize);
+        return new TrayIconImage(size, size, RenderRgba(_appIconPixels, AppIconSourceSize, size));
     }
 
     public static TrayIconImage Render(int size)
