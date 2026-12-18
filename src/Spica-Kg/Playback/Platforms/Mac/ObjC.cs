@@ -112,17 +112,35 @@ internal static partial class ObjC
 
     public static void SendFloat(IntPtr self, IntPtr selector, float value) => objc_msgSendFloat(self, selector, value);
 
-    public static void SendTime(IntPtr self, IntPtr selector, in CMTime time) => objc_msgSendTime(self, selector, in time);
+    public static void SendTime(IntPtr self, IntPtr selector, in CMTime time)
+    {
+        // arm64 的 AAPCS64 把大于 16 字节的结构体按「引用拷贝」传参，和 C# in 指针一致；
+        // x86_64 SysV 按值压栈，必须声明成按值传参让 JIT 按平台 ABI 摆放参数。
+        if (RuntimeInformation.ProcessArchitecture == Architecture.X64)
+            objcMsgSendTimeX64(self, selector, time);
+        else
+            objcMsgSendTime(self, selector, in time);
+    }
 
     
     public static void SeekExact(IntPtr player, double seconds, IntPtr completionBlock)
     {
         var time = new CMTime { Value = (long)Math.Round(seconds * 1000.0), Timescale = 1000, Flags = 1 };
         var zero = new CMTime { Value = 0, Timescale = 1, Flags = 1 };
-        objc_msgSendSeek(player, SeekToTimeTolerance, in time, in zero, in zero, completionBlock);
+        if (RuntimeInformation.ProcessArchitecture == Architecture.X64)
+            objcMsgSendSeekX64(player, SeekToTimeTolerance, time, zero, zero, completionBlock);
+        else
+            objcMsgSendSeek(player, SeekToTimeTolerance, in time, in zero, in zero, completionBlock);
     }
 
-    public static CMTime SendTimeResult(IntPtr self, IntPtr selector) => objc_msgSendTimeResult(self, selector);
+    public static CMTime SendTimeResult(IntPtr self, IntPtr selector)
+    {
+        // CMTime 是 24 字节结构体：arm64 由 objc_msgSend 经 x8 间接返回；
+        // x86_64 必须走 objc_msgSend_stret（隐藏返回指针由调用方传入）。
+        if (RuntimeInformation.ProcessArchitecture == Architecture.X64)
+            return objcMsgSendTimeResultStret(self, selector);
+        return objcMsgSendTimeResult(self, selector);
+    }
 
     public static float SendFloatResult(IntPtr self, IntPtr selector) => objc_msgSendFloatResult(self, selector);
 
@@ -166,13 +184,22 @@ internal static partial class ObjC
     private static partial void objc_msgSendFloat(IntPtr self, IntPtr selector, float value);
 
     [LibraryImport(LibObjC, EntryPoint = "objc_msgSend")]
-    private static partial void objc_msgSendTime(IntPtr self, IntPtr selector, in CMTime time);
+    private static partial void objcMsgSendTime(IntPtr self, IntPtr selector, in CMTime time);
 
     [LibraryImport(LibObjC, EntryPoint = "objc_msgSend")]
-    private static partial void objc_msgSendSeek(IntPtr self, IntPtr selector, in CMTime time, in CMTime before, in CMTime after, IntPtr block);
+    private static partial void objcMsgSendSeek(IntPtr self, IntPtr selector, in CMTime time, in CMTime before, in CMTime after, IntPtr block);
 
     [LibraryImport(LibObjC, EntryPoint = "objc_msgSend")]
-    private static partial CMTime objc_msgSendTimeResult(IntPtr self, IntPtr selector);
+    private static partial CMTime objcMsgSendTimeResult(IntPtr self, IntPtr selector);
+
+    [LibraryImport(LibObjC, EntryPoint = "objc_msgSend")]
+    private static partial void objcMsgSendTimeX64(IntPtr self, IntPtr selector, CMTime time);
+
+    [LibraryImport(LibObjC, EntryPoint = "objc_msgSend")]
+    private static partial void objcMsgSendSeekX64(IntPtr self, IntPtr selector, CMTime time, CMTime before, CMTime after, IntPtr block);
+
+    [LibraryImport(LibObjC, EntryPoint = "objc_msgSend_stret")]
+    private static partial CMTime objcMsgSendTimeResultStret(IntPtr self, IntPtr selector);
 
     [LibraryImport(LibObjC, EntryPoint = "objc_msgSend")]
     private static partial float objc_msgSendFloatResult(IntPtr self, IntPtr selector);
