@@ -15,7 +15,11 @@ public sealed partial class AppStore
     private void LoadContent(Task? after = null)
     {
         int generation = ++_generation;
+        CancelRequests();
+        var contentCancel = ReplaceCancel(ref _contentCancel);
         _playlistCoverRequests.Clear();
+        _playlistCoverFailures.Clear();
+        _coverFailureUntil.Clear();
         _mineState = LoadState.Idle;
         _recommendedPlaylistsState = LoadState.Idle;
         _channelsState = LoadState.Idle;
@@ -29,13 +33,13 @@ public sealed partial class AppStore
         _historyUploadSent = false;
         
         ++_trackRequest;
-        Run(async _ =>
+        Run(async ct =>
         {
-            
-            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
-            var ct = timeout.Token;
-            if (after is not null) await after.WaitAsync(ct).ConfigureAwait(false);
-            var daily = await _backend.GetDailyRecommendAsync(ct).ConfigureAwait(false);
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeout.CancelAfter(TimeSpan.FromSeconds(20));
+            var loadCt = timeout.Token;
+            if (after is not null) await after.WaitAsync(loadCt).ConfigureAwait(false);
+            var daily = await _backend.GetDailyRecommendAsync(loadCt).ConfigureAwait(false);
             return () =>
             {
                 if (generation != _generation) return;
@@ -45,8 +49,11 @@ public sealed partial class AppStore
                 Content = LoadState.Ready;
                 
                 if (Player.Playing >= 0 && !Player.HasLyrics(Player.Playing))
-                    FetchLyrics(Player, Player.Current, Player.Playing, _trackRequest);
-                StartAccountBasics(Player, generation);
+                {
+                    var trackCancel = ReplaceCancel(ref _trackCancel);
+                    FetchLyrics(Player, Player.Current, Player.Playing, _trackRequest, trackCancel.Token);
+                }
+                StartAccountBasics(Player, generation, contentCancel.Token);
             };
         }, ex =>
         {
@@ -55,12 +62,12 @@ public sealed partial class AppStore
             ContentError = Describe(ex);
             
             if (Player is not null && !ReferenceEquals(Player, PlayerState.Empty)) Notice = ContentError;
-        });
+        }, contentCancel.Token);
     }
 
     
     
-    private void StartAccountBasics(PlayerState player, int generation)
+    private void StartAccountBasics(PlayerState player, int generation, CancellationToken ct)
     {
         _mineState = LoadState.Loading;
         Interlocked.Increment(ref _pendingRequests);
@@ -71,7 +78,11 @@ public sealed partial class AppStore
                 Playlist[] mine = [];
                 try
                 {
-                    mine = await _backend.GetUserPlaylistsAsync().ConfigureAwait(false);
+                    mine = await _backend.GetUserPlaylistsAsync(ct).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested)
+                {
+                    return;
                 }
                 catch (Exception ex)
                 {
@@ -87,7 +98,11 @@ public sealed partial class AppStore
                 string[] liked = [];
                 try
                 {
-                    liked = await _backend.GetLikedSongIdsAsync().ConfigureAwait(false);
+                    liked = await _backend.GetLikedSongIdsAsync(ct).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested)
+                {
+                    return;
                 }
                 catch (Exception ex)
                 {
@@ -160,6 +175,7 @@ public sealed partial class AppStore
         if (_channelsState != LoadState.Idle) return;
         _channelsState = LoadState.Loading;
         int generation = _generation;
+        var token = _contentCancel?.Token ?? default;
         Run(async ct =>
         {
             var channels = await _backend.GetDiscoverChannelsAsync(0, DiscoverFirstChannels, DiscoverChannelSongs, ct)
@@ -171,7 +187,7 @@ public sealed partial class AppStore
                 _channelsState = LoadState.Ready;
                 RequestChannelCovers(channels);
             };
-        }, ex => FailBackground(generation, player, ex));
+        }, ex => FailBackground(generation, player, ex, () => _channelsState = LoadState.Failed), token);
     }
 
     
@@ -190,6 +206,7 @@ public sealed partial class AppStore
     {
         _discoverRestStarted = true;
         Interlocked.Increment(ref _pendingRequests);
+        var ct = _contentCancel?.Token ?? default;
         _ = Task.Run(async () =>
         {
             try
@@ -198,8 +215,12 @@ public sealed partial class AppStore
                 try
                 {
                     moreChannels = await _backend
-                        .GetDiscoverChannelsAsync(DiscoverFirstChannels, 0, DiscoverChannelSongs)
+                        .GetDiscoverChannelsAsync(DiscoverFirstChannels, 0, DiscoverChannelSongs, ct)
                         .ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested)
+                {
+                    return;
                 }
                 catch (Exception ex)
                 {
@@ -218,8 +239,12 @@ public sealed partial class AppStore
                 RankData moreRanks = new([], []);
                 try
                 {
-                    moreRanks = await _backend.GetRanksAsync(DiscoverFirstRanks, 0, DiscoverRankSongs)
+                    moreRanks = await _backend.GetRanksAsync(DiscoverFirstRanks, 0, DiscoverRankSongs, ct)
                         .ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested)
+                {
+                    return;
                 }
                 catch (Exception ex)
                 {
@@ -247,6 +272,7 @@ public sealed partial class AppStore
         if (_recommendedPlaylistsState != LoadState.Idle) return;
         _recommendedPlaylistsState = LoadState.Loading;
         int generation = _generation;
+        var token = _contentCancel?.Token ?? default;
         Run(async ct =>
         {
             var playlists = await _backend.GetRecommendedPlaylistsAsync(ct).ConfigureAwait(false);
@@ -256,7 +282,7 @@ public sealed partial class AppStore
                 player.SetRecommendedPlaylists(playlists);
                 _recommendedPlaylistsState = LoadState.Ready;
             };
-        }, ex => FailBackground(generation, player, ex));
+        }, ex => FailBackground(generation, player, ex, () => _recommendedPlaylistsState = LoadState.Failed), token);
     }
 
     private void EnsureRanks(PlayerState player)
@@ -264,6 +290,7 @@ public sealed partial class AppStore
         if (_ranksState != LoadState.Idle) return;
         _ranksState = LoadState.Loading;
         int generation = _generation;
+        var token = _contentCancel?.Token ?? default;
         Run(async ct =>
         {
             var ranks = await _backend.GetRanksAsync(0, DiscoverFirstRanks, DiscoverRankSongs, ct).ConfigureAwait(false);
@@ -273,7 +300,7 @@ public sealed partial class AppStore
                 player.SetRanks(ranks);
                 _ranksState = LoadState.Ready;
             };
-        }, ex => FailBackground(generation, player, ex));
+        }, ex => FailBackground(generation, player, ex, () => _ranksState = LoadState.Failed), token);
     }
 
     private void EnsureCloudHistory(PlayerState player)
@@ -281,6 +308,7 @@ public sealed partial class AppStore
         if (_historyState != LoadState.Idle) return;
         _historyState = LoadState.Loading;
         int generation = _generation;
+        var token = _contentCancel?.Token ?? default;
         Run(async ct =>
         {
             var history = await _backend.GetPlayHistoryAsync(ct).ConfigureAwait(false);
@@ -290,15 +318,14 @@ public sealed partial class AppStore
                 player.SetCloudHistory(history);
                 _historyState = LoadState.Ready;
             };
-        }, ex => FailBackground(generation, player, ex));
+        }, ex => FailBackground(generation, player, ex, () => _historyState = LoadState.Failed), token);
     }
 
-    private void FailBackground(int generation, PlayerState player, Exception ex)
+    private void FailBackground(int generation, PlayerState player, Exception ex, Action? markFailed = null)
     {
         if (generation != _generation || !ReferenceEquals(player, Player)) return;
-        ContentError = Describe(ex);
-        Content = LoadState.Failed;
-        Notice = ContentError;
+        markFailed?.Invoke();
+        Notice = Describe(ex);
     }
 
     
@@ -309,20 +336,21 @@ public sealed partial class AppStore
     {
         var player = Player;
         if (player is null || playlist.Id.Length == 0 || playlist.Covers.Length > 0) return;
+        long now = Environment.TickCount64;
+        if (_playlistCoverFailures.TryGetValue(playlist.Id, out long retryAt))
+        {
+            if (now < retryAt) return;
+            _playlistCoverFailures.Remove(playlist.Id);
+        }
         if (!_playlistCoverRequests.Add(playlist.Id)) return;
         int generation = _generation;
         Interlocked.Increment(ref _pendingRequests);
         _ = Task.Run(async () =>
         {
+            string? cover = null;
             try
             {
-                string? cover = await _backend.GetPlaylistCoverAsync(playlist).ConfigureAwait(false);
-                if (cover is { Length: > 0 })
-                    Post(() =>
-                    {
-                        if (generation != _generation || !ReferenceEquals(player, Player)) return;
-                        player.SetPlaylistCover(playlist.Id, cover);
-                    });
+                cover = await _backend.GetPlaylistCoverAsync(playlist).ConfigureAwait(false);
             }
             catch (Exception ex)
             {
@@ -330,16 +358,39 @@ public sealed partial class AppStore
             }
             finally
             {
+                Post(() => CompletePlaylistCoverRequest(player, generation, playlist.Id, cover));
                 Interlocked.Decrement(ref _pendingRequests);
                 Wake?.Invoke();
             }
         });
     }
 
+    private void CompletePlaylistCoverRequest(PlayerState player, int generation, string id, string? cover)
+    {
+        if (generation != _generation) return;
+        _playlistCoverRequests.Remove(id);
+        if (!ReferenceEquals(player, Player)) return;
+        if (cover is { Length: > 0 })
+        {
+            player.SetPlaylistCover(id, cover);
+            _playlistCoverFailures.Remove(id);
+            return;
+        }
+        RecordFailure(_playlistCoverFailures, id, Environment.TickCount64);
+    }
+
     
     public void RequestCover(string cover, CoverSlot slot)
     {
-        if (cover.Length == 0 || !_coverRequests.Add((cover, slot))) return;
+        if (cover.Length == 0) return;
+        var key = (cover, slot);
+        long now = Environment.TickCount64;
+        if (_coverFailureUntil.TryGetValue(key, out long retryAt))
+        {
+            if (now < retryAt) return;
+            _coverFailureUntil.Remove(key);
+        }
+        if (!_coverRequests.Add(key)) return;
         
         int pixels = slot switch
         {
@@ -350,10 +401,10 @@ public sealed partial class AppStore
         Interlocked.Increment(ref _pendingRequests);
         _ = Task.Run(async () =>
         {
+            string? path = null;
             try
             {
-                string? path = await _backend.FetchCoverAsync(cover, pixels).ConfigureAwait(false);
-                if (path is not null) Post(() => CoverReady?.Invoke(cover, path, slot));
+                path = await _backend.FetchCoverAsync(cover, pixels).ConfigureAwait(false);
             }
             catch (Exception ex)
             {
@@ -361,10 +412,35 @@ public sealed partial class AppStore
             }
             finally
             {
+                Post(() => CompleteCoverRequest(key, cover, path, slot));
                 Interlocked.Decrement(ref _pendingRequests);
                 Wake?.Invoke();
             }
         });
+    }
+
+    private void CompleteCoverRequest((string Cover, CoverSlot Slot) key, string cover, string? path, CoverSlot slot)
+    {
+        _coverRequests.Remove(key);
+        bool delivered = false;
+        if (path is not null)
+        {
+            try
+            {
+                CoverReady?.Invoke(cover, path, slot);
+                delivered = true;
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine($"[Store] cover notify failed: {ex.Message}");
+            }
+        }
+        if (delivered)
+        {
+            _coverFailureUntil.Remove(key);
+            return;
+        }
+        RecordFailure(_coverFailureUntil, key, Environment.TickCount64);
     }
 
     private void RequestAvatar(AuthSession session)

@@ -66,20 +66,24 @@ public sealed partial class AppStore
     {
         keyword = keyword.Trim();
         int request = ++_suggestRequest;
-        _suggestCancel?.Cancel();
-        _suggestCancel?.Dispose();
-        _suggestCancel = null;
-        SearchTipsLoading = keyword.Length > 0;
-        if (keyword.Length == 0) { SearchTips = []; return; }
+        if (keyword.Length == 0)
+        {
+            _suggestCancel?.Cancel();
+            _suggestCancel = null;
+            SearchTips = [];
+            SearchTipsLoading = false;
+            return;
+        }
 
-        var cancel = new CancellationTokenSource();
-        _suggestCancel = cancel;
+        var cancel = ReplaceCancel(ref _suggestCancel);
+        var ct = cancel.Token;
+        SearchTipsLoading = true;
         _ = Task.Run(async () =>
         {
             try
             {
-                await Task.Delay(180, cancel.Token).ConfigureAwait(false);
-                var tips = await _backend.GetSearchTipsAsync(keyword, cancel.Token).ConfigureAwait(false);
+                await Task.Delay(180, ct).ConfigureAwait(false);
+                var tips = await _backend.GetSearchTipsAsync(keyword, ct).ConfigureAwait(false);
                 Post(() =>
                 {
                     if (request != _suggestRequest) return;
@@ -87,7 +91,7 @@ public sealed partial class AppStore
                     SearchTipsLoading = false;
                 });
             }
-            catch (OperationCanceledException)
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
             }
             catch (Exception ex)
@@ -105,7 +109,7 @@ public sealed partial class AppStore
     
     public void RequestHotSearch()
     {
-        if (_hotRequested) return;
+        if (Volatile.Read(ref _hotRequested)) return;
         _hotRequested = true;
         _ = Task.Run(async () =>
         {
@@ -116,6 +120,7 @@ public sealed partial class AppStore
             }
             catch (Exception ex)
             {
+                Volatile.Write(ref _hotRequested, false);
                 Console.Error.WriteLine($"[Store] hot search failed: {ex.Message}");
             }
         });
@@ -129,6 +134,7 @@ public sealed partial class AppStore
         RecordSearch(keyword);
 
         int request = ++_searchRequest;
+        var cancel = ReplaceCancel(ref _searchCancel);
         player.Page = Page.Search;
         player.SearchKeyword = keyword;
         player.SearchLoading = true;
@@ -137,10 +143,16 @@ public sealed partial class AppStore
 
         Run(async ct =>
         {
-            var songs = await _backend.SearchAsync(keyword, ct).ConfigureAwait(false);
-            var playlists = await _backend.SearchPlaylistsAsync(keyword, ct).ConfigureAwait(false);
-            var albums = await _backend.SearchAlbumsAsync(keyword, ct).ConfigureAwait(false);
-            var artists = await _backend.SearchArtistsAsync(keyword, ct).ConfigureAwait(false);
+            var songsTask = _backend.SearchAsync(keyword, ct);
+            var playlistsTask = _backend.SearchPlaylistsAsync(keyword, ct);
+            var albumsTask = _backend.SearchAlbumsAsync(keyword, ct);
+            var artistsTask = _backend.SearchArtistsAsync(keyword, ct);
+            await Task.WhenAll((Task)songsTask, (Task)playlistsTask, (Task)albumsTask, (Task)artistsTask)
+                .ConfigureAwait(false);
+            var songs = songsTask.Result;
+            var playlists = playlistsTask.Result;
+            var albums = albumsTask.Result;
+            var artists = artistsTask.Result;
             return () =>
             {
                 if (request != _searchRequest || !ReferenceEquals(player, Player)) return;
@@ -156,7 +168,7 @@ public sealed partial class AppStore
             if (request != _searchRequest || !ReferenceEquals(player, Player)) return;
             player.SearchLoading = false;
             player.SearchError = Describe(ex);
-        });
+        }, cancel.Token);
     }
 
     public void OpenAlbum(string albumId)
@@ -164,6 +176,7 @@ public sealed partial class AppStore
         var player = Player;
         if (player is null || albumId.Length == 0) return;
         int request = ++_albumRequest;
+        var cancel = ReplaceCancel(ref _albumCancel);
         player.Page = Page.Album;
         player.AlbumId = albumId;
         player.OpenAlbum = null;
@@ -186,7 +199,7 @@ public sealed partial class AppStore
             if (request != _albumRequest || !ReferenceEquals(player, Player)) return;
             player.AlbumLoading = false;
             player.AlbumError = Describe(ex);
-        });
+        }, cancel.Token);
     }
 
     public void OpenArtist(string artistId)
@@ -194,6 +207,7 @@ public sealed partial class AppStore
         var player = Player;
         if (player is null || artistId.Length == 0) return;
         int request = ++_artistRequest;
+        var cancel = ReplaceCancel(ref _artistCancel);
         player.Page = Page.Artist;
         player.ArtistId = artistId;
         player.OpenArtist = null;
@@ -220,7 +234,7 @@ public sealed partial class AppStore
             if (request != _artistRequest || !ReferenceEquals(player, Player)) return;
             player.ArtistLoading = false;
             player.ArtistError = Describe(ex);
-        });
+        }, cancel.Token);
     }
 
     
@@ -230,6 +244,7 @@ public sealed partial class AppStore
         if (player is null) return;
 
         int request = ++_playlistRequest;
+        var cancel = ReplaceCancel(ref _playlistCancel);
         player.Page = Page.Playlist;
         player.OpenPlaylist = playlist;
         player.PlaylistLoading = true;
@@ -252,7 +267,7 @@ public sealed partial class AppStore
             if (request != _playlistRequest || !ReferenceEquals(player, Player)) return;
             player.PlaylistLoading = false;
             player.PlaylistError = Describe(ex);
-        });
+        }, cancel.Token);
     }
 
 }

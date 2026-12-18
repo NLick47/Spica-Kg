@@ -53,6 +53,8 @@ public sealed partial class AppStore
     public void StartQrLogin()
     {
         int generation = ++_qrGeneration;
+        var cancel = ReplaceCancel(ref _qrCancel);
+        var ct = cancel.Token;
         Qr = null;
         QrLoading = true;
         QrError = null;
@@ -63,7 +65,8 @@ public sealed partial class AppStore
         {
             try
             {
-                var ticket = await _backend.CreateQrLoginAsync().ConfigureAwait(false);
+                var ticket = await _backend.CreateQrLoginAsync(ct).ConfigureAwait(false);
+                ct.ThrowIfCancellationRequested();
                 Post(() =>
                 {
                     if (generation != _qrGeneration) return;
@@ -71,14 +74,17 @@ public sealed partial class AppStore
                     QrLoading = false;
                 });
 
-                while (generation == Volatile.Read(ref _qrGeneration))
+                while (generation == Volatile.Read(ref _qrGeneration) && !ct.IsCancellationRequested)
                 {
-                    
-                    var status = await _backend.PollQrLoginAsync(ticket.Key).ConfigureAwait(false);
+                    var status = await _backend.PollQrLoginAsync(ticket.Key, ct).ConfigureAwait(false);
+                    ct.ThrowIfCancellationRequested();
                     Post(() => ApplyQr(status, generation));
                     if (status.State is QrLoginState.Expired or QrLoginState.Success) break;
-                    await Task.Delay(QrPollMs).ConfigureAwait(false);
+                    await Task.Delay(QrPollMs, ct).ConfigureAwait(false);
                 }
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
             }
             catch (Exception ex)
             {
@@ -96,6 +102,8 @@ public sealed partial class AppStore
     public void StopQrLogin()
     {
         _qrGeneration++;
+        _qrCancel?.Cancel();
+        _qrCancel = null;
         Qr = null;
         QrLoading = false;
         QrError = null;
@@ -107,7 +115,8 @@ public sealed partial class AppStore
         if (generation != _qrGeneration) return;
         QrState = status.State;
         QrMessage = status.Message;
-        if (status.State == QrLoginState.Success && status.Session is not null) SignIn(status.Session);
+        if (status.State == QrLoginState.Success && status.Session is not null)
+            SignIn(status.Session, generation);
     }
 
     
@@ -135,9 +144,26 @@ public sealed partial class AppStore
 
     public void Reload() => LoadContent();
 
-    private void SignIn(AuthSession session)
+    private void SignIn(AuthSession session, int generation)
     {
-        StopQrLogin();
+        if (generation != _qrGeneration) return;
+        _qrGeneration++;
+        _qrCancel?.Cancel();
+        _qrCancel = null;
+        try
+        {
+            _backend.CommitSession(session);
+        }
+        catch (Exception ex)
+        {
+            QrLoading = false;
+            QrError = Describe(ex);
+            return;
+        }
+        Qr = null;
+        QrLoading = false;
+        QrError = null;
+        QrMessage = null;
         Auth = session;
         RequestAvatar(session);
         _ = _sessions.SaveAsync(session);

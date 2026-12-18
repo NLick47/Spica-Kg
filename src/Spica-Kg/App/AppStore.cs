@@ -51,6 +51,14 @@ public sealed partial class AppStore
     private int _searchRequest;
     private int _suggestRequest;
     private CancellationTokenSource? _suggestCancel;
+    private CancellationTokenSource? _searchCancel;
+    private CancellationTokenSource? _albumCancel;
+    private CancellationTokenSource? _artistCancel;
+    private CancellationTokenSource? _playlistCancel;
+    private CancellationTokenSource? _trackCancel;
+    private CancellationTokenSource? _contentCancel;
+    private CancellationTokenSource? _fmCancel;
+    private CancellationTokenSource? _qrCancel;
     private bool _hotRequested;
     private string[] _searchHistory = [];
     private int _playlistRequest;
@@ -90,8 +98,12 @@ public sealed partial class AppStore
 
     
     private readonly HashSet<(string Cover, CoverSlot Slot)> _coverRequests = new();
+    private readonly Dictionary<(string Cover, CoverSlot Slot), long> _coverFailureUntil = new();
+    private const long CoverFailureBackoffMs = 30_000;
+    private const int MaxCoverFailures = 256;
     
     private readonly HashSet<string> _playlistCoverRequests = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, long> _playlistCoverFailures = new(StringComparer.Ordinal);
     private int _pendingRequests;
 
     
@@ -119,26 +131,91 @@ public sealed partial class AppStore
 
     
 
-    private void Run(Func<CancellationToken, Task<Action>> work, Action<Exception> onError)
+    private void Run(Func<CancellationToken, Task<Action>> work, Action<Exception> onError,
+        CancellationToken ct = default)
     {
         Interlocked.Increment(ref _pendingRequests);
-        _ = Task.Run(async () =>
+        _ = Task.Run(() => RunCore(work, onError, ct));
+    }
+
+    private async Task RunCore(Func<CancellationToken, Task<Action>> work, Action<Exception> onError,
+        CancellationToken ct)
+    {
+        try
         {
-            try
+            var apply = await work(ct).ConfigureAwait(false);
+            if (ct.IsCancellationRequested) return;
+            Post(() =>
             {
-                var apply = await work(CancellationToken.None).ConfigureAwait(false);
-                Post(apply);
-            }
-            catch (Exception ex)
+                if (!ct.IsCancellationRequested) apply();
+            });
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+        }
+        catch (Exception ex)
+        {
+            Post(() =>
             {
-                Post(() => onError(ex));
-            }
-            finally
-            {
-                Interlocked.Decrement(ref _pendingRequests);
-                Wake?.Invoke();
-            }
-        });
+                if (!ct.IsCancellationRequested) onError(ex);
+            });
+        }
+        finally
+        {
+            Interlocked.Decrement(ref _pendingRequests);
+            Wake?.Invoke();
+        }
+    }
+
+    private static CancellationTokenSource ReplaceCancel(ref CancellationTokenSource? slot)
+    {
+        slot?.Cancel();
+        var next = new CancellationTokenSource();
+        slot = next;
+        return next;
+    }
+
+    private void CancelRequests()
+    {
+        _contentCancel?.Cancel();
+        _contentCancel = null;
+        _trackCancel?.Cancel();
+        _trackCancel = null;
+        _searchCancel?.Cancel();
+        _searchCancel = null;
+        _albumCancel?.Cancel();
+        _albumCancel = null;
+        _artistCancel?.Cancel();
+        _artistCancel = null;
+        _playlistCancel?.Cancel();
+        _playlistCancel = null;
+        _fmCancel?.Cancel();
+        _fmCancel = null;
+        _suggestCancel?.Cancel();
+        _suggestCancel = null;
+        _searchRequest++;
+        _albumRequest++;
+        _artistRequest++;
+        _playlistRequest++;
+        _fmRequest++;
+        _suggestRequest++;
+        _trackRequest++;
+        SearchTipsLoading = false;
+    }
+
+    private static void RecordFailure<TKey>(Dictionary<TKey, long> failures, TKey key, long now)
+        where TKey : notnull
+    {
+        if (failures.Count >= MaxCoverFailures)
+        {
+            List<TKey>? expired = null;
+            foreach (var pair in failures)
+                if (pair.Value <= now) (expired ??= new List<TKey>()).Add(pair.Key);
+            if (expired is not null)
+                for (int i = 0; i < expired.Count; i++) failures.Remove(expired[i]);
+            if (failures.Count >= MaxCoverFailures) failures.Clear();
+        }
+        failures[key] = now + CoverFailureBackoffMs;
     }
 
     private void Post(Action apply)

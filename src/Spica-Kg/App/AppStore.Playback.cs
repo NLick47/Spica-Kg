@@ -305,14 +305,16 @@ public sealed partial class AppStore
         int remain = Math.Max(0, player.FmSongs.Count - at - 1);
         int mode = player.FmMode;
         int request = ++_fmRequest;
+        var cancel = ReplaceCancel(ref _fmCancel);
+        var token = cancel.Token;
         player.FmLoading = true;
         player.FmError = null;
         _ = Task.Run(async () =>
         {
             try
             {
-                var result = await _backend.GetPersonalFmAsync(FmModeApi(mode), "garbage", current, 0, false, remain)
-                    .ConfigureAwait(false);
+                var result = await _backend.GetPersonalFmAsync(
+                    FmModeApi(mode), "garbage", current, 0, false, remain, token).ConfigureAwait(false);
                 Post(() =>
                 {
                     if (request != _fmRequest || !ReferenceEquals(player, Player)) return;
@@ -329,6 +331,9 @@ public sealed partial class AppStore
                     if (player.FmSongs.Count > 0) PlayAll(player.FmSongs.Tracks);
                     else Notice = "暂时没有新的私人 FM 推荐";
                 });
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
+            {
             }
             catch (Exception ex)
             {
@@ -348,6 +353,7 @@ public sealed partial class AppStore
         if (player is null || !IsSignedIn) return;
         int request = ++_fmRequest;
         int mode = player.FmMode;
+        var cancel = ReplaceCancel(ref _fmCancel);
         player.FmLoading = true;
         player.FmError = null;
         player.FmLoaded = false;
@@ -372,7 +378,7 @@ public sealed partial class AppStore
             player.FmLoading = false;
             player.FmLoaded = true;
             player.FmError = Describe(ex);
-        });
+        }, cancel.Token);
     }
 
     private static string FmModeApi(int mode) => mode switch
@@ -573,6 +579,8 @@ public sealed partial class AppStore
         player.SetPlaying(track);
         _clock.Begin(position, play);
         int request = ++_trackRequest;
+        var cancel = ReplaceCancel(ref _trackCancel);
+        var token = cancel.Token;
 
         var song = player[track];
         string quality = player.Quality;
@@ -582,7 +590,7 @@ public sealed partial class AppStore
         {
             try
             {
-                string? url = await _backend.GetPlayUrlAsync(song, quality).ConfigureAwait(false);
+                string? url = await _backend.GetPlayUrlAsync(song, quality, token).ConfigureAwait(false);
                 Post(() =>
                 {
                     if (request != _trackRequest || !ReferenceEquals(player, Player)) return;
@@ -607,7 +615,10 @@ public sealed partial class AppStore
                 });
                 
                 if (url is not null && needLyrics && request == _trackRequest && ReferenceEquals(player, Player))
-                    FetchLyrics(player, song, track, request);
+                    FetchLyrics(player, song, track, request, token);
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
+            {
             }
             catch (Exception ex)
             {
@@ -633,18 +644,21 @@ public sealed partial class AppStore
         return true;
     }
 
-    private void FetchLyrics(PlayerState player, Song song, int track, int request)
+    private void FetchLyrics(PlayerState player, Song song, int track, int request, CancellationToken ct)
     {
         _ = Task.Run(async () =>
         {
             try
             {
-                var lines = await _backend.GetLyricsAsync(song).ConfigureAwait(false);
+                var lines = await _backend.GetLyricsAsync(song, ct).ConfigureAwait(false);
                 if (lines.Length == 0) return;
                 Post(() =>
                 {
                     if (request == _trackRequest && ReferenceEquals(player, Player)) player.SetLyrics(track, lines);
                 });
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
             }
             catch (Exception ex)
             {
