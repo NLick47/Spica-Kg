@@ -495,6 +495,21 @@ public sealed partial class AppStore
         _localDirty = true;
     }
 
+    public void SetDesktopLyricsFontSize(float size)
+    {
+        size = DesktopLyricsFont.Normalize(size);
+        if (MathF.Abs(DesktopLyricsFontSize - size) < 0.01f) return;
+        DesktopLyricsFontSize = size;
+        _localDirty = true;
+    }
+
+    public void SetDesktopLyricsTranslation(bool on)
+    {
+        if (DesktopLyricsTranslation == on) return;
+        DesktopLyricsTranslation = on;
+        _localDirty = true;
+    }
+
     
     public void SetThemeLight(bool light)
     {
@@ -534,6 +549,8 @@ public sealed partial class AppStore
             DesktopLyricsLocked = DesktopLyricsLocked,
             DesktopLyricsX = DesktopLyricsX,
             DesktopLyricsY = DesktopLyricsY,
+            DesktopLyricsFontSize = DesktopLyricsFontSize,
+            DesktopLyricsTranslation = DesktopLyricsTranslation,
             ThemeLight = ThemeLight,
             Quality = player.Quality,
             PlaylistSort = player.PlaylistSort,

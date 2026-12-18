@@ -33,6 +33,8 @@ public sealed record LocalState(HistoryEntry[] History, string[] LikedIds, PlayM
     public bool DesktopLyricsLocked { get; init; }
     public int DesktopLyricsX { get; init; } = -1;
     public int DesktopLyricsY { get; init; } = -1;
+    public float DesktopLyricsFontSize { get; init; } = DesktopLyricsFont.DefaultSize;
+    public bool DesktopLyricsTranslation { get; init; } = true;
 
     
     public string CheckInDay { get; init; } = "";

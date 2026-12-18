@@ -140,11 +140,12 @@ internal sealed partial class SpicaKgApp : IHostedApp
 
         
         _lyrics = new DesktopLyrics(_store);
+        var lyricMetrics = SpicaKgTheme.DesktopLyric.MetricsFor(_store.DesktopLyricsFontSize);
         _lyrics.Attach(services.OpenSatellite(new SatelliteOptions
         {
             Title = "Spica-Kg 桌面歌词",
-            Width = (int)SpicaKgTheme.DesktopLyric.Width,
-            Height = (int)SpicaKgTheme.DesktopLyric.Height,
+            Width = Math.Max(1, (int)MathF.Round(lyricMetrics.Width)),
+            Height = Math.Max(1, (int)MathF.Round(lyricMetrics.Height)),
             AtlasSize = 2048,
             Transparent = true,
             AlwaysOnTop = true,

@@ -1,6 +1,8 @@
+using System;
 using Spica.Abstractions;
 using Spica.Runtime;
 using Spica.Widgets;
+using SpicaKg.App;
 
 namespace SpicaKg.UI;
 
@@ -63,10 +65,13 @@ internal static class SpicaKgTheme
     }
 
     
+    // 桌面歌词：以下为「标准」档（28px）的基准度量，其余档位按字号等比换算；
+    // 控件胶囊、解锁按钮不随字号缩放，窗口高度会为下一句译文与胶囊预留空间。
     public static class DesktopLyric
     {
+        public const float BaseSize = 28f;
         public const float Width = 680f;
-        public const float Height = 176f;
+        public const float Height = 196f;
         public const float Size = 28f;            
         public const float NextScale = 0.64f;     
         public const float LineHeight = 40f;
@@ -77,6 +82,7 @@ internal static class SpicaKgTheme
         public const float TranslationRowHeight = 22f;
         public const float TranslationGap = 4f;
         public const float Anchor = 40f;          
+        public const float Pad = 24f;
         public const float Stiffness = 170f;      
         public const float Damping = 26f;         
         public const float NextAlpha = 0.62f;     
@@ -84,6 +90,51 @@ internal static class SpicaKgTheme
         public const float SoftEdge = 1.5f;       
         public const float Stroke = 1.5f;         
         public const float HoverHalfLife = 0.09f; 
+
+        public const float BarHeight = 40f;
+        public const float BarBottomMargin = 8f;
+        public const float BarClearance = 10f;
+        private const float NextRowBottom = Anchor + TranslatedLineHeight + TranslatedLineHeight * NextScale * 0.5f;
+
+        public readonly record struct Metrics(
+            float FontSize,
+            float Scale,
+            float Width,
+            float Height,
+            float Size,
+            float TranslationSize,
+            float LineHeight,
+            float TranslatedLineHeight,
+            float OriginalRowHeight,
+            float TranslationRowHeight,
+            float TranslationGap,
+            float Anchor,
+            float Pad,
+            float Stroke,
+            float SoftEdge);
+
+        public static Metrics MetricsFor(float fontSize)
+        {
+            float size = DesktopLyricsFont.Normalize(fontSize);
+            float k = size / BaseSize;
+            float height = MathF.Max(Height * k, NextRowBottom * k + BarClearance + BarHeight + BarBottomMargin);
+            return new Metrics(
+                FontSize: size,
+                Scale: k,
+                Width: Width * k,
+                Height: height,
+                Size: size,
+                TranslationSize: TranslationSize * k,
+                LineHeight: LineHeight * k,
+                TranslatedLineHeight: TranslatedLineHeight * k,
+                OriginalRowHeight: OriginalRowHeight * k,
+                TranslationRowHeight: TranslationRowHeight * k,
+                TranslationGap: TranslationGap * k,
+                Anchor: Anchor * k,
+                Pad: Pad * k,
+                Stroke: Stroke * k,
+                SoftEdge: SoftEdge * k);
+        }
     }
 
     

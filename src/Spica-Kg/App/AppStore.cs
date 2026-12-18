@@ -75,6 +75,8 @@ public sealed partial class AppStore
     public bool DesktopLyricsLocked { get; private set; }
     public int DesktopLyricsX { get; private set; } = -1;
     public int DesktopLyricsY { get; private set; } = -1;
+    public float DesktopLyricsFontSize { get; private set; } = DesktopLyricsFont.DefaultSize;
+    public bool DesktopLyricsTranslation { get; private set; } = true;
     public bool? ThemeLight { get; private set; }
     private LocalState _prefs = LocalState.Empty;
 

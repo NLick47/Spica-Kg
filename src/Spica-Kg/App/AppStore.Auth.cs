@@ -23,6 +23,8 @@ public sealed partial class AppStore
         DesktopLyricsLocked = _prefs.DesktopLyricsLocked;
         DesktopLyricsX = _prefs.DesktopLyricsX;
         DesktopLyricsY = _prefs.DesktopLyricsY;
+        DesktopLyricsFontSize = DesktopLyricsFont.Normalize(_prefs.DesktopLyricsFontSize);
+        DesktopLyricsTranslation = _prefs.DesktopLyricsTranslation;
         ThemeLight = _prefs.ThemeLight;
         _searchHistory = NormalizeSearchHistory(_prefs.SearchHistory);
         InitCheckIn();

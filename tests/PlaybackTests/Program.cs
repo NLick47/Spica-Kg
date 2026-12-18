@@ -34,6 +34,7 @@ internal static class Program
         SeekWhilePlayingNeverBacktracks();
         RestoredNearEndStartsFromZero();
         SearchHistoryRules();
+        DesktopLyricsPrefs();
         AutoCheckInOncePerDay();
         AudioPlayerSelection();
         if (OperatingSystem.IsMacOS()) MacPlayerSeeksBeforePlaying();
@@ -284,6 +285,37 @@ internal static class Program
         Check(store.SearchHistory.Length == 0, "清空搜索历史");
         store.Flush(force: true);
         Check(local.Load().SearchHistory.Length == 0, "清空后的搜索历史落盘");
+    }
+
+    private static void DesktopLyricsPrefs()
+    {
+        Check(MathF.Abs(LocalState.Empty.DesktopLyricsFontSize - 28f) < 0.01f
+            && LocalState.Empty.DesktopLyricsTranslation,
+            "旧状态缺省字段使用默认字号与翻译开关");
+
+        var backend = new FakeBackend();
+        var local = new MemoryLocalStateStore();
+        local.Save(new LocalState([], [], PlayMode.Loop, 0.72f)
+        {
+            DesktopLyricsFontSize = 999f,
+            DesktopLyricsTranslation = false,
+        });
+        var store = new AppStore(backend, new NullSessions(), local, new ScriptedAudioPlayer());
+        store.Start();
+        WaitFor(store, () => store.Content == LoadState.Ready, "content ready");
+        Check(MathF.Abs(store.DesktopLyricsFontSize - 40f) < 0.01f, "桌面歌词字号越界时归一化到最近档位");
+        Check(!store.DesktopLyricsTranslation, "桌面歌词翻译开关从本机状态恢复");
+
+        store.SetDesktopLyricsFontSize(28f);
+        store.SetDesktopLyricsFontSize(DesktopLyricsFont.Step(store.DesktopLyricsFontSize, 1));
+        Check(MathF.Abs(store.DesktopLyricsFontSize - 34f) < 0.01f, "字号档位按步进切换");
+        store.SetDesktopLyricsFontSize(33f);
+        Check(MathF.Abs(store.DesktopLyricsFontSize - 34f) < 0.01f, "非档位字号吸附到最近档位");
+        store.SetDesktopLyricsTranslation(true);
+        store.Flush(force: true);
+        var persisted = local.Load();
+        Check(MathF.Abs(persisted.DesktopLyricsFontSize - 34f) < 0.01f && persisted.DesktopLyricsTranslation,
+            "字号与翻译开关落盘");
     }
 
     private static void AutoCheckInOncePerDay()
