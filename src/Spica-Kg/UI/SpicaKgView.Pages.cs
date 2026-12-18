@@ -21,6 +21,7 @@ internal sealed partial class SpicaKgView
     private static readonly string[] HistoryRangeLabels = ["全部", "今天", "昨天", "近7天", "近30天", "更早"];
     private static readonly string[] SearchKindLabels = ["歌曲", "歌单", "专辑", "歌手"];
     private static readonly string[] PlaylistSortLabels = ["默认", "歌名", "歌手", "专辑"];
+    private static readonly string[] RecommendedSortLabels = ["推荐", "播放最多", "收藏最多"];
     private static readonly string[] ArtistTabLabels = ["歌曲", "专辑"];
     private static readonly string[] FmModeLabels = ["红心", "小众", "速览"];
     private static readonly string[] FmModeSubtitles =
@@ -117,6 +118,24 @@ internal sealed partial class SpicaKgView
     private const float DiscoverTopGap = 16f;
     private const float DiscoverCardGap = 14f;
     private const float DiscoverChannelCardH = 184f;
+
+    private const float RecommendedTagH = 28f;
+    private const float RecommendedTagGapX = 8f;
+    private const float RecommendedTagGapY = 6f;
+    private const int RecommendedTagLimit = 12;
+    private readonly record struct RecommendedTagPill(string Label, float X, float Y, float W);
+
+    private readonly List<string> _recommendedTags = new();
+    private readonly List<RecommendedTagPill> _recommendedTagPills = new();
+    private Playlist[]? _recommendedTagSource;
+    private float _recommendedTagWidth = -1f;
+    private float _recommendedTagsHeight;
+    private Playlist[]? _recommendedViewSource;
+    private string _recommendedViewFilter = "\0";
+    private string _recommendedViewTag = "\0";
+    private int _recommendedViewSort = -1;
+    private int[] _recommendedVisibleIndices = [];
+    private Playlist[] _recommendedVisible = [];
 
     private static readonly string[] DiscoverTrackLabels = ["01", "02", "03", "04", "05"];
 
@@ -486,7 +505,7 @@ internal sealed partial class SpicaKgView
         if (moreSt.HoverT > 0.01f)
             ui.Box(more, Fill(Color.Lerp(Color.Transparent, tok.Nav.HoverBackground, moreSt.HoverT), 14f));
         ui.Text("更多", more, Txt(Color.Lerp(tok.Nav.SectionText, tok.Table.RowText, moreSt.HoverT), 12f, alignX: 0.5f));
-        if (Pressed(moreSt)) _state.Page = Page.Playlists;
+        if (Pressed(moreSt)) _state.Page = Page.RecommendedPlaylists;
     }
 
     
@@ -874,6 +893,274 @@ internal sealed partial class SpicaKgView
         Rect firstArea = ui.Line(PlaylistCard.GridHeight(first.Length, w, cardH));
         PlaylistCard.DrawGrid(ref ui, _ctx, s, first, firstArea, PageIdBase + 100);
         ui.Line(16f);
+    }
+
+    
+    private void DrawRecommendedPlaylists(ref Ui ui, in Rect c)
+    {
+        float viewH = ScrollViewHeight(c);
+        using (ui.Column(ScrollPage(c, viewH), gap: 0f))
+        using (ui.ScrollView("recommended-playlists", viewH, _recommendedPlaylistsContent, ScrollBarOutset)) { }
+    }
+
+    private void DrawRecommendedPlaylistsContent(ref Ui ui)
+    {
+        var s = _state;
+        var tok = ui.Theme.ResolvedTokens;
+        Rect area = ui.Context.VisibleRect;
+        float w = area.W;
+
+        RebuildRecommendedTags(ref ui, s, w);
+        if (s.RecommendedTag.Length > 0 && !_recommendedTags.Contains(s.RecommendedTag))
+            s.RecommendedTag = "";
+        RebuildRecommendedVisible(s);
+        SyncRecommendedRecords(s);
+
+        var visible = _recommendedVisible;
+        int total = s.Playlists.Length;
+        string keyword = s.RecommendedFilter.Trim();
+        bool filtering = keyword.Length > 0 || s.RecommendedTag.Length > 0;
+
+        ui.Line(6f);
+        Rect head = ui.Line(48f);
+        ui.TextFit("推荐歌单", new Rect(head.X, head.Y, head.W, 30f),
+            Txt(tok.BodyStrong.Color, 22f, bold: true, letterSpacing: 0.2f));
+        string subtitle = total == 0
+            ? "发现更多好歌单"
+            : filtering
+                ? $"筛选后 {visible.Length} / {total} 个歌单"
+                : $"根据你的口味推荐 · 共 {total} 个歌单";
+        ui.TextFit(subtitle, new Rect(head.X, head.Y + 29f, head.W, 18f),
+            Txt(tok.Nav.SectionText, 12f));
+
+        ui.Line(12f);
+        float sortW = ui.PillTabsWidth(RecommendedSortLabels);
+        Rect toolbar = ui.Line(36f);
+        float searchW = Math.Clamp(toolbar.W - sortW - SpicaKgTheme.Space.Md, 120f, 320f);
+        Span<Rect> cells = stackalloc Rect[2];
+        ui.Row(toolbar, SpicaKgTheme.Space.Md,
+            [SizeSpec.Fixed(searchW), SizeSpec.FillRemaining()], cells);
+
+        string filter = s.RecommendedFilter;
+        if (DrawFilterSearch(ref ui, cells[0], "recommended-search", RecommendedIdBase + 40, RecommendedIdBase + 41,
+                ref filter, "搜索歌单名、作者或标签"))
+        {
+            s.RecommendedFilter = filter;
+            ui.Context.RequestWakeAt(ui.Context.Now + 1.0 / 60.0);
+        }
+        using (ui.Row(cells[1], gap: 0f))
+        using (ui.Align(sortW, SpicaKgTheme.Size.Inline, 1f, 0.5f))
+        {
+            int sort = ui.PillTabs("recommended-sort", RecommendedSortLabels, s.RecommendedSort);
+            if (sort != s.RecommendedSort)
+            {
+                s.RecommendedSort = Math.Clamp(sort, 0, RecommendedSortLabels.Length - 1);
+                ui.Context.RequestWakeAt(ui.Context.Now + 1.0 / 60.0);
+            }
+        }
+
+        ui.Line(8f);
+        if (_recommendedTagsHeight > 0f)
+        {
+            Rect tagsArea = ui.Line(_recommendedTagsHeight);
+            for (int i = 0; i < _recommendedTagPills.Count; i++)
+            {
+                var pill = _recommendedTagPills[i];
+                var pillRect = new Rect(tagsArea.X + pill.X, tagsArea.Y + pill.Y, pill.W, RecommendedTagH);
+                bool selected = pill.Label == "全部"
+                    ? s.RecommendedTag.Length == 0
+                    : string.Equals(pill.Label, s.RecommendedTag, StringComparison.Ordinal);
+                if (DrawRecommendedTagPill(ref ui, RecommendedIdBase + 100 + i, pillRect, pill.Label, selected))
+                {
+                    s.RecommendedTag = pill.Label == "全部" ? "" : pill.Label;
+                    ui.Context.RequestWakeAt(ui.Context.Now + 1.0 / 60.0);
+                }
+            }
+            ui.Line(12f);
+        }
+
+        if (visible.Length == 0)
+        {
+            DrawRecommendedEmpty(ref ui, total, filtering);
+        }
+        else
+        {
+            float cardH = PlaylistCard.CardHeight(w);
+            Rect grid = ui.Line(PlaylistCard.GridHeight(visible.Length, w, cardH));
+            PlaylistCard.DrawRecommendedGrid(ref ui, _ctx, s, visible, grid,
+                RecommendedIdBase + 1000, RecommendedIdBase + 5000);
+        }
+        ui.Line(16f);
+    }
+
+    private void RebuildRecommendedTags(ref Ui ui, PlayerState s, float width)
+    {
+        if (ReferenceEquals(_recommendedTagSource, s.Playlists)
+            && MathF.Abs(_recommendedTagWidth - width) < 0.5f)
+            return;
+        _recommendedTagSource = s.Playlists;
+        _recommendedTagWidth = width;
+        _recommendedTags.Clear();
+
+        if (s.Playlists.Length > 0)
+        {
+            var counts = new Dictionary<string, int>(StringComparer.Ordinal);
+            for (int i = 0; i < s.Playlists.Length; i++)
+            {
+                var tags = s.Playlists[i].Tags;
+                for (int j = 0; j < tags.Length; j++)
+                {
+                    string tag = tags[j];
+                    if (tag.Length == 0) continue;
+                    counts.TryGetValue(tag, out int n);
+                    counts[tag] = n + 1;
+                }
+            }
+
+            var ranked = new List<KeyValuePair<string, int>>(counts);
+            ranked.Sort(static (a, b) =>
+            {
+                int byCount = b.Value.CompareTo(a.Value);
+                return byCount != 0 ? byCount : string.CompareOrdinal(a.Key, b.Key);
+            });
+            int take = Math.Min(RecommendedTagLimit, ranked.Count);
+            for (int i = 0; i < take; i++) _recommendedTags.Add(ranked[i].Key);
+        }
+
+        _recommendedTagPills.Clear();
+        _recommendedTagsHeight = 0f;
+        if (_recommendedTags.Count == 0) return;
+
+        float x = 0f, y = 0f;
+        float scale = SpicaKgTheme.ScaleFor(12f);
+        PlaceRecommendedTagPill(ref ui, width, scale, "全部", ref x, ref y);
+        for (int i = 0; i < _recommendedTags.Count; i++)
+            PlaceRecommendedTagPill(ref ui, width, scale, _recommendedTags[i], ref x, ref y);
+        _recommendedTagsHeight = y + RecommendedTagH;
+    }
+
+    private void PlaceRecommendedTagPill(ref Ui ui, float maxWidth, float scale, string label,
+        ref float x, ref float y)
+    {
+        float pillW = ui.MeasureText(label, scale) + 24f;
+        if (x > 0f && x + pillW > maxWidth)
+        {
+            x = 0f;
+            y += RecommendedTagH + RecommendedTagGapY;
+        }
+        _recommendedTagPills.Add(new RecommendedTagPill(label, x, y, pillW));
+        x += pillW + RecommendedTagGapX;
+    }
+
+    private void RebuildRecommendedVisible(PlayerState s)
+    {
+        if (ReferenceEquals(_recommendedViewSource, s.Playlists)
+            && _recommendedViewSort == s.RecommendedSort
+            && string.Equals(_recommendedViewFilter, s.RecommendedFilter, StringComparison.Ordinal)
+            && string.Equals(_recommendedViewTag, s.RecommendedTag, StringComparison.Ordinal))
+            return;
+        _recommendedViewSource = s.Playlists;
+        _recommendedViewSort = s.RecommendedSort;
+        _recommendedViewFilter = s.RecommendedFilter;
+        _recommendedViewTag = s.RecommendedTag;
+
+        string keyword = s.RecommendedFilter.Trim();
+        string tag = s.RecommendedTag;
+        var items = new List<(Playlist Playlist, int Index)>(s.Playlists.Length);
+        for (int i = 0; i < s.Playlists.Length; i++)
+        {
+            var p = s.Playlists[i];
+            if (tag.Length > 0 && !HasPlaylistTag(p.Tags, tag)) continue;
+            if (keyword.Length > 0 && !PlaylistMatches(p, keyword)) continue;
+            items.Add((p, i));
+        }
+
+        if (s.RecommendedSort != 0 && items.Count > 1)
+        {
+            int sort = s.RecommendedSort;
+            items.Sort((a, b) =>
+            {
+                int primary = sort switch
+                {
+                    1 => b.Playlist.Plays.CompareTo(a.Playlist.Plays),
+                    2 => b.Playlist.Favorites.CompareTo(a.Playlist.Favorites),
+                    _ => 0,
+                };
+                return primary != 0 ? primary : a.Index.CompareTo(b.Index);
+            });
+        }
+
+        var next = new Playlist[items.Count];
+        var nextIndices = new int[items.Count];
+        for (int i = 0; i < next.Length; i++)
+        {
+            next[i] = items[i].Playlist;
+            nextIndices[i] = items[i].Index;
+        }
+        _recommendedVisible = next;
+        _recommendedVisibleIndices = nextIndices;
+    }
+
+    private void SyncRecommendedRecords(PlayerState s)
+    {
+        for (int i = 0; i < _recommendedVisibleIndices.Length; i++)
+        {
+            var p = s.Playlists[_recommendedVisibleIndices[i]];
+            if (!ReferenceEquals(_recommendedVisible[i], p)) _recommendedVisible[i] = p;
+        }
+    }
+
+    private static bool HasPlaylistTag(string[] tags, string tag)
+    {
+        for (int i = 0; i < tags.Length; i++)
+            if (string.Equals(tags[i], tag, StringComparison.Ordinal)) return true;
+        return false;
+    }
+
+    private static bool PlaylistMatches(Playlist p, string keyword)
+    {
+        if (p.Name.Contains(keyword, StringComparison.OrdinalIgnoreCase)) return true;
+        if (p.Owner.Contains(keyword, StringComparison.OrdinalIgnoreCase)) return true;
+        for (int i = 0; i < p.Tags.Length; i++)
+            if (p.Tags[i].Contains(keyword, StringComparison.OrdinalIgnoreCase)) return true;
+        return false;
+    }
+
+    private static bool DrawRecommendedTagPill(ref Ui ui, int id, in Rect r, string label, bool selected)
+    {
+        var tok = ui.Theme.ResolvedTokens;
+        var st = ui.Action(id, r, focusRadius: r.H * 0.5f);
+        Color fill = selected
+            ? Color.Lerp(tok.Nav.SelectedBackground, SpicaKgTheme.Accent, 0.16f)
+            : Color.Lerp(tok.Chip.Background.WithAlpha(0.55f), tok.Nav.HoverBackground, st.HoverT);
+        Color rim = selected
+            ? SpicaKgTheme.Accent.WithAlpha(0.42f)
+            : Color.Lerp(tok.Chip.Border.WithAlpha(0.6f), SpicaKgTheme.LineStrong, st.HoverT);
+        Color ink = selected
+            ? tok.BodyStrong.Color
+            : Color.Lerp(tok.Nav.SectionText, tok.Table.RowText, st.HoverT);
+        ui.Box(r, Outline(fill, rim, r.H * 0.5f));
+        ui.Text(label, r, Txt(ink, 12f, bold: selected, alignX: 0.5f));
+        return st.Clicked || st.Activated;
+    }
+
+    private void DrawRecommendedEmpty(ref Ui ui, int total, bool filtering)
+    {
+        var s = _state;
+        var tok = ui.Theme.ResolvedTokens;
+        Rect box = ui.Line(168f);
+        ui.Text(total == 0 ? "暂时没有推荐歌单" : "没有符合条件的歌单",
+            new Rect(box.X, box.Y + 40f, box.W, 24f),
+            Txt(tok.Table.SecondaryText, 13f, alignX: 0.5f));
+        if (total == 0 || !filtering) return;
+        float bw = MathF.Max(96f, ui.MeasureText("清除筛选", SpicaKgTheme.ScaleFor(12f)) + 32f);
+        var clear = new Rect(box.CenterX - bw * 0.5f, box.Y + 78f, bw, 32f);
+        if (DrawRecommendedTagPill(ref ui, RecommendedIdBase + 90, clear, "清除筛选", selected: true))
+        {
+            s.RecommendedFilter = "";
+            s.RecommendedTag = "";
+            ui.Context.RequestWakeAt(ui.Context.Now + 1.0 / 60.0);
+        }
     }
 
     
@@ -2078,7 +2365,7 @@ internal sealed partial class SpicaKgView
 
     private static readonly Dictionary<long, string> CountCache = new();
 
-    private static string FormatCount(long value)
+    internal static string FormatCount(long value)
     {
         if (CountCache.TryGetValue(value, out var text)) return text;
         text = value >= 10000 ? $"{value / 10000f:0.0}万" : value.ToString();

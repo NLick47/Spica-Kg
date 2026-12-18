@@ -5,7 +5,7 @@ using SpicaKg.Playback;
 
 namespace SpicaKg.App;
 
-public enum Page { Daily, Discover, History, Playlists, Now, Search, Playlist, Album, Artist, Fm }
+public enum Page { Daily, Discover, RecommendedPlaylists, History, Playlists, Now, Search, Playlist, Album, Artist, Fm }
 public enum SearchKind { Song, Playlist, Album, Singer }
 public enum PlayMode { Loop, Single, Shuffle, Sequential }
 
@@ -81,6 +81,9 @@ public sealed partial class PlayerState
 
     public int Filter;                  
     public int DiscoverChannel;         
+    public int RecommendedSort;         
+    public string RecommendedTag = "";  
+    public string RecommendedFilter = ""; 
     public string Quality = QualityTier.Lossless;   
     public string Search = "";          
 

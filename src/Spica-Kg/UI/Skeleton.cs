@@ -23,6 +23,9 @@ internal static class Skeleton
             case Page.Discover:
                 DrawDiscover(ref ui, col, block);
                 break;
+            case Page.RecommendedPlaylists:
+                DrawRecommendedGrid(ref ui, col, block);
+                break;
             case Page.Playlists:
                 DrawPlaylistGrid(ref ui, col, block);
                 break;
@@ -157,6 +160,42 @@ internal static class Skeleton
     }
 
     
+    private static void DrawRecommendedGrid(ref Ui ui, in Rect col, in Color block)
+    {
+        Color soft = block.MultiplyAlpha(0.65f);
+        float y = col.Y + 6f;
+        Block(ref ui, col.X, y, 118f, 24f, 8f, block);
+        Block(ref ui, col.X, y + 30f, 220f, 10f, 5f, soft);
+        y += 62f;
+        Block(ref ui, col.X, y, MathF.Min(280f, MathF.Max(120f, col.W * 0.36f)), 36f, 18f, soft);
+        Block(ref ui, col.Right - 210f, y + 4f, 210f, 28f, 14f, soft);
+        y += 48f;
+        for (int i = 0; i < 5; i++)
+        {
+            float pw = i == 0 ? 52f : 62f;
+            if (col.X + i * 72f + pw > col.Right) break;
+            Block(ref ui, col.X + i * 72f, y, pw, 28f, 14f, i == 0 ? block : soft);
+        }
+        y += 44f;
+        int cols = PlaylistCard.GridColumns(col.W);
+        float gap = PlaylistCard.GridGap;
+        float cellW = (col.W - (cols - 1) * gap) / cols;
+        float cover = cellW - 24f;
+        float cardH = PlaylistCard.CardHeight(col.W);
+        for (int r = 0; r < 2; r++)
+        {
+            float cardY = y + r * (cardH + gap);
+            if (cardY + cardH > col.Bottom + 24f) break;
+            for (int c = 0; c < cols; c++)
+            {
+                float x = col.X + c * (cellW + gap);
+                Block(ref ui, x + 12f, cardY + 12f, cover, cover, 12f, block);
+                Block(ref ui, x + 14f, cardY + 12f + cover + 8f, cover * 0.72f, 12f, 6f, block);
+                Block(ref ui, x + 14f, cardY + 12f + cover + 28f, cover * 0.44f, 9f, 4.5f, soft);
+            }
+        }
+    }
+
     private static void DrawPlaylistGrid(ref Ui ui, in Rect col, in Color block)
     {
         Color soft = block.MultiplyAlpha(0.65f);

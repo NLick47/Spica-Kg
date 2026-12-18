@@ -119,6 +119,7 @@ public sealed partial class AppStore
         return page switch
         {
             Page.Discover => Pending(_channelsState) || Pending(_recommendedPlaylistsState) || Pending(_ranksState),
+            Page.RecommendedPlaylists => Pending(_recommendedPlaylistsState),
             Page.Playlists => Pending(_recommendedPlaylistsState) || Pending(_mineState),
             Page.History => Pending(_historyState),
             _ => false,
@@ -135,6 +136,9 @@ public sealed partial class AppStore
                 EnsureChannels(player);
                 EnsureRecommendedPlaylists(player);
                 EnsureRanks(player);
+                break;
+            case Page.RecommendedPlaylists:
+                EnsureRecommendedPlaylists(player);
                 break;
             case Page.Playlists:
                 EnsureRecommendedPlaylists(player);

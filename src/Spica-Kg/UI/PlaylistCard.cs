@@ -86,4 +86,67 @@ internal static class PlaylistCard
             if (st.Clicked || st.Activated) view.Store.OpenPlaylist(p);
         }
     }
+
+    
+    internal static void DrawRecommendedGrid(ref Ui ui, in ViewContext view, PlayerState state,
+        Playlist[] lists, in Rect area, int idBase, int quickPlayIdBase)
+    {
+        var tok = ui.Theme.ResolvedTokens;
+        int cols = GridColumns(area.W);
+        var grid = new GridLayout(area, cols, GridGap, CardHeight(area.W));
+        float cover = grid.CellWidth - 24f;
+
+        for (int i = 0; i < lists.Length; i++)
+        {
+            var p = lists[i];
+            var card = grid.Cell(i);
+            if (!ui.IsVisible(card)) continue;
+
+            int cardId = Interaction.Mix(idBase, i);
+            var st = ui.Action(cardId, card, focusRadius: 22f);
+            float hover = st.HoverT;
+            var r = card.Offset(0f, -3f * hover);
+            ui.Box(r, Outline(
+                Color.Lerp(tok.Card.Background, tok.Nav.HoverBackground, hover),
+                Color.Lerp(tok.Card.Border, SpicaKgTheme.LineStrong, hover * 0.7f), 22f));
+
+            var coverRect = r.Inset(12f, 12f, 0f, 0f).Take(cover, cover);
+            DrawCover(ref ui, view, state, coverRect, p, large: true, radius: SpicaKgTheme.Radius.Md);
+            if (p.Plays > 0)
+            {
+                string plays = $"{SpicaKgView.FormatCount(p.Plays)} 播放";
+                float pw = ui.MeasureText(plays, SpicaKgTheme.ScaleFor(11f), 0f, bold: true) + 14f;
+                var pill = new Rect(coverRect.X + 8f, coverRect.Bottom - 28f, pw, 20f);
+                ui.Box(pill, Fill(Color.Black.WithAlpha(0.55f), 10f));
+                ui.Text(plays, pill, Txt(Color.White, 11f, bold: true, alignX: 0.5f));
+            }
+
+            float titleY = 12f + cover + 8f;
+            string title = p.Name.Replace('\n', ' ').Replace('\r', ' ');
+            ui.TextFit(title, r.Inset(14f, titleY, 0f, 0f).Take(cover - 4f, 20f),
+                Txt(tok.BodyStrong.Color, 13f, bold: true));
+            string sub = p.Tags.Length > 0 ? $"{p.Owner} · {p.Tags[0]}" : p.Owner;
+            ui.TextFit(sub, r.Inset(14f, titleY + 20f, 0f, 0f).Take(cover - 4f, 18f),
+                Txt(tok.Table.SecondaryText, 12f));
+
+            bool showQuickPlay = hover > 0.01f;
+            bool quickPlay = false;
+            if (showQuickPlay)
+            {
+                var fab = new Rect(coverRect.Right - 44f, coverRect.Bottom - 44f, 36f, 36f);
+                using var fabPriority = ui.PriorityOver(cardId);
+                var fabSt = ui.Action(Interaction.Mix(quickPlayIdBase, i), fab, focusRadius: 18f);
+                float alpha = MathF.Max(hover, fabSt.HoverT);
+                float scale = 0.9f + 0.1f * alpha - 0.05f * fabSt.PressT + 0.06f * fabSt.HoverT;
+                using (ui.PushTransform(fab, scale))
+                {
+                    ui.Box(fab, Fill(SpicaKgTheme.Accent.WithAlpha(alpha), 18f));
+                    ui.Icon(IconId.Play, fab.Center(15f, 15f), Color.White.WithAlpha(alpha));
+                }
+                quickPlay = Pressed(fabSt);
+            }
+            if (quickPlay) view.Store.OpenPlaylist(p, play: true);
+            else if (Pressed(st)) view.Store.OpenPlaylist(p);
+        }
+    }
 }

@@ -32,6 +32,7 @@ internal sealed partial class SpicaKgView
     private const int PageIdBase = 0x3800_0000;
     private const int DiscoverIdBase = 0x3900_0000;
     private const int ArtistIdBase = 0x3A00_0000;
+    private const int RecommendedIdBase = 0x3B00_0000;
     private const int PanelIdBase = 0x4000_0000;
     private const int PlayerIdBase = 0x5000_0000;
     private const int DetailIdBase = 0x6000_0000;
@@ -67,6 +68,7 @@ internal sealed partial class SpicaKgView
 
     
     private readonly UiFrame _discoverContent;
+    private readonly UiFrame _recommendedPlaylistsContent;
     private readonly UiFrame _fmContent;
     private readonly UiFrame _artistAlbumsContent;
     private readonly UiFrame _playlistsContent;
@@ -232,6 +234,7 @@ internal sealed partial class SpicaKgView
         
         _artist.BottomInset = 0f;
         _discoverContent = DrawDiscoverContent;
+        _recommendedPlaylistsContent = DrawRecommendedPlaylistsContent;
         _fmContent = DrawFmContent;
         _artistAlbumsContent = DrawArtistAlbumsContent;
         _playlistsContent = DrawPlaylistsContent;
@@ -364,6 +367,7 @@ internal sealed partial class SpicaKgView
                             {
                                 case Page.Daily: DrawDaily(ref ui, content); break;
                                 case Page.Discover: DrawDiscover(ref ui, content); break;
+                                case Page.RecommendedPlaylists: DrawRecommendedPlaylists(ref ui, content); break;
                                 case Page.History: DrawHistory(ref ui, content); break;
                                 case Page.Playlists: DrawPlaylists(ref ui, content); break;
                                 case Page.Search: DrawSearch(ref ui, content); break;
@@ -777,7 +781,8 @@ internal sealed partial class SpicaKgView
     private float DrawNavItem(ref Ui ui, in NavItem item, in Rect column, float y, float t)
     {
         var s = _state;
-        bool selected = s.Page == item.Page;
+        bool selected = s.Page == item.Page
+            || (item.Page == Page.Discover && s.Page == Page.RecommendedPlaylists);
         var row = column.Slice(y, 38f);
         var st = ui.Action(item.Id, row, focusRadius: 12f);
 
