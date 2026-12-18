@@ -87,6 +87,10 @@ internal sealed class DesktopLyrics : ISatelliteApp
     private Rect _controls;
     private Rect _unlockPill;
     private Rect _unlockHit;
+    // 当前帧实际画出的歌词文字区域：未锁定时只有这些区域和控件条接收鼠标，
+    // 其余透明背景让点击穿透到下面的其他软件
+    private readonly Rect[] _lyricHits = new Rect[8];
+    private int _lyricHitCount;
 
     public DesktopLyrics(AppStore store)
     {
@@ -134,7 +138,16 @@ internal sealed class DesktopLyrics : ISatelliteApp
     {
         // 锁定时整窗鼠标穿透；只有指针移到解锁胶囊上时会临时解除穿透，此时不需要拖动
         if (_locked) return WindowHit.Normal;
-        return _controls.Contains(x, y) ? WindowHit.Normal : WindowHit.Draggable;
+        if (_controls.W > 0f && _controls.Contains(x, y)) return WindowHit.Normal;
+        // 只有歌词文字本身可拖动，透明留白保持穿透
+        return OverLyrics(x, y) ? WindowHit.Draggable : WindowHit.Normal;
+    }
+
+    private bool OverLyrics(float x, float y)
+    {
+        for (int i = 0; i < _lyricHitCount; i++)
+            if (_lyricHits[i].Contains(x, y)) return true;
+        return false;
     }
 
     public FontSession BuildFonts(in FontRecipeContext recipe)
@@ -189,7 +202,24 @@ internal sealed class DesktopLyrics : ISatelliteApp
         // 按住解锁按钮拖出范围时保持可交互，松开后再恢复穿透
         else if (_unlockArmed && !frame.Context.Input.LeftDown) _unlockArmed = false;
 
-        bool wantClickThrough = _locked && !_unlockArmed;
+        // 透明背景始终穿透：锁定时整窗穿透，只保留解锁胶囊；未锁定时只让控件条、
+        // 歌词文字和按住中的拖动/滑块接收鼠标，不再让整块透明矩形挡住其他软件
+        bool interactive = false;
+        if (show && inside)
+        {
+            if (_locked)
+            {
+                interactive = _unlockArmed;
+            }
+            else
+            {
+                interactive = _controls.W > 0f && _controls.Contains(px, py)
+                    || OverLyrics(px, py)
+                    || frame.Context.Input.LeftDown;
+            }
+        }
+
+        bool wantClickThrough = !interactive;
         if (_clickThrough != wantClickThrough)
         {
             _clickThrough = wantClickThrough;
@@ -279,6 +309,9 @@ internal sealed class DesktopLyrics : ISatelliteApp
 
     public void Draw(ref Ui ui)
     {
+        _lyricHitCount = 0;
+        _controls = default;
+        _unlockHit = default;
         var s = _store.Player;
         if (s is null || s.Playing < 0) return;
 
@@ -324,6 +357,7 @@ internal sealed class DesktopLyrics : ISatelliteApp
             int len = ui.FitLength(text, textW / zoom, SpicaKgTheme.ScaleFor(size), 0f, bold: true);
             if (len == 0) continue;
             var span = text.AsSpan(0, len);
+            AddLyricHit(r, ui.MeasureText(span, SpicaKgTheme.ScaleFor(size), 0f, bold: true), zoom);
             var outline = new TextStyle
             {
                 OutlineColor = Color.Black.WithAlpha(0.62f * alpha),
@@ -361,6 +395,8 @@ internal sealed class DesktopLyrics : ISatelliteApp
             if (tlen == 0) continue;
             float transCenterY = centerY + (m.OriginalRowHeight + m.TranslationGap) * 0.5f * zoom;
             var tr = new Rect(m.Pad, transCenterY - m.TranslationRowHeight * 0.5f, textW, m.TranslationRowHeight);
+            AddLyricHit(tr, ui.MeasureText(translation.AsSpan(0, tlen),
+                SpicaKgTheme.ScaleFor(m.TranslationSize), 0f, bold: false), zoom);
             ui.Text(translation.AsSpan(0, tlen), tr,
                 Kit.Txt(Color.White.WithAlpha(alpha * SpicaKgTheme.DesktopLyric.TranslationAlpha),
                     m.TranslationSize, alignX: 0.5f) with
@@ -372,6 +408,15 @@ internal sealed class DesktopLyrics : ISatelliteApp
         }
 
         DrawControls(ref ui, s, w, h);
+    }
+
+    private void AddLyricHit(in Rect r, float textWidth, float zoom)
+    {
+        if (_lyricHitCount >= _lyricHits.Length || textWidth <= 0f || r.W <= 0f) return;
+        float w = MathF.Min(textWidth * zoom, r.W) + 16f;
+        float h = r.H * zoom + 10f;
+        _lyricHits[_lyricHitCount++] = new Rect(
+            r.CenterX - w * 0.5f, r.CenterY - h * 0.5f, w, h);
     }
 
     private static bool HasAnyTranslation(LyricLine[] lines)
