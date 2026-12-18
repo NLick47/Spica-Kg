@@ -41,6 +41,9 @@ internal sealed partial class SpicaKgApp
     private int _trayStatusLyricLead;
     private int _trayStatusLyricShown;
     private float _trayStatusProgress = float.NaN;
+    private TrayStatusBarButton[]? _trayStatusButtons;
+    private bool _trayStatusButtonsPlaying;
+    private bool _trayStatusButtonsLiked;
     private TrayStatusBarState _trayStatusState;
 
     private bool _trayToolTipCached;
@@ -63,12 +66,8 @@ internal sealed partial class SpicaKgApp
                 MenuProvider = BuildMacTrayMenu,
                 StatusBar = new TrayStatusBarOptions
                 {
-                    LogoPainter = TrayIconArt.RenderLogo,
+                    IconPainter = TrayIconArt.RenderLogo,
                     Activated = () => PostTray(ShowMainWindow),
-                    Previous = () => PostTray(TrayPrevious),
-                    PlayPause = () => PostTray(TrayPlayPause),
-                    Next = () => PostTray(TrayNext),
-                    ToggleLike = () => PostTray(TrayToggleLike),
                 },
             });
         }
@@ -252,6 +251,13 @@ internal sealed partial class SpicaKgApp
             BuildTrayStatusLayout(player, hasTrack,
                 out _trayStatusText, out _trayStatusHasLyric,
                 out _trayStatusLyricLead, out _trayStatusLyricShown);
+            if (_trayStatusButtons is null || _trayStatusButtonsPlaying != playing
+                || _trayStatusButtonsLiked != liked)
+            {
+                _trayStatusButtons = BuildTrayStatusButtons(playing, liked);
+                _trayStatusButtonsPlaying = playing;
+                _trayStatusButtonsLiked = liked;
+            }
             _trayStatusProgress = float.NaN;
             _trayStatusCached = true;
         }
@@ -269,10 +275,18 @@ internal sealed partial class SpicaKgApp
             var spans = BuildTrayLyricSpans(_trayStatusText, _trayStatusHasLyric, progress,
                 _trayStatusTextColor, _trayStatusMutedColor);
             _trayStatusState = new TrayStatusBarState(
-                _trayStatusText, _trayStatusTextColor, playing, hasTrack, liked, spans);
+                _trayStatusText, _trayStatusTextColor, spans, _trayStatusButtons);
         }
         statusBar.SetStatusBar(_trayStatusState);
     }
+
+    private TrayStatusBarButton[] BuildTrayStatusButtons(bool playing, bool liked) =>
+    [
+        new TrayStatusBarButton(IconId.Previous, () => PostTray(TrayPrevious)),
+        new TrayStatusBarButton(playing ? IconId.Pause : IconId.Play, () => PostTray(TrayPlayPause)),
+        new TrayStatusBarButton(IconId.Next, () => PostTray(TrayNext)),
+        new TrayStatusBarButton(liked ? IconId.LikeFilled : IconId.Like, () => PostTray(TrayToggleLike)),
+    ];
 
     // 平时显示当前歌词（可逐字高亮）；没有歌词时显示歌名与歌手。
     private static void BuildTrayStatusLayout(PlayerState? player, bool hasTrack,
