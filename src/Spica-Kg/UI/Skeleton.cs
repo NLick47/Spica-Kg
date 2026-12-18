@@ -14,7 +14,10 @@ internal static class Skeleton
         var tok = ui.Theme.ResolvedTokens;
         bool animating = ui.Context.AnimationsEnabled;
         float pulse = animating ? 0.55f + 0.45f * MathF.Sin((float)(ui.Context.Now * 2.4)) : 0.75f;
-        Color block = Color.Lerp(tok.Card.Background, SpicaKgTheme.Surface3, 0.35f + 0.45f * pulse);
+        // 亮色背景下白色卡片混 Surface3 的对比太低，改用带透明度的深色叠层。
+        Color block = SpicaKgTheme.IsLight
+            ? new Color(20, 28, 46, (byte)MathF.Round(27f + 20f * (1f - pulse)))
+            : Color.Lerp(tok.Card.Background, SpicaKgTheme.Surface3, 0.35f + 0.45f * pulse);
         
         if (animating) ui.Context.RequestWakeAt(ui.Context.Now + 1.0 / 60.0);
         var col = content.Inset(24f, 18f, 24f, 12f);
@@ -39,6 +42,9 @@ internal static class Skeleton
     }
     
 
+    private static Color Soft(in Color block)
+        => block.MultiplyAlpha(SpicaKgTheme.IsLight ? 0.72f : 0.65f);
+
     private static void Block(ref Ui ui, float x, float y, float w, float h, float radius, in Color color)
     {
         if (w > 0f && h > 0f) ui.Box(new Rect(x, y, w, h), Fill(color, radius));
@@ -47,7 +53,7 @@ internal static class Skeleton
     
     private static void DrawSongList(ref Ui ui, in Rect col, in Color block, bool history)
     {
-        Color soft = block.MultiplyAlpha(0.65f);
+        Color soft = Soft(block);
         Block(ref ui, col.X, col.Y + 2f, 118f, 22f, 7f, block);
         Block(ref ui, col.X, col.Y + 32f, 76f, 11f, 5f, soft);
         if (col.W > 280f)
@@ -82,7 +88,7 @@ internal static class Skeleton
     
     private static void DrawDiscover(ref Ui ui, in Rect col, in Color block)
     {
-        Color soft = block.MultiplyAlpha(0.65f);
+        Color soft = Soft(block);
         float y = col.Y + 2f;
         Block(ref ui, col.X, y, 118f, 24f, 8f, block);
         Block(ref ui, col.Right - 58f, y + 5f, 52f, 14f, 5f, soft);
@@ -162,7 +168,7 @@ internal static class Skeleton
     
     private static void DrawRecommendedGrid(ref Ui ui, in Rect col, in Color block)
     {
-        Color soft = block.MultiplyAlpha(0.65f);
+        Color soft = Soft(block);
         float y = col.Y + 6f;
         Block(ref ui, col.X, y, 118f, 24f, 8f, block);
         Block(ref ui, col.X, y + 30f, 220f, 10f, 5f, soft);
@@ -198,7 +204,7 @@ internal static class Skeleton
 
     private static void DrawPlaylistGrid(ref Ui ui, in Rect col, in Color block)
     {
-        Color soft = block.MultiplyAlpha(0.65f);
+        Color soft = Soft(block);
         float y = col.Y + 18f;
         Block(ref ui, col.X, y, 118f, 24f, 8f, block);
         y += 58f;
