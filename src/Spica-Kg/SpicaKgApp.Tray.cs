@@ -14,6 +14,9 @@ internal sealed partial class SpicaKgApp
 {
     // 菜单栏状态项文字预算（单位：半角宽度，中文按 2 计）
     private const int StatusMaxUnits = 22;
+    private const int StatusEllipsisUnits = 2;
+    // 长歌词滚动时，让当前进度保持在窗口左侧约 2/3 处，留出后续歌词
+    private const float StatusFollowUnits = 14f;
 
     // 菜单栏文字统一用白色，只把已唱进度换成暖金色高亮，避免主题切换时出现难看或看不清的黑色
     private static readonly Color StatusBarTextColor = new(255, 255, 255);
@@ -37,9 +40,10 @@ internal sealed partial class SpicaKgApp
     private LyricLine[]? _trayStatusLyricLines;
     private PlayerState? _trayStatusPlayer;
     private string _trayStatusText = "";
-    private bool _trayStatusHasLyric;
+    private string _trayStatusLyric = "";
     private int _trayStatusLyricLead;
-    private int _trayStatusLyricShown;
+    private int _trayStatusLyricStart;
+    private int _trayStatusLyricEnd;
     private float _trayStatusProgress = float.NaN;
     private TrayStatusBarButton[]? _trayStatusButtons;
     private bool _trayStatusButtonsPlaying;
@@ -246,8 +250,9 @@ internal sealed partial class SpicaKgApp
             _trayStatusLyricLines = lines;
             _trayStatusPlayer = player;
             BuildTrayStatusLayout(player, hasTrack,
-                out _trayStatusText, out _trayStatusHasLyric,
-                out _trayStatusLyricLead, out _trayStatusLyricShown);
+                out _trayStatusText, out _trayStatusLyric, out _trayStatusLyricLead);
+            _trayStatusLyricStart = 0;
+            _trayStatusLyricEnd = _trayStatusLyric.Length;
             if (_trayStatusButtons is null || _trayStatusButtonsPlaying != playing
                 || _trayStatusButtonsLiked != liked)
             {
@@ -259,17 +264,21 @@ internal sealed partial class SpicaKgApp
             _trayStatusCached = true;
         }
 
+        bool hasLyric = _trayStatusLyric.Length > 0;
         float progress = 0f;
-        if (_trayStatusHasLyric && hasTrack && player is not null && lyricIndex >= 0)
+        bool windowChanged = false;
+        if (hasLyric && hasTrack && player is not null && lyricIndex >= 0)
         {
-            float cursor = player.LyricCursor(lyricIndex);
-            float chars = Math.Clamp(cursor - _trayStatusLyricLead, 0f, _trayStatusLyricShown);
-            progress = MathF.Floor(chars * 8f) / 8f;
+            float cursor = Math.Clamp(player.LyricCursor(lyricIndex) - _trayStatusLyricLead,
+                0f, _trayStatusLyric.Length);
+            windowChanged = UpdateTrayLyricWindow(cursor, out float displayCursor);
+            progress = MathF.Floor(displayCursor * 8f) / 8f;
+            if (progress > _trayStatusText.Length) progress = _trayStatusText.Length;
         }
-        if (contentChanged || progress != _trayStatusProgress)
+        if (contentChanged || windowChanged || progress != _trayStatusProgress)
         {
             _trayStatusProgress = progress;
-            var spans = BuildTrayLyricSpans(_trayStatusText, _trayStatusHasLyric, progress,
+            var spans = BuildTrayLyricSpans(_trayStatusText, hasLyric, progress,
                 StatusBarProgressColor, StatusBarTextColor);
             _trayStatusState = new TrayStatusBarState(
                 _trayStatusText, StatusBarTextColor, spans, _trayStatusButtons);
@@ -285,21 +294,20 @@ internal sealed partial class SpicaKgApp
         new TrayStatusBarButton(liked ? IconId.LikeFilled : IconId.Like, () => PostTray(TrayToggleLike)),
     ];
 
-    // 平时显示当前歌词（可逐字高亮）；没有歌词时显示歌名与歌手。
+    // 平时显示当前歌词（可逐字高亮、过长自动滚动）；没有歌词时显示歌名与歌手。
     private static void BuildTrayStatusLayout(PlayerState? player, bool hasTrack,
-        out string text, out bool hasLyric, out int lyricLead, out int lyricShown)
+        out string text, out string lyric, out int lyricLead)
     {
         text = "Spica-Kg - 听我想听";
-        hasLyric = false;
+        lyric = "";
         lyricLead = 0;
-        lyricShown = 0;
         if (!hasTrack || player is null) return;
 
         var current = player.Current;
         string title = current.Title.Trim();
         if (title.Length == 0) title = "Spica-Kg";
 
-        string? lyric = null;
+        string? currentLyric = null;
         int lead = 0;
         var lines = player.LyricsOf(player.Playing);
         int index = player.LyricIndex();
@@ -314,23 +322,141 @@ internal sealed partial class SpicaKgApp
                 && candidate != title
                 && !candidate.Contains("暂无歌词", StringComparison.Ordinal))
             {
-                lyric = candidate;
+                currentLyric = candidate;
                 lead = skip;
             }
         }
 
-        if (lyric is not null)
+        if (currentLyric is not null)
         {
-            string lyricFit = FitStatusText(lyric, StatusMaxUnits);
-            text = lyricFit;
-            hasLyric = true;
+            text = currentLyric;
+            lyric = currentLyric;
             lyricLead = lead;
-            lyricShown = lyricFit.Length;
             return;
         }
 
         string artist = current.Artist.Trim();
         text = FitStatusText(artist.Length > 0 ? $"{title} - {artist}" : title, StatusMaxUnits);
+    }
+
+    // 按当前进度计算可见歌词窗口：短歌词完整显示，过长时播放进度接近右侧后自动向左滚动。
+    private bool UpdateTrayLyricWindow(float cursor, out float displayCursor)
+    {
+        string lyric = _trayStatusLyric;
+        int len = lyric.Length;
+        if (StatusTextUnits(lyric) <= StatusMaxUnits)
+        {
+            bool textChanged = !string.Equals(_trayStatusText, lyric, StringComparison.Ordinal);
+            _trayStatusText = lyric;
+            _trayStatusLyricStart = 0;
+            _trayStatusLyricEnd = len;
+            displayCursor = Math.Clamp(cursor, 0f, len);
+            return textChanged;
+        }
+
+        float cursorUnits = StatusCursorUnits(lyric, cursor);
+        int start = StatusWindowStart(lyric, MathF.Max(0f, cursorUnits - StatusFollowUnits));
+        // 临近行尾时让窗口贴住结尾，避免停在半截；末尾没有省略号空间时自动回收
+        int tailStart = StatusTailStart(lyric, StatusMaxUnits - StatusEllipsisUnits);
+        if (start > tailStart) start = tailStart;
+        int end = StatusWindowEnd(lyric, start, StatusMaxUnits);
+
+        bool changed = start != _trayStatusLyricStart || end != _trayStatusLyricEnd
+            || string.IsNullOrEmpty(_trayStatusText);
+        if (changed)
+        {
+            _trayStatusLyricStart = start;
+            _trayStatusLyricEnd = end;
+            _trayStatusText = BuildStatusWindowText(lyric, start, end);
+        }
+        int prefix = start > 0 ? 1 : 0;
+        displayCursor = prefix + Math.Clamp(cursor - start, 0f, end - start);
+        if (displayCursor > _trayStatusText.Length) displayCursor = _trayStatusText.Length;
+        return changed;
+    }
+
+    private static int StatusCharUnits(char c) => c <= 0x7F ? 1 : 2;
+
+    private static int StatusTextUnits(string text)
+    {
+        int units = 0;
+        for (int i = 0; i < text.Length; i++) units += StatusCharUnits(text[i]);
+        return units;
+    }
+
+    private static float StatusCursorUnits(string text, float cursor)
+    {
+        if (cursor <= 0f) return 0f;
+        if (cursor >= text.Length) return StatusTextUnits(text);
+        int full = (int)MathF.Floor(cursor);
+        float units = 0f;
+        for (int i = 0; i < full; i++) units += StatusCharUnits(text[i]);
+        float frac = cursor - full;
+        if (frac > 0f) units += frac * StatusCharUnits(text[full]);
+        return units;
+    }
+
+    // 返回起始下标 s，使窗口左缘累计宽度不小于 startUnits（按字符边界滚动，避免每帧抖动）
+    private static int StatusWindowStart(string text, float startUnits)
+    {
+        if (startUnits <= 0f) return 0;
+        float units = 0f;
+        for (int i = 0; i < text.Length; i++)
+        {
+            if (units >= startUnits) return i;
+            units += StatusCharUnits(text[i]);
+        }
+        return Math.Max(0, text.Length - 1);
+    }
+
+    // 返回最早的起点，使行尾内容（含前置省略号）恰好能放进状态条
+    private static int StatusTailStart(string text, int maxUnits)
+    {
+        int units = 0;
+        for (int i = text.Length - 1; i >= 0; i--)
+        {
+            int w = StatusCharUnits(text[i]);
+            if (units + w > maxUnits) return i + 1;
+            units += w;
+        }
+        return 0;
+    }
+
+    private static int StatusWindowEnd(string text, int start, int maxUnits)
+    {
+        int available = maxUnits - (start > 0 ? StatusEllipsisUnits : 0);
+        int units = 0;
+        int end = start;
+        while (end < text.Length)
+        {
+            int w = StatusCharUnits(text[end]);
+            if (units + w > available) break;
+            units += w;
+            end++;
+        }
+        if (end >= text.Length) return end;
+        // 后面还有内容：回收末尾字符宽度给省略号腾位置，避免行尾剩余几个窄字符时被卡住显示不全
+        while (end > start && units + StatusEllipsisUnits > available)
+        {
+            end--;
+            units -= StatusCharUnits(text[end]);
+        }
+        return end;
+    }
+
+    private static string BuildStatusWindowText(string lyric, int start, int end)
+    {
+        bool leading = start > 0;
+        bool trailing = end < lyric.Length;
+        if (!leading && !trailing) return lyric;
+        int length = end - start + (leading ? 1 : 0) + (trailing ? 1 : 0);
+        Span<char> buffer = stackalloc char[length];
+        int pos = 0;
+        if (leading) buffer[pos++] = '…';
+        lyric.AsSpan(start, end - start).CopyTo(buffer[pos..]);
+        pos += end - start;
+        if (trailing) buffer[pos] = '…';
+        return new string(buffer);
     }
 
     // 应用侧负责歌词逐字高亮语义：把当前进度转换成通用着色范围（已唱 / 进度边界字 / 未唱）。
@@ -366,17 +492,17 @@ internal sealed partial class SpicaKgApp
         int units = 0, i = 0;
         for (; i < text.Length; i++)
         {
-            int w = text[i] <= 0x7F ? 1 : 2;
+            int w = StatusCharUnits(text[i]);
             if (units + w > maxUnits) break;
             units += w;
         }
         if (i >= text.Length) return text;
         // 预留省略号宽度（按全角两格），避免截断后反而超出状态栏可用宽度
-        int cutUnits = Math.Max(1, maxUnits - 2);
+        int cutUnits = Math.Max(1, maxUnits - StatusEllipsisUnits);
         int cut = 0, used = 0;
         for (; cut < text.Length; cut++)
         {
-            int w = text[cut] <= 0x7F ? 1 : 2;
+            int w = StatusCharUnits(text[cut]);
             if (used + w > cutUnits) break;
             used += w;
         }
