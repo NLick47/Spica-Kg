@@ -4,11 +4,14 @@ using Spica.Runtime;
 
 namespace SpicaKg.UI;
 
-// 应用自绘的托盘图标：圆角渐变底 + 白色音符。
-// 不依赖 .ico 资源文件，系统按当前 DPI 请求多大就按多大栅格化。
+// 应用自绘的托盘图标：
+// - macOS 菜单栏使用圆形音符 Logo（黑色 + alpha 模板图），由系统自动适配深浅色菜单栏；
+// - Windows 托盘使用圆角渐变底 + 白色音符。
+// 不依赖图片资源文件，系统按当前 DPI 请求多大就按多大栅格化。
 internal static class TrayIconArt
 {
     private const int Samples = 4;
+    private const int LogoSamples = 6;
 
     private static readonly Color AccentTop = new(16, 132, 255);
     private static readonly Color AccentMid = new(60, 176, 255);
@@ -18,6 +21,50 @@ internal static class TrayIconArt
     public static TrayIconImage Render(int size)
     {
         size = Math.Clamp(size, 12, 256);
+        return OperatingSystem.IsMacOS() ? RenderLogo(size) : RenderBadge(size);
+    }
+
+    // macOS 菜单栏圆形 Logo：实心圆底 + 中间镂空音符，模板渲染后与原菜单栏图标一致。
+    public static TrayIconImage RenderLogo(int size)
+    {
+        size = Math.Clamp(size, 12, 256);
+        const int S = LogoSamples;
+        const int Total = S * S;
+        var pixels = new Color[size * size];
+        for (int y = 0; y < size; y++)
+        {
+            for (int x = 0; x < size; x++)
+            {
+                int ink = 0;
+                for (int sy = 0; sy < S; sy++)
+                {
+                    float v = (y + (sy + 0.5f) / S) / size;
+                    for (int sx = 0; sx < S; sx++)
+                    {
+                        float u = (x + (sx + 0.5f) / S) / size;
+                        if (InLogoDisc(u, v) && !InNote(u, v)) ink++;
+                    }
+                }
+                if (ink == 0)
+                {
+                    pixels[y * size + x] = Color.Transparent;
+                    continue;
+                }
+                byte alpha = (byte)((ink * 255 + Total / 2) / Total);
+                pixels[y * size + x] = new Color(0, 0, 0, alpha);
+            }
+        }
+        return new TrayIconImage(size, size, pixels);
+    }
+
+    private static bool InLogoDisc(float u, float v)
+    {
+        float dx = u - 0.5f, dy = v - 0.5f;
+        return dx * dx + dy * dy <= 0.46f * 0.46f;
+    }
+
+    private static TrayIconImage RenderBadge(int size)
+    {
         const int TotalSamples = Samples * Samples;
         var pixels = new Color[size * size];
         for (int y = 0; y < size; y++)

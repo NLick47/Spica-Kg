@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Threading;
+using Spica.Abstractions;
 using Spica.Hosting;
 using Spica.Runtime;
 using SpicaKg.App;
@@ -21,34 +22,76 @@ internal sealed partial class SpicaKgApp
     private void SetupTray(HostServices services)
     {
         if (services.Headless || services.Platform is not { } platform) return;
-        _tray = platform.CreateTrayIcon(new TrayIconOptions
+        bool isMac = OperatingSystem.IsMacOS();
+        if (isMac)
         {
-            ToolTip = "Spica-Kg",
-            IconPainter = TrayIconArt.Render,
-            ContextMenuRequested = OnTrayContextMenu,
-            Activated = () => PostTray(ShowMainWindow),
-        });
+            // macOS 菜单栏：播放/空闲时显示歌词或标题 + 圆形 Logo，悬停切换为播放控制，右键走原生菜单
+            _tray = platform.CreateTrayIcon(new TrayIconOptions
+            {
+                ToolTip = "",
+                MenuProvider = BuildMacTrayMenu,
+                StatusBar = new TrayStatusBarOptions
+                {
+                    LogoPainter = TrayIconArt.RenderLogo,
+                    Activated = () => PostTray(ShowMainWindow),
+                    Previous = () => PostTray(TrayPrevious),
+                    PlayPause = () => PostTray(TrayPlayPause),
+                    Next = () => PostTray(TrayNext),
+                    ToggleLike = () => PostTray(TrayToggleLike),
+                },
+            });
+        }
+        else
+        {
+            _tray = platform.CreateTrayIcon(new TrayIconOptions
+            {
+                ToolTip = "Spica-Kg",
+                IconPainter = TrayIconArt.Render,
+                ContextMenuRequested = OnTrayContextMenu,
+                Activated = () => PostTray(ShowMainWindow),
+            });
+        }
         if (_tray is null) return;
 
-        _trayMenu = new TrayMenu(_store, _assets, platform,
-            () => _services?.Window.Visible ?? false,
-            () => PostTray(ToggleMainWindow),
-            () => PostTray(RequestExitFromTray));
-        _trayMenu.Attach(services.OpenSatellite(new SatelliteOptions
+        if (!isMac)
         {
-            Title = "Spica-Kg 托盘菜单",
-            Width = TrayMenu.WindowWidth,
-            Height = TrayMenu.WindowHeight,
-            AtlasSize = 1024,
-            Images = true,
-            Transparent = true,
-            AlwaysOnTop = true,
-            Utility = true,
-            Focusable = true,
-            X = 0,
-            Y = 0,
-        }, _trayMenu));
+            _trayMenu = new TrayMenu(_store, _assets, platform,
+                () => _services?.Window.Visible ?? false,
+                () => PostTray(ToggleMainWindow),
+                () => PostTray(RequestExitFromTray));
+            _trayMenu.Attach(services.OpenSatellite(new SatelliteOptions
+            {
+                Title = "Spica-Kg 托盘菜单",
+                Width = TrayMenu.WindowWidth,
+                Height = TrayMenu.WindowHeight,
+                AtlasSize = 1024,
+                Images = true,
+                Transparent = true,
+                AlwaysOnTop = true,
+                Utility = true,
+                Focusable = true,
+                X = 0,
+                Y = 0,
+            }, _trayMenu));
+        }
+
+        platform.SetReopenHandler(() => PostTray(ShowMainWindow));
         services.Window.OnCloseRequested = OnWindowCloseRequested;
+        UpdateTrayStatusBar();
+    }
+
+    private IReadOnlyList<TrayMenuEntry> BuildMacTrayMenu()
+    {
+        bool visible = _services?.Window.Visible ?? false;
+        bool lyricsOn = _store.DesktopLyrics;
+        return
+        [
+            TrayMenuEntry.Item(visible ? "隐藏主窗口" : "显示主窗口", () => PostTray(ToggleMainWindow)),
+            TrayMenuEntry.Separator(),
+            TrayMenuEntry.Check("桌面歌词", lyricsOn, () => PostTray(() => _store.SetDesktopLyrics(!_store.DesktopLyrics))),
+            TrayMenuEntry.Separator(),
+            TrayMenuEntry.Item("退出 Spica-Kg", () => PostTray(RequestExitFromTray)),
+        ];
     }
 
     private void OnTrayContextMenu(int x, int y)
@@ -98,10 +141,105 @@ internal sealed partial class SpicaKgApp
         if (_tray is null) return;
         // 主窗口隐藏后宿主不再调用 Draw，异步结果需要在这里落到 Store
         if (!_services.Window.Visible) _store.Pump();
+        UpdateTrayStatusBar();
+        if (_tray is ITrayStatusBar) return;
         string toolTip = BuildTrayToolTip();
         if (string.Equals(toolTip, _lastTrayToolTip, StringComparison.Ordinal)) return;
         _lastTrayToolTip = toolTip;
         _tray.SetToolTip(toolTip);
+    }
+
+    private void UpdateTrayStatusBar()
+    {
+        if (_tray is not ITrayStatusBar statusBar || _services is null) return;
+        bool light = _services.Platform?.ColorScheme == ColorScheme.Light;
+        var textColor = light ? new Color(0, 118, 188) : new Color(101, 214, 255);
+        var player = _store.Player;
+        bool ready = _store.Content == LoadState.Ready && player is not null
+            && !ReferenceEquals(player, PlayerState.Empty);
+        bool hasTrack = ready && player!.Playing >= 0;
+        bool playing = hasTrack && player!.IsPlaying;
+        bool liked = hasTrack && player!.IsLiked(player.Playing);
+        string text = BuildStatusBarText(player, hasTrack);
+        statusBar.SetStatusBar(new TrayStatusBarState(text, textColor, playing, hasTrack, liked));
+    }
+
+    private static string BuildStatusBarText(PlayerState? player, bool hasTrack)
+    {
+        if (!hasTrack || player is null) return "Spica-Kg - 听我想听";
+        string? line = null;
+        var lines = player.LyricsOf(player.Playing);
+        int index = player.LyricIndex();
+        if ((uint)index < (uint)lines.Length)
+        {
+            string candidate = (lines[index].Text ?? "").Trim();
+            if (candidate.Length > 0 && candidate != "♪"
+                && !candidate.Contains("暂无歌词", StringComparison.Ordinal))
+                line = candidate;
+        }
+        if (string.IsNullOrEmpty(line))
+        {
+            var current = player.Current;
+            if (current.Title.Length > 0)
+                line = current.Artist.Length > 0
+                    ? $"{current.Title} - {current.Artist}"
+                    : current.Title;
+            else line = "Spica-Kg";
+        }
+        return FitStatusText(line, 22);
+    }
+
+    private static string FitStatusText(string text, int maxUnits)
+    {
+        text = text.Replace('\r', ' ').Replace('\n', ' ').Trim();
+        if (text.Length == 0) return "Spica-Kg";
+        int units = 0, i = 0;
+        for (; i < text.Length; i++)
+        {
+            int w = text[i] <= 0x7F ? 1 : 2;
+            if (units + w > maxUnits) break;
+            units += w;
+        }
+        if (i >= text.Length) return text;
+        // 预留省略号宽度（按全角两格），避免截断后反而超出状态栏可用宽度
+        int cutUnits = Math.Max(1, maxUnits - 2);
+        int cut = 0, used = 0;
+        for (; cut < text.Length; cut++)
+        {
+            int w = text[cut] <= 0x7F ? 1 : 2;
+            if (used + w > cutUnits) break;
+            used += w;
+        }
+        return text[..Math.Max(1, cut)].TrimEnd() + "…";
+    }
+
+    private void TrayPrevious()
+    {
+        var player = _store.Player;
+        if (player is null || ReferenceEquals(player, PlayerState.Empty) || player.Playing < 0) return;
+        _store.Prev();
+    }
+
+    private void TrayNext()
+    {
+        var player = _store.Player;
+        if (player is null || ReferenceEquals(player, PlayerState.Empty) || player.Playing < 0) return;
+        _store.Next();
+    }
+
+    private void TrayPlayPause()
+    {
+        var player = _store.Player;
+        if (player is null || ReferenceEquals(player, PlayerState.Empty)
+            || _store.Content != LoadState.Ready) return;
+        if (player.Playing >= 0 || player.Daily.Count > 0) _store.TogglePlay();
+    }
+
+    private void TrayToggleLike()
+    {
+        var player = _store.Player;
+        if (player is null || ReferenceEquals(player, PlayerState.Empty) || player.Playing < 0) return;
+        _store.ToggleLike(player.Playing);
     }
 
     private void HideMainWindowToTray(bool notify)
@@ -157,6 +295,7 @@ internal sealed partial class SpicaKgApp
 
     private void ShutdownTray()
     {
+        _services?.Platform?.SetReopenHandler(null);
         _tray?.Dispose();
         _tray = null;
         _trayMenu = null;
