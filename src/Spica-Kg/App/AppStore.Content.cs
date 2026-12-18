@@ -36,7 +36,7 @@ public sealed partial class AppStore
         Run(async ct =>
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            timeout.CancelAfter(TimeSpan.FromSeconds(20));
+            timeout.CancelAfter(TimeSpan.FromSeconds(25));
             var loadCt = timeout.Token;
             if (after is not null) await after.WaitAsync(loadCt).ConfigureAwait(false);
             var daily = await _backend.GetDailyRecommendAsync(loadCt).ConfigureAwait(false);

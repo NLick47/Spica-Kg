@@ -95,6 +95,7 @@ internal sealed class KugouWireSession : IDisposable
         {
             UseCookies = false,
             AllowAutoRedirect = true,
+            UseProxy = false,
             ConnectCallback = ConnectAsync,
             AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate | DecompressionMethods.Brotli,
             PooledConnectionLifetime = TimeSpan.FromMinutes(5),
@@ -554,6 +555,10 @@ internal sealed class KugouWireSession : IDisposable
         {
             throw;
         }
+        catch (OperationCanceledException)
+        {
+            throw new BackendException("请求超时");
+        }
         catch (Exception ex) when (IsHttpError(ex))
         {
             throw new BackendException($"http: {ex.Message}");
@@ -692,6 +697,10 @@ internal sealed class KugouWireSession : IDisposable
         catch (BackendException)
         {
             throw;
+        }
+        catch (OperationCanceledException)
+        {
+            throw new BackendException("请求超时");
         }
         catch (Exception ex) when (IsHttpError(ex))
         {

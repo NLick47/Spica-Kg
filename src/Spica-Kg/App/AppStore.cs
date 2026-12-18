@@ -225,5 +225,10 @@ public sealed partial class AppStore
     }
 
     private static string Describe(Exception ex)
-        => ex is BackendException ? ex.Message : $"网络异常：{ex.Message}";
+        => ex switch
+        {
+            BackendException => ex.Message,
+            OperationCanceledException => "请求超时，请重试",
+            _ => $"网络异常：{ex.Message}",
+        };
 }
