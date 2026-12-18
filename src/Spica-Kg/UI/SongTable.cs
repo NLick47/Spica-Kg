@@ -195,7 +195,7 @@ internal sealed class SongTable
             ui.TextNumber(row.Index + 1, coverRect,
                 Txt(playing ? tok.Nav.ActiveIndicator : tok.Table.SecondaryText, 14f, bold: playing, alignX: 0.5f));
         }
-        else if (_view.SmallCover(song.Cover) is { } cover) ui.Image(cover, coverRect);
+        else if (_view.Cover(song.Cover, CoverRole.Thumb) is { } cover) ui.Image(cover, coverRect);
         else ui.Box(coverRect, Fill(SpicaKgTheme.Surface3, SpicaKgTheme.Radius.Md));
         if (playing && !row.Hovered && !albumPage)
         {

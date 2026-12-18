@@ -215,7 +215,11 @@ internal sealed partial class SpicaKgView
             var grid = new GridLayout(ui.Line(rows * DiscoverChannelCardH + Math.Max(0, rows - 1) * DiscoverCardGap),
                 cols, DiscoverCardGap, DiscoverChannelCardH);
             for (int k = 0; k < cardCount; k++)
-                DrawDiscoverChannelCard(ref ui, grid.Cell(k), channels, (active + 1 + k) % channels.Length, k);
+            {
+                var card = grid.Cell(k);
+                if (!ui.IsVisible(card)) continue;
+                DrawDiscoverChannelCard(ref ui, card, channels, (active + 1 + k) % channels.Length, k);
+            }
         }
 
         if (ranks.Length > 0)
@@ -228,7 +232,11 @@ internal sealed partial class SpicaKgView
             var grid = new GridLayout(ui.Line(rows * DiscoverRankH + Math.Max(0, rows - 1) * DiscoverRankGap),
                 cols, DiscoverRankGap, DiscoverRankH);
             for (int j = 0; j < ranks.Length; j++)
-                DrawDiscoverRankCard(ref ui, grid.Cell(j), ranks[j], j);
+            {
+                var card = grid.Cell(j);
+                if (!ui.IsVisible(card)) continue;
+                DrawDiscoverRankCard(ref ui, card, ranks[j], j);
+            }
         }
         ui.Line(12f);
     }
@@ -303,7 +311,7 @@ internal sealed partial class SpicaKgView
         var ch = channels[active];
         bool light = SpicaKgTheme.IsLight;
         string coverKey = ch.Songs.Length > 0 ? ch.Songs[0].Cover : "";
-        var cover = coverKey.Length > 0 ? _ctx.LargeCover(coverKey) : null;
+        var cover = coverKey.Length > 0 ? _ctx.Cover(coverKey, CoverRole.Hero) : null;
         var wash = HeroWash(coverKey);
         Color bgA = ui.AnimColor(AnimIdBase + 401, wash.BgA, 0.20f);
         Color bgB = ui.AnimColor(AnimIdBase + 402, wash.BgB, 0.20f);
@@ -419,7 +427,7 @@ internal sealed partial class SpicaKgView
 
         const float Pad = 14f;
         var coverRect = new Rect(r.X + Pad, r.Y + Pad, 78f, 78f);
-        var cover = coverKey.Length > 0 ? _ctx.LargeCover(coverKey) : null;
+        var cover = coverKey.Length > 0 ? _ctx.Cover(coverKey, CoverRole.Card) : null;
         if (cover is { } img) ui.Image(img, coverRect);
         else ui.Box(coverRect, Fill(Color.Lerp(tok.Card.Background, tint, 0.3f), 14f));
 
@@ -571,7 +579,7 @@ internal sealed partial class SpicaKgView
         const float CoverRadius = 14f;
         var coverRect = new Rect(r.X + Pad, r.Y + Pad, DiscoverShelfCover, DiscoverShelfCover);
         string coverKey = _ctx.PlaylistCoverSource(_state, p);
-        if (coverKey.Length > 0 && _ctx.LargeCover(coverKey) is { } img) ui.Image(img, coverRect);
+        if (coverKey.Length > 0 && _ctx.Cover(coverKey, CoverRole.Card) is { } img) ui.Image(img, coverRect);
         else PlaylistCard.DrawPlaceholder(ref ui, coverRect, p, CoverRadius);
 
         if (p.Plays > 0)
@@ -621,7 +629,7 @@ internal sealed partial class SpicaKgView
         var coverRect = new Rect(r.X + Pad, r.Y + Pad, coverSize, coverSize);
         int firstTrack = rank.SongIds.Length > 0 ? s.IndexOf(rank.SongIds[0]) : -1;
         string coverKey = firstTrack >= 0 ? s[firstTrack].Cover : "";
-        if (coverKey.Length > 0 && _ctx.LargeCover(coverKey) is { } img) ui.Image(img, coverRect);
+        if (coverKey.Length > 0 && _ctx.Cover(coverKey, CoverRole.Card) is { } img) ui.Image(img, coverRect);
         else
         {
             ui.Box(coverRect, Fill(SpicaKgTheme.Surface3, 12f));
@@ -1243,12 +1251,13 @@ internal sealed partial class SpicaKgView
         {
             var p = s.SearchPlaylists[i];
             Rect row = ui.Line(76f);
+            if (!ui.IsVisible(row)) continue;
             var st = ui.Action(SearchResultIdBase + i, row, focusRadius: 14f);
             if (st.HoverT > 0.01f)
                 ui.Box(row.Inset(0f, 4f, 0f, 4f),
                     Fill(Color.Lerp(Color.Transparent, tok.Nav.HoverBackground, st.HoverT), 12f));
             var cover = new Rect(row.X + 8f, row.Y + 10f, 56f, 56f);
-            PlaylistCard.DrawCover(ref ui, _ctx, s, cover, p, large: false, radius: SpicaKgTheme.Radius.Md);
+            PlaylistCard.DrawCover(ref ui, _ctx, s, cover, p, CoverRole.Thumb, SpicaKgTheme.Radius.Md);
             ui.TextFit(p.Name, new Rect(row.X + 76f, row.Y + 14f, MathF.Max(80f, row.W - 90f), 22f),
                 Txt(tok.BodyStrong.Color, 14f, bold: true));
             ui.TextFit(p.Owner, new Rect(row.X + 76f, row.Y + 40f, MathF.Max(80f, row.W - 90f), 18f),
@@ -1265,12 +1274,13 @@ internal sealed partial class SpicaKgView
         {
             var a = s.SearchAlbums[i];
             Rect row = ui.Line(76f);
+            if (!ui.IsVisible(row)) continue;
             var st = ui.Action(SearchResultIdBase + 100 + i, row, focusRadius: 14f);
             if (st.HoverT > 0.01f)
                 ui.Box(row.Inset(0f, 4f, 0f, 4f),
                     Fill(Color.Lerp(Color.Transparent, tok.Nav.HoverBackground, st.HoverT), 12f));
             var cover = new Rect(row.X + 8f, row.Y + 10f, 56f, 56f);
-            if (a.Cover.Length > 0 && _ctx.SmallCover(a.Cover) is { } img) ui.Image(img, cover);
+            if (a.Cover.Length > 0 && _ctx.Cover(a.Cover, CoverRole.Thumb) is { } img) ui.Image(img, cover);
             else ui.Box(cover, Fill(SpicaKgTheme.Surface3, SpicaKgTheme.Radius.Md));
             ui.TextFit(a.Name, new Rect(row.X + 76f, row.Y + 14f, MathF.Max(80f, row.W - 90f), 22f),
                 Txt(tok.BodyStrong.Color, 14f, bold: true));
@@ -1293,12 +1303,13 @@ internal sealed partial class SpicaKgView
         {
             var a = s.SearchSingers[i];
             Rect row = ui.Line(76f);
+            if (!ui.IsVisible(row)) continue;
             var st = ui.Action(SearchResultIdBase + 200 + i, row, focusRadius: 14f);
             if (st.HoverT > 0.01f)
                 ui.Box(row.Inset(0f, 4f, 0f, 4f),
                     Fill(Color.Lerp(Color.Transparent, tok.Nav.HoverBackground, st.HoverT), 12f));
             var avatar = new Rect(row.X + 8f, row.Y + 10f, 56f, 56f);
-            if (a.Avatar.Length > 0 && _ctx.SmallCover(a.Avatar) is { } img)
+            if (a.Avatar.Length > 0 && _ctx.Cover(a.Avatar, CoverRole.Thumb) is { } img)
             {
                 using (ui.ClipRounded(avatar, 28f)) ui.Image(img, avatar);
             }
@@ -1335,7 +1346,7 @@ internal sealed partial class SpicaKgView
                 [SizeSpec.Fixed(HeadH), SizeSpec.FillRemaining(), SizeSpec.Fixed(ActionW)], cells);
 
             if (p is not null)
-                PlaylistCard.DrawCover(ref ui, _ctx, s, cells[0], p, large: true, radius: SpicaKgTheme.Radius.Lg, includeOpen: true);
+                PlaylistCard.DrawCover(ref ui, _ctx, s, cells[0], p, CoverRole.Card, SpicaKgTheme.Radius.Lg, includeOpen: true);
             else ui.Box(cells[0], Fill(SpicaKgTheme.Surface3, SpicaKgTheme.Radius.Lg));
 
             using (ui.Column(cells[1], gap: 0f))
@@ -1604,6 +1615,7 @@ internal sealed partial class SpicaKgView
             {
                 int track = songs[i];
                 var row = new Rect(card.X + 8f, card.Y + 8f + i * FmRowH, MathF.Max(0f, card.W - 16f), FmRowH);
+                if (!ui.IsVisible(row)) continue;
                 DrawFmRow(ref ui, row, i, track, s[track], activeIndex == i, !busy);
             }
         }
@@ -1646,7 +1658,7 @@ internal sealed partial class SpicaKgView
         bool inFm = activeIndex >= 0;
 
         string coverKey = song is not null ? song.Cover : "";
-        var cover = hasSong && coverKey.Length > 0 ? _ctx.LargeCover(coverKey) : null;
+        var cover = hasSong && coverKey.Length > 0 ? _ctx.Cover(coverKey, CoverRole.Hero) : null;
         var wash = HeroWash(coverKey);
         Color bgA = ui.AnimColor(FmWashBase + 0, wash.BgA, 0.20f);
         Color bgB = ui.AnimColor(FmWashBase + 1, wash.BgB, 0.20f);
@@ -1884,7 +1896,7 @@ internal sealed partial class SpicaKgView
                 Txt(tok.Table.IndexText, 11f, bold: true, alignX: 0.5f, letterSpacing: 0.2f));
 
         var coverRect = new Rect(coverX, cy - CoverSize * 0.5f, CoverSize, CoverSize);
-        if (song.Cover.Length > 0 && _ctx.SmallCover(song.Cover) is { } coverImg) ui.Image(coverImg, coverRect);
+        if (song.Cover.Length > 0 && _ctx.Cover(song.Cover, CoverRole.Thumb) is { } coverImg) ui.Image(coverImg, coverRect);
         else ui.Box(coverRect, Fill(SpicaKgTheme.Surface3, 9f));
 
         float titleY = cy - 17.5f;
@@ -2150,7 +2162,7 @@ internal sealed partial class SpicaKgView
         var avatarRect = new Rect(hero.X + padX, hero.CenterY - avatarSize * 0.5f, avatarSize, avatarSize);
         float avatarRadius = avatarSize * 0.5f;
         ui.Shadow(avatarRect, avatarRadius, light ? new Color(18, 22, 34, 64) : new Color(0, 0, 0, 110));
-        var avatar = avatarKey.Length > 0 ? _ctx.LargeCover(avatarKey) : null;
+        var avatar = avatarKey.Length > 0 ? _ctx.Cover(avatarKey, CoverRole.Card) : null;
         using (ui.ClipRounded(avatarRect, avatarRadius))
         {
             bool fading = ui.CrossFadeImage(ArtistAvatarFadeId, avatarRect, avatar,
@@ -2244,6 +2256,7 @@ internal sealed partial class SpicaKgView
         {
             var album = albums[i];
             var card = grid.Cell(i);
+            if (!ui.IsVisible(card)) continue;
             var st = ui.Action(ArtistIdBase + 100 + i, card, focusRadius: SpicaKgTheme.Radius.Md);
             var r = card.Offset(0f, -3f * st.HoverT);
             using (ui.PushTransform(r, 1f - 0.02f * st.PressT))
@@ -2252,7 +2265,7 @@ internal sealed partial class SpicaKgView
                 if (st.HoverT > 0.01f)
                     ui.Shadow(coverRect, SpicaKgTheme.Radius.Md,
                         (SpicaKgTheme.IsLight ? new Color(18, 22, 34, 46) : new Color(0, 0, 0, 86)).MultiplyAlpha(st.HoverT));
-                var art = album.Cover.Length > 0 ? _ctx.LargeCover(album.Cover) : null;
+                var art = album.Cover.Length > 0 ? _ctx.Cover(album.Cover, CoverRole.Card) : null;
                 if (art is { } img)
                 {
                     using (ui.ClipRounded(coverRect, SpicaKgTheme.Radius.Md))
@@ -2297,7 +2310,7 @@ internal sealed partial class SpicaKgView
                     SizeSpec.Fixed(ButtonWidth(ref ui, "播放全部", IconId.Play))], cells);
 
             using (ui.Row(cells[0], gap: 0f))
-                ui.Cover(a is not null && a.Cover.Length > 0 ? _ctx.LargeCover(a.Cover) : null, HeadH);
+                ui.Cover(a is not null && a.Cover.Length > 0 ? _ctx.Cover(a.Cover, CoverRole.Card) : null, HeadH);
 
             using (ui.Column(cells[1], gap: 0f))
             {

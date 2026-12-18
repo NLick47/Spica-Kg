@@ -47,12 +47,12 @@ internal static class PlaylistCard
     }
 
     internal static void DrawCover(ref Ui ui, in ViewContext view, PlayerState state, in Rect r,
-        Playlist playlist, bool large, float radius, bool includeOpen = false)
+        Playlist playlist, CoverRole role, float radius, bool includeOpen = false)
     {
         string cover = view.PlaylistCoverSource(state, playlist, includeOpen);
         if (cover.Length > 0)
         {
-            var img = large ? view.LargeCover(cover) : view.SmallCover(cover);
+            var img = view.Cover(cover, role);
             if (img is { } a)
             {
                 ui.Image(a, r);
@@ -77,7 +77,7 @@ internal static class PlaylistCard
             var st = ui.Action(Interaction.Mix(idBase, i), card, focusRadius: 22f);
             var r = card.Offset(0f, -3f * st.HoverT);
             ui.Box(r, Outline(Color.Lerp(tok.Card.Background, tok.Nav.HoverBackground, st.HoverT), tok.Card.Border, 22f));
-            DrawCover(ref ui, view, state, r.Inset(12f, 12f, 0f, 0f).Take(cover, cover), p, large: true, radius: SpicaKgTheme.Radius.Md);
+            DrawCover(ref ui, view, state, r.Inset(12f, 12f, 0f, 0f).Take(cover, cover), p, CoverRole.Card, SpicaKgTheme.Radius.Md);
             ui.TextFit(p.Name, r.Inset(14f, 12f + cover + 8f, 0f, 0f).Take(cover - 4f, 20f), Txt(tok.BodyStrong.Color, 13f, bold: true));
             
             var subRect = r.Inset(14f, 12f + cover + 28f, 0f, 0f).Take(cover - 4f, 18f);
@@ -111,7 +111,7 @@ internal static class PlaylistCard
                 Color.Lerp(tok.Card.Border, SpicaKgTheme.LineStrong, hover * 0.7f), 22f));
 
             var coverRect = r.Inset(12f, 12f, 0f, 0f).Take(cover, cover);
-            DrawCover(ref ui, view, state, coverRect, p, large: true, radius: SpicaKgTheme.Radius.Md);
+            DrawCover(ref ui, view, state, coverRect, p, CoverRole.Card, SpicaKgTheme.Radius.Md);
             if (p.Plays > 0)
             {
                 string plays = $"{SpicaKgView.FormatCount(p.Plays)} 播放";

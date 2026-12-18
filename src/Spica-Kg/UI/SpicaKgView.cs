@@ -622,7 +622,7 @@ internal sealed partial class SpicaKgView
                 Gradient = Gradient.Horizontal(SpicaKgTheme.Cyan, SpicaKgTheme.AccentAlt),
                 Border = Color.Transparent, BorderWidth = 0f, Radius = 14f, Padding = 0f,
             });
-            var face = _ctx.AvatarCover(auth?.User.Avatar ?? "");
+            var face = _ctx.Cover(auth?.User.Avatar ?? "", CoverRole.Avatar);
             if (face is { } faceRect)
             {
                 using (ui.ClipRounded(avatar, avatar.W * 0.5f))
@@ -683,7 +683,7 @@ internal sealed partial class SpicaKgView
                     ui.Box(row, nav.Body.Hover with { Fill = nav.Body.Hover.Fill.WithAlpha(st.HoverT) });
                 var thumb = IconSlot(row, 28f, 8f, t);
                 string cover = _ctx.PlaylistCoverSource(_state, p);
-                if (cover.Length > 0 && _ctx.SmallCover(cover) is { } img)
+                if (cover.Length > 0 && _ctx.Cover(cover, CoverRole.Thumb) is { } img)
                 {
                     using (ui.ClipRounded(thumb, 7f))
                         ui.Image(img, thumb);
@@ -1236,7 +1236,7 @@ internal sealed partial class SpicaKgView
             float headerTop = customFrame ? 10f : 20f;
             var np = panel.Inset(16f, headerTop, 0f, 0f).Take(52f, 52f);
             var npSt = ui.Action(PanelIdBase + 0, np, focusRadius: 14f);
-            FadeCover(ref ui, np, cur.Cover, large: false, SpicaKgTheme.Surface2, SpicaKgTheme.Radius.Md);
+            FadeCover(ref ui, np, cur.Cover, CoverRole.Thumb, SpicaKgTheme.Surface2, SpicaKgTheme.Radius.Md);
             if (cur.Cover.Length == 0 && !_coverFading)
                 ui.Icon(IconId.Music, np.Center(22f, 22f), tok.Nav.SectionText);
             if (npSt.HoverT > 0.01f)
@@ -1609,7 +1609,7 @@ internal sealed partial class SpicaKgView
             
             var cover = new Rect(bar.X + 12f, cy - 26f, 52f, 52f);
             var coverSt = ui.Action(PlayerIdBase + 20, cover, focusRadius: 12f);
-            FadeCover(ref ui, cover, cur.Cover, large: false, SpicaKgTheme.Surface2, SpicaKgTheme.Radius.Md);
+            FadeCover(ref ui, cover, cur.Cover, CoverRole.Thumb, SpicaKgTheme.Surface2, SpicaKgTheme.Radius.Md);
             if (cur.Cover.Length == 0 && !_coverFading)
                 ui.Icon(IconId.Music, cover.Center(22f, 22f), tok.Nav.SectionText);
             if (coverSt.HoverT > 0.01f)
@@ -2047,7 +2047,7 @@ internal sealed partial class SpicaKgView
             {
                 var song = s.Current;
                 var cover = new Rect(currentCard.X + 10f, currentCard.Y + 9f, 40f, 40f);
-                if (_ctx.SmallCover(song.Cover) is { } img) ui.Image(img, cover);
+                if (_ctx.Cover(song.Cover, CoverRole.Thumb) is { } img) ui.Image(img, cover);
                 else ui.Box(cover, Fill(SpicaKgTheme.Surface3, 8f));
                 float textX = cover.Right + 10f;
                 float durW = 40f;
@@ -2110,7 +2110,7 @@ internal sealed partial class SpicaKgView
             if (st.Clicked || st.Activated) playAt = i;
 
             var cover = new Rect(row.X + 4f, row.Y + 8f, 38f, 38f);
-            if (_ctx.SmallCover(song.Cover) is { } img) ui.Image(img, cover);
+            if (_ctx.Cover(song.Cover, CoverRole.Thumb) is { } img) ui.Image(img, cover);
             else ui.Box(cover, Fill(SpicaKgTheme.Surface3, 8f));
 
             const float Btn = 26f;
@@ -2860,9 +2860,9 @@ internal sealed partial class SpicaKgView
         float fade = TrackCover(ref ui, s.Current.Cover);
         using (ui.ClipRounded(new Rect(cx - label, cy - label, label * 2f, label * 2f), label))
         {
-            if (_coverFading && _ctx.LargeCover(_coverPrev) is { } old)
+            if (_coverFading && _ctx.Cover(_coverPrev, CoverRole.Hero) is { } old)
                 DrawVinylLabel(ref ui, old, cx, cy, label, _vinylAngle, Color.White);
-            if (_ctx.LargeCover(s.Current.Cover) is { } img)
+            if (_ctx.Cover(s.Current.Cover, CoverRole.Hero) is { } img)
                 DrawVinylLabel(ref ui, img, cx, cy, label, _vinylAngle, _coverFading ? Color.White.WithAlpha(fade) : Color.White);
             else
                 ui.FillCircle(cx, cy, label, Color.Lerp(SpicaKgTheme.Accent, SpicaKgTheme.GradTo, 0.5f).WithAlpha(_coverFading ? fade : 1f));
@@ -2884,15 +2884,13 @@ internal sealed partial class SpicaKgView
     }
 
     
-    private void FadeCover(ref Ui ui, in Rect rect, string cover, bool large, in Color placeholder, float radius)
+    private void FadeCover(ref Ui ui, in Rect rect, string cover, CoverRole role, in Color placeholder, float radius)
     {
         float t = TrackCover(ref ui, cover);
-        if (_coverFading && Cover(_coverPrev, large) is { } old) ui.Image(old, rect);
-        if (Cover(cover, large) is { } img) ui.Image(img, rect, _coverFading ? Color.White.WithAlpha(t) : Color.White);
+        if (_coverFading && _ctx.Cover(_coverPrev, role) is { } old) ui.Image(old, rect);
+        if (_ctx.Cover(cover, role) is { } img) ui.Image(img, rect, _coverFading ? Color.White.WithAlpha(t) : Color.White);
         else ui.Box(rect, Fill(placeholder.WithAlpha(_coverFading ? t : 1f), radius));
     }
-
-    private AtlasRect? Cover(string cover, bool large) => large ? _ctx.LargeCover(cover) : _ctx.SmallCover(cover);
 
     
     private float TrackCover(ref Ui ui, string cover)

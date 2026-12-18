@@ -18,27 +18,21 @@ internal readonly struct ViewContext
     }
 
     
-    public AtlasRect? AvatarCover(string avatar)
-    {
-        if (avatar.Length == 0) return null;
-        var rect = Assets.Avatar(avatar);
-        if (rect is null) Store.RequestCover(avatar, CoverSlot.Avatar);
-        return rect;
-    }
-
-    public AtlasRect? SmallCover(string cover)
+    // 统一封面入口：按显示角色决定解码档位和下载档位，避免页面直接请求大图。
+    // 列表/网格循环必须先确认区域可见（ui.IsVisible），屏幕外不要触发取图与请求。
+    public AtlasRect? Cover(string cover, CoverRole role)
     {
         if (cover.Length == 0) return null;
-        var rect = Assets.CoverSm(cover);
-        if (rect is null) Store.RequestCover(cover, CoverSlot.Small);
-        return rect;
-    }
-
-    public AtlasRect? LargeCover(string cover)
-    {
-        if (cover.Length == 0) return null;
-        var rect = Assets.CoverLg(cover);
-        if (rect is null) Store.RequestCover(cover, CoverSlot.Large);
+        var rect = Assets.ResolveCover(cover, role, out bool pathKnown);
+        if (rect is null && !pathKnown)
+        {
+            Store.RequestCover(cover, role switch
+            {
+                CoverRole.Avatar => CoverSlot.Avatar,
+                CoverRole.Thumb => CoverSlot.Small,
+                _ => CoverSlot.Large,
+            });
+        }
         return rect;
     }
 
