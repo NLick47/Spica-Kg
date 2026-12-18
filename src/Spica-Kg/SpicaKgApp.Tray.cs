@@ -15,6 +15,10 @@ internal sealed partial class SpicaKgApp
     // 菜单栏状态项文字预算（单位：半角宽度，中文按 2 计）
     private const int StatusMaxUnits = 22;
 
+    // 菜单栏文字统一用白色，只把已唱进度换成暖金色高亮，避免主题切换时出现难看或看不清的黑色
+    private static readonly Color StatusBarTextColor = new(255, 255, 255);
+    private static readonly Color StatusBarProgressColor = new(255, 221, 128);
+
     private ITrayIcon? _tray;
     private TrayMenu? _trayMenu;
     private readonly Queue<Action> _trayCommands = new();
@@ -24,7 +28,6 @@ internal sealed partial class SpicaKgApp
 
     // 托盘文本变化很慢，缓存上一次输入避免每帧重新拼字符串（仍每帧调用 SetStatusBar 保留悬停轮询）
     private bool _trayStatusCached;
-    private bool _trayStatusLight;
     private bool _trayStatusReady;
     private bool _trayStatusHasTrack;
     private bool _trayStatusPlaying;
@@ -34,8 +37,6 @@ internal sealed partial class SpicaKgApp
     private LyricLine[]? _trayStatusLyricLines;
     private PlayerState? _trayStatusPlayer;
     private string _trayStatusText = "";
-    private Color _trayStatusTextColor;
-    private Color _trayStatusMutedColor;
     private bool _trayStatusHasLyric;
     private int _trayStatusLyricLead;
     private int _trayStatusLyricShown;
@@ -213,7 +214,6 @@ internal sealed partial class SpicaKgApp
     private void UpdateTrayStatusBar()
     {
         if (_tray is not ITrayStatusBar statusBar || _services is null) return;
-        bool light = _services.Platform?.ColorScheme == ColorScheme.Light;
         var player = _store.Player;
         bool ready = _store.Content == LoadState.Ready && player is not null
             && !ReferenceEquals(player, PlayerState.Empty);
@@ -229,7 +229,7 @@ internal sealed partial class SpicaKgApp
             lines = player.LyricsOf(track);
             lyricIndex = player.LyricIndex();
         }
-        bool contentChanged = !_trayStatusCached || _trayStatusLight != light
+        bool contentChanged = !_trayStatusCached
             || _trayStatusReady != ready || _trayStatusHasTrack != hasTrack
             || _trayStatusPlaying != playing || _trayStatusLiked != liked
             || _trayStatusTrack != track || _trayStatusLyricIndex != lyricIndex
@@ -237,7 +237,6 @@ internal sealed partial class SpicaKgApp
             || !ReferenceEquals(_trayStatusPlayer, player);
         if (contentChanged)
         {
-            _trayStatusLight = light;
             _trayStatusReady = ready;
             _trayStatusHasTrack = hasTrack;
             _trayStatusPlaying = playing;
@@ -246,8 +245,6 @@ internal sealed partial class SpicaKgApp
             _trayStatusLyricIndex = lyricIndex;
             _trayStatusLyricLines = lines;
             _trayStatusPlayer = player;
-            _trayStatusTextColor = light ? new Color(0, 118, 188) : new Color(101, 214, 255);
-            _trayStatusMutedColor = _trayStatusTextColor.WithAlpha(0.5f);
             BuildTrayStatusLayout(player, hasTrack,
                 out _trayStatusText, out _trayStatusHasLyric,
                 out _trayStatusLyricLead, out _trayStatusLyricShown);
@@ -273,9 +270,9 @@ internal sealed partial class SpicaKgApp
         {
             _trayStatusProgress = progress;
             var spans = BuildTrayLyricSpans(_trayStatusText, _trayStatusHasLyric, progress,
-                _trayStatusTextColor, _trayStatusMutedColor);
+                StatusBarProgressColor, StatusBarTextColor);
             _trayStatusState = new TrayStatusBarState(
-                _trayStatusText, _trayStatusTextColor, spans, _trayStatusButtons);
+                _trayStatusText, StatusBarTextColor, spans, _trayStatusButtons);
         }
         statusBar.SetStatusBar(_trayStatusState);
     }
@@ -338,24 +335,26 @@ internal sealed partial class SpicaKgApp
 
     // 应用侧负责歌词逐字高亮语义：把当前进度转换成通用着色范围（已唱 / 进度边界字 / 未唱）。
     private static ReadOnlyMemory<TrayTextSpan> BuildTrayLyricSpans(
-        string text, bool hasLyric, float progress, in Color textColor, in Color mutedColor)
+        string text, bool hasLyric, float progress, in Color progressColor, in Color baseColor)
     {
-        if (!hasLyric || text.Length == 0 || progress >= text.Length) return default;
+        if (!hasLyric || text.Length == 0) return default;
+        if (progress >= text.Length)
+            return new ReadOnlyMemory<TrayTextSpan>([new TrayTextSpan(0, text.Length, progressColor)]);
         int full = Math.Clamp((int)MathF.Floor(progress), 0, text.Length);
         float fraction = progress - full;
         var spans = new TrayTextSpan[3];
         int count = 0;
-        if (full > 0) spans[count++] = new TrayTextSpan(0, full, textColor);
+        if (full > 0) spans[count++] = new TrayTextSpan(0, full, progressColor);
         if (fraction > 0.001f && full < text.Length)
         {
-            spans[count++] = new TrayTextSpan(full, 1, Color.Lerp(mutedColor, textColor, fraction));
+            spans[count++] = new TrayTextSpan(full, 1, Color.Lerp(baseColor, progressColor, fraction));
             int restStart = full + 1;
             if (restStart < text.Length)
-                spans[count++] = new TrayTextSpan(restStart, text.Length - restStart, mutedColor);
+                spans[count++] = new TrayTextSpan(restStart, text.Length - restStart, baseColor);
         }
         else if (full < text.Length)
         {
-            spans[count++] = new TrayTextSpan(full, text.Length - full, mutedColor);
+            spans[count++] = new TrayTextSpan(full, text.Length - full, baseColor);
         }
         return new ReadOnlyMemory<TrayTextSpan>(spans, 0, count);
     }
