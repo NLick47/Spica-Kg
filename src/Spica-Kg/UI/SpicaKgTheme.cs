@@ -155,7 +155,7 @@ internal static class SpicaKgTheme
         Color WhiteScrim, Color WhiteRim, Color WhiteText,
         Color GlowPrimary, Color GlowSecondary,
         Color Danger, Color Warning, Color Success, Color Like, Color Live, Color Overlay,
-        Color GlassTint, Color GlassRim);
+        Color GlassTint, Color GlassRim, Color ToastFill, Color ToastBorder, Color ToastText);
 
     
     
@@ -175,7 +175,8 @@ internal static class SpicaKgTheme
         GlowPrimary: new(10, 132, 255, 0), GlowSecondary: new(94, 92, 230, 0),
         Danger: new(255, 92, 122), Warning: new(255, 186, 92), Success: new(86, 216, 160),
         Like: new(255, 94, 125), Live: new(116, 240, 180), Overlay: new(14, 15, 20, 140),
-        GlassTint: new(39, 39, 44, 158), GlassRim: new(255, 255, 255, 34));
+        GlassTint: new(39, 39, 44, 158), GlassRim: new(255, 255, 255, 34),
+        ToastFill: new(54, 57, 66, 246), ToastBorder: new(255, 255, 255, 40), ToastText: new(248, 249, 252));
 
     
     
@@ -195,7 +196,8 @@ internal static class SpicaKgTheme
         GlowPrimary: new(0, 122, 255, 0), GlowSecondary: new(94, 92, 230, 0),
         Danger: new(255, 59, 48), Warning: new(255, 149, 0), Success: new(52, 199, 89),
         Like: new(229, 53, 90), Live: new(11, 157, 110), Overlay: new(10, 12, 20, 110),
-        GlassTint: new(250, 251, 253, 212), GlassRim: new(0, 0, 0, 30));
+        GlassTint: new(250, 251, 253, 212), GlassRim: new(0, 0, 0, 30),
+        ToastFill: new(32, 35, 44, 240), ToastBorder: new(255, 255, 255, 34), ToastText: new(250, 250, 252));
 
     private static readonly Color[] RankFromDark = [Dark.Accent, Dark.Cyan, Dark.Gold];
     private static readonly Color[] RankToDark = [Dark.GradTo, Dark.AccentAlt, Dark.Warm];
@@ -247,6 +249,7 @@ internal static class SpicaKgTheme
     public static Color LineStrong => _current.LineStrong;
     public static Color Track => _current.Track;
     public static Color Shadow => _current.Shadow;
+    public static Color ToastBorder => _current.ToastBorder;
 
     
     public static Color Canvas => _current.Canvas;
@@ -541,6 +544,20 @@ internal static class SpicaKgTheme
             Secondary = Look.Of(Text(c.TextDim, 12f)),
             Marker = Look.Of(c.Accent),
         });
+
+        s.Toast = new ToastStyle
+        {
+            Body = Look.Of(new BoxStyle
+            {
+                Fill = c.ToastFill,
+                Border = c.ToastBorder,
+                BorderWidth = 1f,
+                Radius = 16f,
+                Padding = 16f,
+            }),
+            Label = Look.Of(Text(c.ToastText, 13f)),
+            Accent = Look.Of(c.Success),
+        };
 
         s.SetSegmented(V.Pill, new SegmentedStyle
         {

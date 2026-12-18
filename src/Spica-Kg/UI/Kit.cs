@@ -136,7 +136,7 @@ internal static class Kit
         }
 
         
-        internal void Notice(string message) => ui.Toast(message, SpicaKgTheme.LineStrong);
+        internal void Notice(string message) => ui.Toast(message, SpicaKgTheme.ToastBorder);
 
         
 
