@@ -81,6 +81,15 @@ Windows 自包含发布（默认输出到 `dist/Spica-Kg-win-x64`）：
 tools/publish-windows.sh
 ```
 
+## 发布 CI
+
+`.github/workflows/release.yml` 支持在 Actions 中手动触发：
+
+- `version` 填 `x.y.z`（可带 `v` 前缀）；留空则在最新 `vX.Y.Z` 标签上把 patch 位 +0.0.1，没有标签时从 `0.1.0` 开始；Release 标签使用 `v` 前缀（如版本 `0.2.0` 对应标签 `v0.2.0`）
+- 开启 `dry_run` 时只构建并上传 Actions artifact，不创建 GitHub Release
+- 产物：`Spica-Kg-<version>-win-x64.zip`、`Spica-Kg-<version>-macos-arm64.dmg`、`Spica-Kg-<version>-macos-x64.dmg`
+- macOS 会打包为 `Spica-Kg.app`，执行 ad-hoc `codesign` 签名并校验后再生成 dmg；本地可用 `tools/package-macos.sh VERSION PUBLISH_DIR OUT_DIR` 复现
+
 ## 配置文件
 
 可以复制 `config.example.json` 到 `~/.spica-kg/config.json`，调整封面缓存的清理策略、容量和保留天数；对应的环境变量见 `src/Spica-Kg/Backend/Kugou/CoverCacheOptions.cs`。

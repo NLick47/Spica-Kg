@@ -11,10 +11,21 @@ fi
 mkdir -p "$(dirname "$OUT")"
 rm -rf "$OUT"
 
+PUBLISH_ARGS=(
+  -c Release -r win-x64 --self-contained true
+  -p:PublishProfile=win-x64
+  -p:DebugType=None -p:DebugSymbols=false
+)
+if [ -n "${SPICA_KG_VERSION:-}" ]; then
+  PUBLISH_ARGS+=(
+    "-p:Version=${SPICA_KG_VERSION}"
+    "-p:IncludeSourceRevisionInInformationalVersion=false"
+  )
+fi
+
 case "$(uname -s)" in
   MINGW*|MSYS*|CYGWIN*|Windows_NT)
-    dotnet publish src/Spica-Kg/Spica-Kg.csproj -c Release -r win-x64 --self-contained true \
-      -p:PublishProfile=win-x64 -p:DebugType=None -p:DebugSymbols=false -o "$OUT"
+    dotnet publish src/Spica-Kg/Spica-Kg.csproj "${PUBLISH_ARGS[@]}" -o "$OUT"
     ;;
   *)
     LLD_LINK=${SpicaKgLldLink:-}
@@ -42,8 +53,7 @@ case "$(uname -s)" in
     fi
 
     export LIB="$XWIN/sdk/lib/um/x86_64;$XWIN/sdk/lib/ucrt/x86_64;$XWIN/crt/lib/x86_64"
-    dotnet publish src/Spica-Kg/Spica-Kg.csproj -c Release -r win-x64 --self-contained true \
-      -p:PublishProfile=win-x64 -p:DebugType=None -p:DebugSymbols=false \
+    dotnet publish src/Spica-Kg/Spica-Kg.csproj "${PUBLISH_ARGS[@]}" \
       -p:DisableUnsupportedError=true -p:IlcUseEnvironmentalTools=true \
       -p:CppLinker="$LLD_LINK" -o "$OUT"
     ;;

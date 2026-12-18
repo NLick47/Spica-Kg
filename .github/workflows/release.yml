@@ -1,0 +1,293 @@
+name: Release
+
+# 手动发布：构建 Windows x64 与 macOS arm64 / x64，产出 zip / dmg。
+# dry_run 只上传 Actions artifact，不创建 GitHub Release。
+# 推送到 ci/release-* 分支也会自动跑 dry-run，方便在合并前测试 CI。
+on:
+  push:
+    branches:
+      - "ci/release-*"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "只构建并上传 Actions artifact，不创建 Release"
+        required: true
+        default: false
+        type: boolean
+      version:
+        description: "版本号（x.y.z，Release 标签为 v+版本号；留空则在最新 v* 版本标签上 +0.0.1）"
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: spica-kg-release
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    name: Prepare
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      tag: ${{ steps.meta.outputs.tag }}
+      is_release: ${{ steps.meta.outputs.is_release }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Resolve version
+        id: meta
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          VERSION_INPUT: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+
+          # 分支推送只用于 CI 测试，永远不创建 Release。
+          if [[ "$EVENT_NAME" != "workflow_dispatch" ]]; then
+            DRY_RUN=true
+          fi
+          if [[ "$DRY_RUN" == "true" ]]; then
+            IS_RELEASE=false
+          else
+            IS_RELEASE=true
+          fi
+
+          VERSION="${VERSION_INPUT:-}"
+          VERSION="${VERSION#v}"
+
+          # 留空 = 最新 vX.Y.Z 标签的 patch +1；没有任何标签时从 0.1.0 开始。
+          if [[ -z "$VERSION" ]]; then
+            LATEST_TAG=""
+            while IFS= read -r tag; do
+              if [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+                LATEST_TAG="$tag"
+                break
+              fi
+            done < <(git tag --list 'v*' --sort=-version:refname)
+            if [[ -z "$LATEST_TAG" ]]; then
+              VERSION="0.1.0"
+            else
+              VERSION="$(python3 -c 'import sys; p=sys.argv[1].lstrip("v").split("."); p[2]=str(int(p[2])+1); print(".".join(p))' "$LATEST_TAG")"
+            fi
+          fi
+
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::version 必须为 x.y.z 格式（例如 0.2.0），当前值：$VERSION"
+            exit 1
+          fi
+
+          TAG="v${VERSION}"
+          {
+            echo "version=$VERSION"
+            echo "tag=$TAG"
+            echo "is_release=$IS_RELEASE"
+          } >> "$GITHUB_OUTPUT"
+
+          echo "version:       $VERSION"
+          echo "tag:           $TAG"
+          echo "create release: $IS_RELEASE"
+
+  windows:
+    name: Windows x64
+    needs: prepare
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Publish
+        shell: bash
+        env:
+          SPICA_KG_VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          set -euo pipefail
+          bash tools/publish-windows.sh dist/Spica-Kg-win-x64
+
+      - name: Package zip
+        shell: pwsh
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $out = "dist/Spica-Kg-$env:VERSION-win-x64.zip"
+          Compress-Archive -Path "dist/Spica-Kg-win-x64/*" -DestinationPath $out -Force
+          Get-Item $out | Format-List Name,Length
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Spica-Kg-${{ needs.prepare.outputs.version }}-win-x64
+          path: dist/Spica-Kg-${{ needs.prepare.outputs.version }}-win-x64.zip
+          if-no-files-found: error
+
+  macos-arm64:
+    name: macOS arm64
+    needs: prepare
+    runs-on: macos-latest
+    steps:
+      - name: Verify Apple Silicon runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$(uname -m)" != "arm64" ]]; then
+            echo "::error::macos-latest is expected to be an Apple Silicon runner, got $(uname -m)"
+            exit 1
+          fi
+
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Publish
+        shell: bash
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          set -euo pipefail
+          dotnet publish src/Spica-Kg/Spica-Kg.csproj -c Release -r osx-arm64 \
+            -p:PublishProfile=macos \
+            -p:Version="$VERSION" \
+            -p:IncludeSourceRevisionInInformationalVersion=false \
+            -o "$RUNNER_TEMP/publish-macos-arm64"
+
+      - name: Package and sign dmg
+        shell: bash
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          set -euo pipefail
+          bash tools/package-macos.sh "$VERSION" "$RUNNER_TEMP/publish-macos-arm64" dist
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Spica-Kg-${{ needs.prepare.outputs.version }}-macos-arm64
+          path: dist/Spica-Kg-${{ needs.prepare.outputs.version }}-macos-arm64.dmg
+          if-no-files-found: error
+
+  macos-intel:
+    name: macOS x64
+    needs: prepare
+    runs-on: macos-15-intel
+    steps:
+      - name: Verify Intel runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$(uname -m)" != "x86_64" ]]; then
+            echo "::error::macos-15-intel is expected to be an Intel runner, got $(uname -m)"
+            exit 1
+          fi
+
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Publish
+        shell: bash
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          set -euo pipefail
+          dotnet publish src/Spica-Kg/Spica-Kg.csproj -c Release -r osx-x64 \
+            -p:PublishProfile=macos \
+            -p:Version="$VERSION" \
+            -p:IncludeSourceRevisionInInformationalVersion=false \
+            -o "$RUNNER_TEMP/publish-macos-x64"
+
+      - name: Package and sign dmg
+        shell: bash
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          set -euo pipefail
+          bash tools/package-macos.sh "$VERSION" "$RUNNER_TEMP/publish-macos-x64" dist
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Spica-Kg-${{ needs.prepare.outputs.version }}-macos-x64
+          path: dist/Spica-Kg-${{ needs.prepare.outputs.version }}-macos-x64.dmg
+          if-no-files-found: error
+
+  release:
+    name: Publish GitHub Release
+    needs: [prepare, windows, macos-arm64, macos-intel]
+    if: needs.prepare.outputs.is_release == 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          pattern: Spica-Kg-*
+          merge-multiple: true
+
+      - name: Verify release artifacts
+        shell: bash
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          set -euo pipefail
+          for file in \
+            "dist/Spica-Kg-${VERSION}-win-x64.zip" \
+            "dist/Spica-Kg-${VERSION}-macos-arm64.dmg" \
+            "dist/Spica-Kg-${VERSION}-macos-x64.dmg"
+          do
+            if [[ ! -f "$file" ]]; then
+              echo "::error::missing release artifact: $file"
+              exit 1
+            fi
+          done
+          ls -lh dist
+
+      - name: Generate checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd dist
+          rm -f SHA256SUMS.txt
+          sha256sum ./*.zip ./*.dmg > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Create or update release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          set -euo pipefail
+          TITLE="Spica-Kg ${VERSION}"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --clobber --repo "$GITHUB_REPOSITORY"
+            gh release edit "$TAG" --title "$TITLE" --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create "$TAG" dist/* \
+              --target "$GITHUB_SHA" \
+              --title "$TITLE" \
+              --generate-notes \
+              --repo "$GITHUB_REPOSITORY"
+          fi
