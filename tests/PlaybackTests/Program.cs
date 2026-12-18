@@ -2,6 +2,10 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Net;
+using System.Net.Http;
+using System.Runtime.InteropServices;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using SpicaKg;
@@ -37,6 +41,7 @@ internal static class Program
         DesktopLyricsPrefs();
         AutoCheckInOncePerDay();
         AudioPlayerSelection();
+        AppUpdateCheckerTests();
         if (OperatingSystem.IsMacOS()) MacPlayerSeeksBeforePlaying();
         if (OperatingSystem.IsMacOS()) MacNowPlayingUpdates();
         if (OperatingSystem.IsWindows()) WindowsPlayerSeeksBeforePlaying();
@@ -656,6 +661,61 @@ internal static class Program
         finally
         {
             try { File.Delete(path); } catch { }
+        }
+    }
+
+    private static bool WaitForUpdateVersion(AppUpdateChecker checker, string version, int timeoutMs = 3000)
+    {
+        var sw = Stopwatch.StartNew();
+        while (checker.Version != version)
+        {
+            if (sw.ElapsedMilliseconds > timeoutMs) return false;
+            Thread.Sleep(10);
+        }
+        return true;
+    }
+
+    private static void AppUpdateCheckerTests()
+    {
+        Check(AppUpdateChecker.TryParseVersion("v1.2.3", out var parsedVersion) && parsedVersion == new Version(1, 2, 3),
+            "更新版本号解析");
+        Check(!AppUpdateChecker.TryParseVersion("1.2", out _) && !AppUpdateChecker.TryParseVersion("1.2.3+abc", out _),
+            "更新版本拒绝非三段版本号或带源码后缀");
+
+        using var handler = new UpdateCheckHandler();
+        using var http = new HttpClient(handler);
+        using (var checker = new AppUpdateChecker("0.1.0", "https://update.test/latest", http))
+        {
+            checker.Start();
+            Check(WaitForUpdateVersion(checker, "0.2.0"), "启动检查发现新版本");
+        }
+        using (var same = new AppUpdateChecker("0.2.0", "https://update.test/latest", http))
+        {
+            same.Start();
+            Check(!WaitForUpdateVersion(same, "0.2.0", 300), "已是最新版本时不显示更新");
+            Check(same.Version is null, "已是最新版本时更新版本为空");
+        }
+        using (var older = new AppUpdateChecker("0.3.0", "https://update.test/latest", http))
+        {
+            older.Start();
+            Check(!WaitForUpdateVersion(older, "0.2.0", 300), "本地版本更新时不提示旧版本");
+        }
+    }
+
+    private sealed class UpdateCheckHandler : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            string path = request.RequestUri?.AbsolutePath ?? "";
+            if (path.EndsWith("/latest", StringComparison.Ordinal))
+            {
+                const string json = """{"tag_name":"v0.2.0","html_url":"https://github.com/NLick47/Spica-Kg/releases/tag/v0.2.0"}""";
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(json, Encoding.UTF8, "application/json"),
+                });
+            }
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
         }
     }
 

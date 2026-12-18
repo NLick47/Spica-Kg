@@ -29,6 +29,7 @@ internal sealed partial class SpicaKgView
     private const int PlaylistIdBase = 0x1100_0000;
     private const int TopBarIdBase = 0x2000_0000;
     private const int ThemeToggleId = TopBarIdBase + 23;
+    private const int UpdateIconId = TopBarIdBase + 24;
     private const int PageIdBase = 0x3800_0000;
     private const int DiscoverIdBase = 0x3900_0000;
     private const int ArtistIdBase = 0x3A00_0000;
@@ -55,6 +56,7 @@ internal sealed partial class SpicaKgView
     private readonly AppStore _store;
     private readonly ViewAssets _assets;
     private readonly ViewContext _ctx;
+    private readonly AppUpdateChecker? _updater;
     private readonly Action<float, float, float, float, float, bool>? _requestThemeRift;
     private readonly AppWindowChrome _windowChrome = new();
     private readonly bool _offscreen;
@@ -215,12 +217,14 @@ internal sealed partial class SpicaKgView
     private PlayerState? _navPlayer;
 
     public SpicaKgView(AppStore store, ViewAssets assets, bool offscreen,
-        Action<float, float, float, float, float, bool>? requestThemeRift = null)
+        Action<float, float, float, float, float, bool>? requestThemeRift = null,
+        AppUpdateChecker? updater = null)
     {
         _store = store;
         _assets = assets;
         _ctx = new ViewContext(store, assets);
         _offscreen = offscreen;
+        _updater = updater;
         _requestThemeRift = requestThemeRift;
         _songTable = new SongTable(store, _ctx, OpenSongMenu);
         _daily = MakeTable(TableDailyId);
@@ -975,11 +979,37 @@ internal sealed partial class SpicaKgView
         if (!focused) _searchOpen = false;
         _searchHadFocus = focused;
 
-        DrawThemeToggle(ref ui, bar, captionReserve);
+        var themeBtn = DrawThemeToggle(ref ui, bar, captionReserve);
+        DrawUpdateIcon(ref ui, bar, themeBtn);
     }
 
     
-    private void DrawThemeToggle(ref Ui ui, in Rect bar, float rightReserve = 0f)
+    private void DrawUpdateIcon(ref Ui ui, in Rect bar, in Rect themeBtn)
+    {
+        if (_updater?.Version is not { Length: > 0 } version) return;
+
+        var tok = ui.Theme.ResolvedTokens;
+        const float Size = 32f, Gap = 8f;
+        var btn = new Rect(themeBtn.X - Gap - Size, themeBtn.Y, Size, Size);
+        var st = ui.Action(UpdateIconId, btn, focusRadius: Size * 0.5f);
+        if (st.HoverT > 0.01f)
+            ui.Box(btn, Fill(Color.Lerp(Color.Transparent, tok.Nav.HoverBackground.WithAlpha(0.9f), st.HoverT), Size * 0.5f));
+
+        Color accent = tok.Nav.ActiveIndicator;
+        Color ink = Color.Lerp(accent, tok.Table.RowText, st.HoverT * 0.25f);
+        ui.Icon(IconId.Download, btn.Center(18f, 18f).Offset(st.PressT * 1.25f, st.PressT * 1.25f), ink);
+        ui.FillCircle(btn.X + 23f, btn.Y + 9f, 3f, accent);
+        ui.TooltipFor(UpdateIconId, $"发现新版本 v{version}，点击前往下载",
+            btn, st.Hovered, OverlayWidgets.TooltipPlacement.Below);
+
+        if (st.Clicked || st.Activated)
+        {
+            string? error = _updater.OpenReleasePage();
+            if (error is not null) ui.Notice(error);
+        }
+    }
+
+    private Rect DrawThemeToggle(ref Ui ui, in Rect bar, float rightReserve = 0f)
     {
         var tok = ui.Theme.ResolvedTokens;
         const float Size = 32f;
@@ -1012,6 +1042,7 @@ internal sealed partial class SpicaKgView
                     _requestThemeRift?.Invoke(0.6f, btn.CenterX, btn.CenterY, 0f, 0f, false);
             }
         }
+        return btn;
     }
 
     

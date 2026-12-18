@@ -42,6 +42,7 @@ internal sealed partial class SpicaKgApp : IHostedApp
     private SpicaKgView _view = null!;
     private ViewAssets _assets = null!;
     private DesktopLyrics? _lyrics;
+    private AppUpdateChecker? _updater;
     private IAudioPlayer? _audio;
     private RiftThemeTransition? _pendingTransition;
     private int _wakeFlag;
@@ -137,7 +138,11 @@ internal sealed partial class SpicaKgApp : IHostedApp
         _store.CoverReady += _assets.Register;
         _store.Wake += () => Volatile.Write(ref _wakeFlag, 1);
         _store.Start();
-        _view = new SpicaKgView(_store, _assets, _headless, RequestThemeRift);
+        _updater = new AppUpdateChecker();
+        _view = new SpicaKgView(_store, _assets, _headless, RequestThemeRift, _updater);
+        bool updaterOverride = Environment.GetEnvironmentVariable("SPICA_KG_UPDATE_FEED") is not null
+            || Environment.GetEnvironmentVariable("SPICA_KG_UPDATE_CURRENT") is not null;
+        if (!_headless && (!_fixture || updaterOverride)) _updater.Start();
 
         
         _lyrics = new DesktopLyrics(_store);
@@ -242,6 +247,7 @@ internal sealed partial class SpicaKgApp : IHostedApp
         ShutdownMediaSession();
         ShutdownTray();
         _store.Flush(force: true);
+        _updater?.Dispose();
         _audio?.Dispose();
         _pendingTransition?.Dispose();
     }
