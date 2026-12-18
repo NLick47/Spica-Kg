@@ -39,13 +39,19 @@ internal sealed class WireRequest
 
 internal sealed class KugouWireSession : IDisposable
 {
-    private readonly HttpClient _http;
+    private static readonly Lazy<HttpClient> SharedHttp = new(CreateHttpClient);
+
+    private readonly SemaphoreSlim _requestSlots = new(6, 6);
+    private readonly CancellationTokenSource _lifetime = new();
+    private readonly object _stateGate = new();
+    private readonly object _lifecycleGate = new();
     private string _userId = "0";
     private string _token = "";
     private string _t1 = "";
     private readonly string _guid;
     private readonly string _mac;
     private readonly string _dev;
+    private bool _retired;
 
     
     public KugouWireSession(string stateJson)
@@ -81,8 +87,6 @@ internal sealed class KugouWireSession : IDisposable
         _guid = guid.Length > 0 ? guid : Convert.ToHexString(KugouProtocol.RandomBytes(16)).ToLowerInvariant();
         _mac = mac.Length > 0 ? mac : Convert.ToHexString(KugouProtocol.RandomBytes(16)).ToLowerInvariant();
         _dev = dev.Length > 0 ? dev : KugouProtocol.RandomString(16);
-
-        _http = CreateHttpClient();
     }
 
     private static HttpClient CreateHttpClient()
@@ -92,6 +96,10 @@ internal sealed class KugouWireSession : IDisposable
             UseCookies = false,
             AllowAutoRedirect = true,
             ConnectCallback = ConnectAsync,
+            AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate | DecompressionMethods.Brotli,
+            PooledConnectionLifetime = TimeSpan.FromMinutes(5),
+            PooledConnectionIdleTimeout = TimeSpan.FromMinutes(2),
+            MaxConnectionsPerServer = 16,
         };
         return new HttpClient(handler, disposeHandler: true)
         {
@@ -99,9 +107,26 @@ internal sealed class KugouWireSession : IDisposable
         };
     }
 
-    public void Dispose() => _http.Dispose();
+    public void Dispose()
+    {
+        lock (_lifecycleGate)
+        {
+            if (_retired) return;
+            _retired = true;
+        }
+        _lifetime.Cancel();
+    }
 
-    
+    private bool IsRetired()
+    {
+        lock (_lifecycleGate) return _retired;
+    }
+
+    private (string UserId, string Token, string T1) SnapshotState()
+    {
+        lock (_stateGate) return (_userId, _token, _t1);
+    }
+
     private static async ValueTask<Stream> ConnectAsync(SocketsHttpConnectionContext context, CancellationToken ct)
     {
         string host = context.DnsEndPoint.Host;
@@ -143,22 +168,26 @@ internal sealed class KugouWireSession : IDisposable
 
     
 
-    public string StateJson() => KugouJson.Build(writer =>
+    public string StateJson()
     {
-        writer.WriteStartObject();
-        writer.WriteString("userid", _userId);
-        writer.WriteString("token", _token);
-        writer.WriteString("t1", _t1);
-        writer.WriteString("guid", _guid);
-        writer.WriteString("mac", _mac);
-        writer.WriteString("dev", _dev);
-        writer.WriteEndObject();
-    });
+        var (userId, token, t1) = SnapshotState();
+        return KugouJson.Build(writer =>
+        {
+            writer.WriteStartObject();
+            writer.WriteString("userid", userId);
+            writer.WriteString("token", token);
+            writer.WriteString("t1", t1);
+            writer.WriteString("guid", _guid);
+            writer.WriteString("mac", _mac);
+            writer.WriteString("dev", _dev);
+            writer.WriteEndObject();
+        });
+    }
 
     
 
     
-    public JsonDocument QrKey()
+    public async Task<JsonDocument> QrKeyAsync(CancellationToken ct)
     {
         var request = new WireRequest
         {
@@ -173,7 +202,7 @@ internal sealed class KugouWireSession : IDisposable
         request.Params.Add(("srcappid", "2919"));
         request.Params.Add(("qrcode_txt", KugouProtocol.QrText));
 
-        JsonDocument response = Send(request);
+        JsonDocument response = await SendAsync(request, ct).ConfigureAwait(false);
         string key = "";
         var root = response.RootElement;
         if (root.ValueKind == JsonValueKind.Object
@@ -210,7 +239,7 @@ internal sealed class KugouWireSession : IDisposable
     
     
     
-    public JsonDocument QrStatus(string key)
+    public async Task<JsonDocument> QrStatusAsync(string key, CancellationToken ct)
     {
         var request = new WireRequest
         {
@@ -223,47 +252,32 @@ internal sealed class KugouWireSession : IDisposable
         request.Params.Add(("srcappid", "2919"));
         request.Params.Add(("qrcode", key));
 
-        JsonDocument response = Send(request);
-        var root = response.RootElement;
-        if (root.ValueKind != JsonValueKind.Object
-            || !root.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Object
-            || !data.TryGetProperty("status", out var statusValue)
-            || !statusValue.TryGetInt32(out int status) || status != 4)
-        {
-            return response;
-        }
-
-        string token = "";
-        if (data.TryGetProperty("token", out var tokenValue) && tokenValue.ValueKind == JsonValueKind.String)
-            token = tokenValue.GetString() ?? "";
-        if (token.Length > 0)
-        {
-            _token = token;
-            _t1 = "";
-            if (data.TryGetProperty("userid", out var userIdValue))
-            {
-                string userId = KugouProtocol.ValueText(userIdValue);
-                if (userId.Length > 0) _userId = userId;
-            }
-            try
-            {
-                using var ignored = Refresh();
-            }
-            catch (BackendException)
-            {
-                
-            }
-        }
-        return response;
+        return await SendAsync(request, ct).ConfigureAwait(false);
     }
 
-    public JsonDocument Refresh()
+    public string StateJsonWith(string userId, string token)
     {
-        if (_token.Length == 0 || _userId == "0") throw new BackendException("no session");
+        return KugouJson.Build(writer =>
+        {
+            writer.WriteStartObject();
+            writer.WriteString("userid", userId);
+            writer.WriteString("token", token);
+            writer.WriteString("t1", "");
+            writer.WriteString("guid", _guid);
+            writer.WriteString("mac", _mac);
+            writer.WriteString("dev", _dev);
+            writer.WriteEndObject();
+        });
+    }
+
+    public async Task<JsonDocument> RefreshAsync(CancellationToken ct)
+    {
+        var (userId, token, oldT1) = SnapshotState();
+        if (token.Length == 0 || userId == "0") throw new BackendException("no session");
         long ms = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-        string t1 = KugouProtocol.T1(_t1, ms);
+        string t1 = KugouProtocol.T1(oldT1, ms);
         string t2 = KugouProtocol.T2(_guid, _mac, _dev, ms);
-        string p3 = KugouProtocol.P3Encrypt(ms, _token);
+        string p3 = KugouProtocol.P3Encrypt(ms, token);
         var (paramsEnc, aesKey) = KugouProtocol.AesEncryptRandom("{}");
         string pkJson = KugouJson.Build(writer =>
         {
@@ -285,7 +299,7 @@ internal sealed class KugouWireSession : IDisposable
             writer.WriteString("t3", KugouProtocol.T3);
             writer.WriteString("pk", pk);
             writer.WriteString("params", paramsEnc);
-            writer.WriteString("userid", _userId);
+            writer.WriteString("userid", userId);
             writer.WriteNumber("clienttime_ms", ms);
             writer.WriteString("dev", _dev);
             writer.WriteEndObject();
@@ -299,7 +313,8 @@ internal sealed class KugouWireSession : IDisposable
             Router = KugouProtocol.LoginRouter,
             Body = body,
         };
-        return FinishAuth(Send(request), aesKey);
+        JsonDocument response = await SendAsync(request, ct).ConfigureAwait(false);
+        return FinishAuth(response, aesKey);
     }
 
     
@@ -340,17 +355,29 @@ internal sealed class KugouWireSession : IDisposable
             var finalRoot = target.RootElement;
             if (finalRoot.TryGetProperty("data", out var finalData) && finalData.ValueKind == JsonValueKind.Object)
             {
+                string? newUserId = null;
+                string? newToken = null;
+                string? newT1 = null;
                 if (finalData.TryGetProperty("userid", out var userId))
                 {
                     string text = KugouProtocol.ValueText(userId);
-                    if (text.Length > 0) _userId = text;
+                    if (text.Length > 0) newUserId = text;
                 }
                 if (finalData.TryGetProperty("token", out var token) && token.ValueKind == JsonValueKind.String)
                 {
                     string text = token.GetString() ?? "";
-                    if (text.Length > 0) _token = text;
+                    if (text.Length > 0) newToken = text;
                 }
-                if (finalData.TryGetProperty("t1", out var t1)) _t1 = KugouProtocol.ValueText(t1);
+                if (finalData.TryGetProperty("t1", out var t1)) newT1 = KugouProtocol.ValueText(t1);
+                if (newUserId is not null || newToken is not null || newT1 is not null)
+                {
+                    lock (_stateGate)
+                    {
+                        if (newUserId is not null) _userId = newUserId;
+                        if (newToken is not null) _token = newToken;
+                        if (newT1 is not null) _t1 = newT1;
+                    }
+                }
             }
             if (merged is not null)
             {
@@ -400,27 +427,29 @@ internal sealed class KugouWireSession : IDisposable
 
     
 
-    public JsonDocument Daily()
+    public async Task<JsonDocument> DailyAsync(CancellationToken ct)
     {
+        var (userId, _, _) = SnapshotState();
         string body = KugouJson.Build(writer =>
         {
             writer.WriteStartObject();
             writer.WriteString("platform", "android");
-            writer.WriteString("userid", _userId);
+            writer.WriteString("userid", userId);
             writer.WriteEndObject();
         });
-        return Send(new WireRequest
+        return await SendAsync(new WireRequest
         {
             Method = "POST",
             Path = "/everyday_song_recommend",
             Router = KugouProtocol.DailyRouter,
             Body = body,
-        });
+        }, ct).ConfigureAwait(false);
     }
 
-    public JsonDocument DeletePlaylist(string listId)
+    public async Task<JsonDocument> DeletePlaylistAsync(string listId, CancellationToken ct)
     {
-        if (_token.Length == 0 || _userId == "0") throw new BackendException("no session");
+        var (userId, token, _) = SnapshotState();
+        if (token.Length == 0 || userId == "0") throw new BackendException("no session");
         if (!long.TryParse(listId, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out long listIdNumber))
             throw new BackendException($"bad listid: {listId}");
 
@@ -438,8 +467,8 @@ internal sealed class KugouWireSession : IDisposable
         {
             writer.WriteStartObject();
             writer.WriteString("aes", aesKey);
-            writer.WriteString("uid", _userId);
-            writer.WriteString("token", _token);
+            writer.WriteString("uid", userId);
+            writer.WriteString("token", token);
             writer.WriteEndObject();
         });
         string p = KugouProtocol.RsaEncryptPkcs1(Encoding.UTF8.GetBytes(keyPayload)).ToUpperInvariant();
@@ -460,29 +489,28 @@ internal sealed class KugouWireSession : IDisposable
         request.Params.Add(("appid", KugouProtocol.AppId));
         request.Params.Add(("last_time", clienttime));
         request.Params.Add(("p", p));
-        return KugouProtocol.PlaylistDecryptResponse(SendRaw(request), aesKey);
+        byte[] raw = await SendRawAsync(request, ct).ConfigureAwait(false);
+        return KugouProtocol.PlaylistDecryptResponse(raw, aesKey);
     }
 
-    public JsonDocument Request(WireRequest request) => Send(request);
+    public Task<JsonDocument> RequestAsync(WireRequest request, CancellationToken ct) => SendAsync(request, ct);
 
     
 
     
-    private static readonly Lazy<HttpClient> CoverHttp = new(CreateHttpClient);
     private static long _coverTempSeq;
 
     
-    public static void Cover(string url, string path)
+    public static async Task CoverAsync(string url, string path, CancellationToken ct)
     {
-        byte[] bytes = Download(url);
+        byte[] bytes = await DownloadAsync(url, ct).ConfigureAwait(false);
         if (bytes.Length == 0)
             throw new BackendException("cover: empty image");
 
-        
         string temp = path + "." + Interlocked.Increment(ref _coverTempSeq).ToString(CultureInfo.InvariantCulture) + ".tmp";
         try
         {
-            File.WriteAllBytes(temp, bytes);
+            await File.WriteAllBytesAsync(temp, bytes, ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -506,16 +534,21 @@ internal sealed class KugouWireSession : IDisposable
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
     }
 
-    private static byte[] Download(string url)
+    private static async Task<byte[]> DownloadAsync(string url, CancellationToken ct)
     {
         using var message = new HttpRequestMessage(HttpMethod.Get, url);
         message.Headers.TryAddWithoutValidation("User-Agent", KugouProtocol.UserAgent);
         try
         {
-            using var response = CoverHttp.Value.Send(message, HttpCompletionOption.ResponseContentRead);
+            using var response = await SharedHttp.Value.SendAsync(
+                message, HttpCompletionOption.ResponseContentRead, ct).ConfigureAwait(false);
             int code = (int)response.StatusCode;
             if (code >= 400) throw new BackendException($"http: status code {code}");
-            return ReadBody(response);
+            return await ReadBodyAsync(response, MaxImageBodyBytes, ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
         }
         catch (BackendException)
         {
@@ -527,11 +560,9 @@ internal sealed class KugouWireSession : IDisposable
         }
     }
 
-    
-
-    private JsonDocument Send(WireRequest request)
+    private async Task<JsonDocument> SendAsync(WireRequest request, CancellationToken ct)
     {
-        byte[] bytes = SendRaw(request);
+        byte[] bytes = await SendRawAsync(request, ct).ConfigureAwait(false);
         string text = Encoding.UTF8.GetString(bytes);
         try
         {
@@ -544,8 +575,34 @@ internal sealed class KugouWireSession : IDisposable
         }
     }
 
-    private byte[] SendRaw(WireRequest request)
+    private async Task<byte[]> SendRawAsync(WireRequest request, CancellationToken ct)
     {
+        if (IsRetired()) throw new BackendException("session closed");
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, _lifetime.Token);
+        var token = linked.Token;
+        try
+        {
+            await _requestSlots.WaitAsync(token).ConfigureAwait(false);
+            try
+            {
+                if (IsRetired()) throw new BackendException("session closed");
+                return await SendRawCoreAsync(request, token).ConfigureAwait(false);
+            }
+            finally
+            {
+                _requestSlots.Release();
+            }
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            throw new BackendException("session closed");
+        }
+    }
+
+    private async Task<byte[]> SendRawCoreAsync(WireRequest request, CancellationToken ct)
+    {
+        if (IsRetired()) throw new BackendException("session closed");
+        var (userId, token, _) = SnapshotState();
         string clienttime = (DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000).ToString(CultureInfo.InvariantCulture);
         const string dfid = "-";
         string mid = KugouProtocol.CalcMid(dfid);
@@ -560,9 +617,9 @@ internal sealed class KugouWireSession : IDisposable
             PushDefault(parameters, "dfid", dfid);
             PushDefault(parameters, "mid", mid);
             PushDefault(parameters, "uuid", uuid);
-            PushDefault(parameters, "userid", _userId);
+            PushDefault(parameters, "userid", userId);
             PushDefault(parameters, "clienttime", clienttime);
-            if (_token.Length > 0) PushDefault(parameters, "token", _token);
+            if (token.Length > 0) PushDefault(parameters, "token", token);
         }
 
         if (request.Sign == WireSign.V5)
@@ -612,21 +669,25 @@ internal sealed class KugouWireSession : IDisposable
         message.Headers.TryAddWithoutValidation("kg-thash", "5d816a0");
         message.Headers.TryAddWithoutValidation("kg-rec", "1");
         message.Headers.TryAddWithoutValidation("kg-rf", "B9EDA08A64250DEFFBCADDEE00F8F25F");
-        if (_token.Length > 0)
-            message.Headers.TryAddWithoutValidation("Cookie", "userid=" + _userId + "; token=" + _token);
+        if (token.Length > 0)
+            message.Headers.TryAddWithoutValidation("Cookie", "userid=" + userId + "; token=" + token);
         foreach (var (key, value) in request.Headers) message.Headers.TryAddWithoutValidation(key, value);
         if (request.Method == "POST")
         {
-            
             message.Content = new ByteArrayContent(Encoding.UTF8.GetBytes(body));
         }
 
         try
         {
-            using var response = _http.Send(message, HttpCompletionOption.ResponseContentRead);
+            using var response = await SharedHttp.Value.SendAsync(
+                message, HttpCompletionOption.ResponseContentRead, ct).ConfigureAwait(false);
             int code = (int)response.StatusCode;
             if (code >= 400) throw new BackendException($"http: status code {code}");
-            return ReadBody(response);
+            return await ReadBodyAsync(response, MaxApiBodyBytes, ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
         }
         catch (BackendException)
         {
@@ -638,14 +699,34 @@ internal sealed class KugouWireSession : IDisposable
         }
     }
 
+    private const long MaxApiBodyBytes = 16 * 1024 * 1024;
+    private const long MaxImageBodyBytes = 16 * 1024 * 1024;
+
     private static bool IsHttpError(Exception ex)
         => ex is HttpRequestException or IOException or OperationCanceledException or InvalidOperationException or UriFormatException;
 
-    private static byte[] ReadBody(HttpResponseMessage response)
+    private static async Task<byte[]> ReadBodyAsync(HttpResponseMessage response, long maxBytes, CancellationToken ct)
     {
-        using var stream = response.Content.ReadAsStream();
+        if (response.Content.Headers.ContentLength is long declared && declared > maxBytes)
+            throw new BackendException($"response too large ({declared} bytes)");
+        using var stream = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
         using var buffer = new MemoryStream();
-        stream.CopyTo(buffer);
+        byte[] chunk = ArrayPool<byte>.Shared.Rent(16 * 1024);
+        try
+        {
+            long total = 0;
+            int read;
+            while ((read = await stream.ReadAsync(chunk.AsMemory(0, chunk.Length), ct).ConfigureAwait(false)) > 0)
+            {
+                total += read;
+                if (total > maxBytes) throw new BackendException($"response too large (> {maxBytes} bytes)");
+                buffer.Write(chunk, 0, read);
+            }
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(chunk);
+        }
         return buffer.ToArray();
     }
 

@@ -99,8 +99,20 @@ public sealed class CoverCacheJanitor
     private void DeleteTempFiles()
     {
         if (!Directory.Exists(_dir)) return;
+        var cutoff = DateTime.UtcNow.AddMinutes(-10);
         foreach (string path in Directory.EnumerateFiles(_dir, "*.tmp", SearchOption.TopDirectoryOnly))
+        {
+            try
+            {
+                var info = new FileInfo(path);
+                if (!info.Exists || info.LastWriteTimeUtc > cutoff) continue;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                continue;
+            }
             TryDelete(path);
+        }
     }
 
     private void DeleteLegacy()

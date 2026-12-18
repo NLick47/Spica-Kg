@@ -41,7 +41,7 @@ internal static class Program
         }
     }
 
-    private static int Main()
+    private static async Task<int> Main()
     {
         Md5Vectors();
         Signature();
@@ -56,7 +56,7 @@ internal static class Program
         CanonicalJson();
         PlaylistCrypto();
         FinishAuthMerge();
-        HttpWire();
+        await HttpWire();
         CheckInSpecs();
         Lyrics();
         return _failures == 0 ? 0 : 1;
@@ -348,7 +348,7 @@ internal static class Program
     }
 
     
-    private static void HttpWire()
+    private static async Task HttpWire()
     {
         var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
@@ -407,10 +407,10 @@ internal static class Program
                 writer.WriteNumber("page", 1);
                 writer.WriteEndObject();
             });
-            using var doc = session.Request(request);
+            using var doc = await session.RequestAsync(request, CancellationToken.None);
             Equal(doc.RootElement.GetProperty("status").GetInt32(), 1, "wire response parsed");
         }
-        server.GetAwaiter().GetResult();
+        await server;
         listener.Stop();
 
         string text = received ?? "";
@@ -434,12 +434,96 @@ internal static class Program
         bool httpFailed = false;
         try
         {
-            broken.Request(new WireRequest { Base = "http://127.0.0.1:1", Path = "/x" });
+            await broken.RequestAsync(new WireRequest { Base = "http://127.0.0.1:1", Path = "/x" }, CancellationToken.None);
         }
         catch (BackendException ex)
         {
             httpFailed = ex.Message.StartsWith("http: ", StringComparison.Ordinal);
         }
         Check(httpFailed, "wire http error becomes BackendException");
+
+        bool reuseFailed = false;
+        try
+        {
+            await broken.RequestAsync(new WireRequest { Base = "http://127.0.0.1:1", Path = "/x" }, CancellationToken.None);
+        }
+        catch (BackendException ex)
+        {
+            reuseFailed = ex.Message.StartsWith("http: ", StringComparison.Ordinal);
+        }
+        Check(reuseFailed, "wire session reusable after failure");
+
+        using (var cts = new CancellationTokenSource())
+        {
+            cts.Cancel();
+            bool canceled = false;
+            try
+            {
+                await broken.RequestAsync(new WireRequest { Base = "http://127.0.0.1:1", Path = "/x" }, cts.Token);
+            }
+            catch (OperationCanceledException)
+            {
+                canceled = true;
+            }
+            Check(canceled, "wire request honors cancellation");
+        }
+
+        var closed = new KugouWireSession("{}");
+        closed.Dispose();
+        bool closedError = false;
+        try
+        {
+            await closed.RequestAsync(new WireRequest { Base = "http://127.0.0.1:1", Path = "/x" }, CancellationToken.None);
+        }
+        catch (BackendException ex)
+        {
+            closedError = ex.Message == "session closed";
+        }
+        Check(closedError, "wire session rejects requests after dispose");
+
+        var slowListener = new TcpListener(IPAddress.Loopback, 0);
+        slowListener.Start();
+        int slowPort = ((IPEndPoint)slowListener.LocalEndpoint).Port;
+        var serverReceived = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseServer = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var slowServer = Task.Run(async () =>
+        {
+            using var client = await slowListener.AcceptTcpClientAsync();
+            using var stream = client.GetStream();
+            var buffer = new byte[4096];
+            _ = await stream.ReadAsync(buffer);
+            serverReceived.TrySetResult();
+            await releaseServer.Task;
+            try
+            {
+                byte[] response = Encoding.UTF8.GetBytes(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 12\r\nConnection: close\r\n\r\n{\"status\":1}");
+                await stream.WriteAsync(response);
+            }
+            catch
+            {
+            }
+        });
+        var active = new KugouWireSession("{}");
+        var slowRequest = active.RequestAsync(
+            new WireRequest { Base = $"http://127.0.0.1:{slowPort}", Path = "/slow" }, CancellationToken.None);
+        await serverReceived.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        active.Dispose();
+        bool disposeCanceled = false;
+        try
+        {
+            await slowRequest.WaitAsync(TimeSpan.FromSeconds(2));
+        }
+        catch (BackendException ex)
+        {
+            disposeCanceled = ex.Message == "session closed";
+        }
+        catch (TimeoutException)
+        {
+        }
+        releaseServer.TrySetResult();
+        await slowServer;
+        slowListener.Stop();
+        Check(disposeCanceled, "wire dispose cancels in-flight request");
     }
 }

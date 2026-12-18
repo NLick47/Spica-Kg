@@ -18,6 +18,8 @@ public interface IMusicBackend
     
     Task<AuthSession?> RestoreAsync(AuthSession session, CancellationToken ct = default);
 
+    void CommitSession(AuthSession session);
+
     Task SignOutAsync(CancellationToken ct = default);
 
     // 概念版每日签到：领取今日畅听 VIP 并升级概念版 VIP（重复领取视为已完成）

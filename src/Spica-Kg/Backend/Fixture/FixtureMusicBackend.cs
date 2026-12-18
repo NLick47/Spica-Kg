@@ -47,6 +47,8 @@ public sealed class FixtureMusicBackend : IMusicBackend, IDisposable
         return session.BackendState == "fixture" ? session : null;
     }
 
+    public void CommitSession(AuthSession session) { }
+
     public Task SignOutAsync(CancellationToken ct = default) => Task.CompletedTask;
 
     public Task<DailyCheckInResult> CheckInAsync(CancellationToken ct = default)
