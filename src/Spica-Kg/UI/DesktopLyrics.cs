@@ -177,8 +177,6 @@ internal sealed class DesktopLyrics : ISatelliteApp
         bool show = _store.DesktopLyrics && player is not null && player.Playing >= 0;
         if (window.Visible != show) window.Visible = show;
 
-        ApplyFontSize(window, _store.DesktopLyricsFontSize);
-
         _locked = _store.DesktopLyricsLocked;
         if (_locked) _settingsOpen = false;
 
@@ -229,6 +227,9 @@ internal sealed class DesktopLyrics : ISatelliteApp
             _wheelAccum = 0f;
         }
 
+        // 滚轮改字号后当帧就完成窗口缩放，避免文字按新度量画进旧窗口一帧
+        ApplyFontSize(window, _store.DesktopLyricsFontSize);
+
         if (show)
         {
             int x = window.X, y = window.Y;
@@ -248,12 +249,11 @@ internal sealed class DesktopLyrics : ISatelliteApp
     {
         var metrics = SpicaKgTheme.DesktopLyric.MetricsFor(fontSize);
         if (_appliedFontSize > 0f && MathF.Abs(metrics.FontSize - _appliedFontSize) < 0.01f) return;
-        bool hadSize = _appliedFontSize > 0f;
-        var old = SpicaKgTheme.DesktopLyric.MetricsFor(_appliedFontSize);
 
         window.SetSize(Math.Max(1, (int)MathF.Round(metrics.Width)), Math.Max(1, (int)MathF.Round(metrics.Height)));
-        if (hadSize)
+        if (_appliedFontSize > 0f)
         {
+            var old = SpicaKgTheme.DesktopLyric.MetricsFor(_appliedFontSize);
             float scale = window.CoordinateScale > 0f ? window.CoordinateScale : 1f;
             int oldW = (int)MathF.Round(old.Width * scale);
             int oldH = (int)MathF.Round(old.Height * scale);
@@ -516,7 +516,8 @@ internal sealed class DesktopLyrics : ISatelliteApp
 
     private static bool StepButton(ref Ui ui, int id, in Rect r, string label, bool enabled)
     {
-        var st = ui.Action(id, r, focusable: false, focusRadius: 9f);
+        // 禁用态只做悬停占位，不触发手型光标和按下样式
+        var st = enabled ? ui.Action(id, r, focusable: false, focusRadius: 9f) : ui.Hover(id, r);
         if (enabled && st.HoverT > 0.01f)
             ui.Box(r, Kit.Fill(Color.White.WithAlpha(0.13f * st.HoverT), 9f));
         float alpha = enabled ? 0.88f + 0.12f * st.HoverT : 0.28f;
@@ -623,7 +624,7 @@ internal sealed class DesktopLyrics : ISatelliteApp
     {
         var st = ui.Action(id, r, focusable: false, focusRadius: r.H * 0.5f);
         if (active)
-            ui.FillCircle(r.CenterX, r.CenterY, r.W * 0.5f, Color.White.WithAlpha(0.19f));
+            ui.FillCircle(r.CenterX, r.CenterY, r.W * 0.5f, Color.White.WithAlpha(0.19f + 0.05f * st.HoverT));
         else if (st.HoverT > 0.01f)
             ui.FillCircle(r.CenterX, r.CenterY, r.W * 0.5f, Color.White.WithAlpha(0.14f * st.HoverT));
         float inset = st.PressT * 1.25f;
