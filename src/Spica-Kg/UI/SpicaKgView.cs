@@ -2841,10 +2841,14 @@ internal sealed partial class SpicaKgView
 
         ui.FillCircle(cx, cy, radius, Color.Lerp(vivid, light ? Color.White : Color.Black, light ? 0.1f : 0.3f).WithAlpha(light ? 0.88f : 0.82f));
         Color groove = light ? Color.Black : Color.White;
+        // 细纹圆环用固定 96 段就足够平滑；默认按物理弧长分段会顶到 512 段，14 圈纹路会画出近十万个顶点
+        const int RingSegments = 96;
         for (int i = 0; i < 14; i++)
-            ui.StrokeCircle(cx, cy, radius * (0.77f + 0.20f * i / 13f), 1f, groove.WithAlpha(i % 2 == 0 ? 0.09f : 0.045f));
-        ui.StrokeCircle(cx, cy, radius * VinylBandRatio, radius * 0.05f, Color.Lerp(vivid, Color.Black, 0.25f).WithAlpha(0.5f));
-        ui.StrokeCircle(cx, cy, radius - 1f, 2f, Color.White.WithAlpha(0.5f));
+            ui.StrokeArc(cx, cy, radius * (0.77f + 0.20f * i / 13f), 0f, MathF.Tau, 1f,
+                groove.WithAlpha(i % 2 == 0 ? 0.09f : 0.045f), RingSegments);
+        ui.StrokeArc(cx, cy, radius * VinylBandRatio, 0f, MathF.Tau, radius * 0.05f,
+            Color.Lerp(vivid, Color.Black, 0.25f).WithAlpha(0.5f), RingSegments);
+        ui.StrokeArc(cx, cy, radius - 1f, 0f, MathF.Tau, 2f, Color.White.WithAlpha(0.5f), RingSegments);
 
         
         
@@ -2858,16 +2862,24 @@ internal sealed partial class SpicaKgView
         float label = radius * VinylLabelRatio;
         ui.FillCircle(cx, cy, label + 4f, Color.Lerp(vivid, Color.Black, 0.3f));
         float fade = TrackCover(ref ui, s.Current.Cover);
-        using (ui.ClipRounded(new Rect(cx - label, cy - label, label * 2f, label * 2f), label))
+        var oldLabel = _coverFading ? _ctx.Cover(_coverPrev, CoverRole.Hero) : null;
+        var labelCover = _ctx.Cover(s.Current.Cover, CoverRole.Hero);
+        if (oldLabel is { } old || labelCover is not null)
         {
-            if (_coverFading && _ctx.Cover(_coverPrev, CoverRole.Hero) is { } old)
-                DrawVinylLabel(ref ui, old, cx, cy, label, _vinylAngle, Color.White);
-            if (_ctx.Cover(s.Current.Cover, CoverRole.Hero) is { } img)
-                DrawVinylLabel(ref ui, img, cx, cy, label, _vinylAngle, _coverFading ? Color.White.WithAlpha(fade) : Color.White);
-            else
-                ui.FillCircle(cx, cy, label, Color.Lerp(SpicaKgTheme.Accent, SpicaKgTheme.GradTo, 0.5f).WithAlpha(_coverFading ? fade : 1f));
+            using (ui.ClipRounded(new Rect(cx - label, cy - label, label * 2f, label * 2f), label))
+            {
+                if (oldLabel is { } oldImg)
+                    DrawVinylLabel(ref ui, oldImg, cx, cy, label, _vinylAngle, Color.White);
+                if (labelCover is { } img)
+                    DrawVinylLabel(ref ui, img, cx, cy, label, _vinylAngle, _coverFading ? Color.White.WithAlpha(fade) : Color.White);
+            }
         }
-        ui.StrokeCircle(cx, cy, label, 1.5f, Color.White.WithAlpha(0.4f));
+        else
+        {
+            // 占位圆不能放进圆角裁剪里：大圆展开的上千个四边形会被逐格圆角裁剪反复扫描，单帧能卡到几十毫秒
+            ui.FillCircle(cx, cy, label, Color.Lerp(SpicaKgTheme.Accent, SpicaKgTheme.GradTo, 0.5f).WithAlpha(_coverFading ? fade : 1f));
+        }
+        ui.StrokeArc(cx, cy, label, 0f, MathF.Tau, 1.5f, Color.White.WithAlpha(0.4f), RingSegments);
         ui.FillCircle(cx, cy, 4f, Color.Lerp(vivid, Color.Black, 0.55f));
     }
 

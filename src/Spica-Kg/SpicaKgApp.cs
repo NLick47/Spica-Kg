@@ -113,6 +113,16 @@ internal sealed partial class SpicaKgApp : IHostedApp
     public void Setup(HostServices services)
     {
         _services = services;
+        string rendererName = services.Renderer.Backend.Name;
+        if (rendererName.Equals("software", StringComparison.OrdinalIgnoreCase))
+        {
+            Console.Error.WriteLine(
+                $"[render] 当前使用软件渲染（{rendererName}），界面会明显卡顿；请检查显卡驱动或 SDL_RENDER_DRIVER 设置");
+        }
+        else if (_trace)
+        {
+            Console.Error.WriteLine($"[render] renderer={rendererName} dpi={services.Window.DpiScale:F2}");
+        }
         if (!services.Headless) AppIcon.Apply();
 
         
@@ -221,6 +231,7 @@ internal sealed partial class SpicaKgApp : IHostedApp
             Console.WriteLine($"[trace] frame={frame.Index} " +
                               $"glyphRows={s.Renderer.Atlas.GlyphRegionUsedHeight} " +
                               $"imageRows={s.Renderer.Atlas.ImageRegionUsedHeight} draws={s.Renderer.DrawCallsThisFrame} " +
+                              $"verts={s.Renderer.LastVertexCount} " +
                               $"covers={_assets.LoadedCovers} anim={frame.Context.Anim.Count} " +
                               $"mem={GC.GetTotalMemory(false) / 1048576}MB");
         }
