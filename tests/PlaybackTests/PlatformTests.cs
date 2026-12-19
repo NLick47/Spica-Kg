@@ -475,6 +475,23 @@ internal static partial class Program
         }
     }
 
+    private static void MacTrayTextEncoding()
+    {
+        NativeLibrary.Load("/System/Library/Frameworks/Foundation.framework/Foundation");
+        nint text = Spica.Platform.MacObjC.StringFrom("歌词\0尾");
+        ulong length = Spica.Platform.MacObjC.MsgUlong(text, Spica.Platform.MacObjC.Sel("length"));
+        Check(length == 4, "macOS 托盘字符串保留 NUL 后的完整 UTF-16 长度", $"length={length}");
+
+        nint empty = Spica.Platform.MacObjC.StringFrom("");
+        Check(Spica.Platform.MacObjC.MsgUlong(empty, Spica.Platform.MacObjC.Sel("length")) == 0,
+            "macOS 空字符串构造长度为零");
+
+        nint owned = Spica.Platform.MacObjC.NewNSString("a\0b");
+        ulong ownedLength = Spica.Platform.MacObjC.MsgUlong(owned, Spica.Platform.MacObjC.Sel("length"));
+        Spica.Platform.MacObjC.Release(owned);
+        Check(ownedLength == 3, "macOS 所有权字符串保留 NUL 后的完整长度", $"length={ownedLength}");
+    }
+
     private static void WriteSilentWav(string path, int seconds, int sampleRate)
     {
         int dataBytes = seconds * sampleRate * 2;
