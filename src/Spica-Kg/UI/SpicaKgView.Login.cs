@@ -114,7 +114,7 @@ internal sealed partial class SpicaKgView
             : store.QrLoading ? "正在获取二维码…"
             : store.QrState == QrLoginState.Expired ? "二维码已过期，点击二维码刷新"
             : store.QrState == QrLoginState.Scanned ? "扫码成功，请在手机上确认"
-            : store.QrMessage ?? "请使用音乐 App 扫码登录";
+            : store.QrMessage ?? "请使用酷狗概念版 App 扫码登录";
         
         ui.TextFit(message, qrBand.Below(20f, 14f),
             Txt(store.QrError is not null ? ui.Theme.Palette.Danger : tok.Table.SecondaryText, 12f, alignX: 0.5f));
