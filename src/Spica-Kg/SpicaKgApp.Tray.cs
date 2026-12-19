@@ -601,12 +601,15 @@ internal sealed partial class SpicaKgApp
             _services.Window.ShouldClose = true;
             return;
         }
+        bool wasVisible = _services.Window.Visible;
         _services.Window.Visible = false;
+        if (wasVisible) OnMainWindowHidden();
     }
 
     private void ShowMainWindow()
     {
         if (_services is null) return;
+        OnMainWindowShown();
         _services.Window.Visible = true;
         _services.Window.Activate();
         Volatile.Write(ref _wakeFlag, 1);

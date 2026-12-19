@@ -101,6 +101,7 @@ internal sealed class DesktopLyrics : ISatelliteApp
 
     public void Attach(SatelliteWindow window)
     {
+        ResetInteraction();
         _window = window;
         window.SetHitTest(Hit);
 
@@ -132,6 +133,33 @@ internal sealed class DesktopLyrics : ISatelliteApp
         int cx = Math.Clamp(sx, minX, maxX);
         int cy = Math.Clamp(sy, minY, maxY);
         if (cx != sx || cy != sy) window.SetPosition(cx, cy);
+    }
+
+    public void Detach()
+    {
+        _window = null;
+        ResetInteraction();
+    }
+
+    // 附属窗口销毁重建后不能沿用旧窗口的穿透/悬停/位置状态
+    private void ResetInteraction()
+    {
+        _clickThrough = false;
+        _hover = false;
+        _settingsOpen = false;
+        _unlockArmed = false;
+        _settled = false;
+        _settledFrames = 0;
+        _lastX = int.MinValue;
+        _lastY = 0;
+        _song = -1;
+        _active = -1;
+        _wheelAccum = 0f;
+        _lyricLines = null;
+        _lyricHitCount = 0;
+        _controls = default;
+        _unlockPill = default;
+        _unlockHit = default;
     }
 
     private WindowHit Hit(int x, int y)

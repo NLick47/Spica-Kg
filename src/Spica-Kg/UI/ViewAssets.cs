@@ -34,6 +34,34 @@ internal sealed class ViewAssets
 
     public int LoadedCovers => _lg.Count + _md.Count + _sm.Count + _avatar.Count;
 
+    // 隐藏主窗口时释放最近一帧没有用到的封面句柄：只留当前屏幕热集合，路径缓存保留，下次出现时再按需解码。
+    public int TrimUnusedSince(long minFrame)
+    {
+        int released = TrimUnused(_lg, minFrame);
+        released += TrimUnused(_md, minFrame);
+        released += TrimUnused(_sm, minFrame);
+        released += TrimUnused(_avatar, minFrame);
+        return released;
+    }
+
+    private int TrimUnused(Dictionary<string, ImageHandle> handles, long minFrame)
+    {
+        if (handles.Count == 0) return 0;
+        List<string>? stale = null;
+        foreach (var pair in handles)
+        {
+            if (_store.LastUsedFrame(pair.Value) >= minFrame) continue;
+            (stale ??= new List<string>()).Add(pair.Key);
+        }
+        if (stale is null) return 0;
+        for (int i = 0; i < stale.Count; i++)
+        {
+            string key = stale[i];
+            if (handles.Remove(key, out var handle)) _store.Release(handle);
+        }
+        return stale.Count;
+    }
+
     // 按显示角色解析封面，返回绘制用的图集矩形；pathKnown 表示对应档位的文件路径是否已就绪
     public AtlasRect? ResolveCover(string key, CoverRole role, out bool pathKnown)
     {

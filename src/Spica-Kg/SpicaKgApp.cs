@@ -156,20 +156,6 @@ internal sealed partial class SpicaKgApp : IHostedApp
 
         
         _lyrics = new DesktopLyrics(_store);
-        var lyricMetrics = SpicaKgTheme.DesktopLyric.MetricsFor(_store.DesktopLyricsFontSize);
-        _lyrics.Attach(services.OpenSatellite(new SatelliteOptions
-        {
-            Title = "Spica-Kg 桌面歌词",
-            Width = Math.Max(1, (int)MathF.Round(lyricMetrics.Width)),
-            Height = Math.Max(1, (int)MathF.Round(lyricMetrics.Height)),
-            AtlasSize = 2048,
-            Transparent = true,
-            AlwaysOnTop = true,
-            Focusable = false,
-            Utility = true,
-            X = _store.DesktopLyricsX >= 0 ? _store.DesktopLyricsX : null,
-            Y = _store.DesktopLyricsY >= 0 ? _store.DesktopLyricsY : null,
-        }, _lyrics));
         SetupTray(services);
         SetupMediaSession(services);
     }
@@ -223,6 +209,8 @@ internal sealed partial class SpicaKgApp : IHostedApp
         }
 
         _store.Update();
+        EnsureDesktopLyricsWindow();
+        UpdateHiddenReclaim();
         UpdateMediaSessionState();
         SpicaKgTheme.Use(frame.Scheme);
 
@@ -233,7 +221,9 @@ internal sealed partial class SpicaKgApp : IHostedApp
                               $"imageRows={s.Renderer.Atlas.ImageRegionUsedHeight} draws={s.Renderer.DrawCallsThisFrame} " +
                               $"verts={s.Renderer.LastVertexCount} " +
                               $"covers={_assets.LoadedCovers} anim={frame.Context.Anim.Count} " +
-                              $"mem={GC.GetTotalMemory(false) / 1048576}MB");
+                              $"mem={GC.GetTotalMemory(false) / 1048576}MB " +
+                              $"ws={Environment.WorkingSet / 1048576}MB " +
+                              $"cache={s.ImageDecodeCache.Bytes / 1048576}MB");
         }
     }
 
@@ -260,6 +250,9 @@ internal sealed partial class SpicaKgApp : IHostedApp
     {
         ShutdownMediaSession();
         ShutdownTray();
+        _lyrics?.Detach();
+        _lyricsWindow?.Dispose();
+        _lyricsWindow = null;
         _store.Flush(force: true);
         _updater?.Dispose();
         _audio?.Dispose();

@@ -2297,6 +2297,15 @@ internal sealed partial class SpicaKgView
         if (duration > 0f) _store.Seek(progress * duration);
     }
 
+    // 隐藏主窗口时清掉依赖鼠标位置的临时交互状态；页面与滚动位置等用户可见状态保留。
+    public void OnHidden()
+    {
+        if (_state is not null && _scrubActive) CommitScrub();
+        _detailMouseX = -1f;
+        _detailMouseY = -1f;
+        _traceLastY = -1f;
+    }
+
     
     private WidgetState SeekDrag(ref Ui ui, int id, float x, float y, float w, ref float progress, float hitH = 22f)
     {
