@@ -47,7 +47,7 @@ internal static class Kit
     };
 
     internal static float BadgeWidth(ref Ui ui, string label)
-        => ui.MeasureText(label, SpicaKgTheme.ScaleFor(11f)) + 14f;
+        => ui.MeasureText(label, SpicaKgTheme.ScaleFor(11f), 0f, bold: true) + 14f;
 
     
     internal static float DrawBadge(ref Ui ui, string label, float x, float y, Color fill, Color rim, Color text)
@@ -147,7 +147,7 @@ internal static class Kit
 
         internal void Chip(ReadOnlySpan<char> label, Color fill, Color text, Color rim = default)
         {
-            float w = ui.MeasureText(label, SpicaKgTheme.ScaleFor(11f)) + 14f;
+            float w = ui.MeasureText(label, SpicaKgTheme.ScaleFor(11f), 0f, bold: true) + 14f;
             Rect slot = ui.Box(w, SpicaKgTheme.Size.Inline);
             var r = new Rect(slot.X, slot.CenterY - 10f, w, 20f);
             ui.Box(r, Outline(fill, rim, 10f));
