@@ -1598,10 +1598,11 @@ internal sealed partial class SpicaKgView
 
         var desk = new Rect(lyr.X - UtilGap - UtilSize, cy - UtilSize * 0.5f, UtilSize, UtilSize);
         ui.Anchor("player-desktop-lyrics", desk);
-        var deskSt = DrawDesktopLyricsToggle(ref ui, PlayerIdBase + 33, desk,
-            tok.Nav.ActiveIndicator, tok.Nav.NormalIcon, tok.Chip.Border, 1f, 10f);
         bool deskLocked = _store.DesktopLyricsLocked;
         bool deskOn = _store.DesktopLyrics;
+        var deskSt = deskLocked
+            ? BarButtons.IconButton(ref ui, PlayerIdBase + 33, desk, IconId.Lock, deskOn, 20f)
+            : BarButtons.TextButton(ref ui, PlayerIdBase + 33, desk, "词", deskOn);
         ui.TooltipFor(PlayerIdBase + 33,
             deskLocked ? "关闭桌面歌词（已锁定）" : deskOn ? "关闭桌面歌词" : "开启桌面歌词",
             desk, deskSt.Hovered, OverlayWidgets.TooltipPlacement.Auto);
@@ -1628,13 +1629,29 @@ internal sealed partial class SpicaKgView
         else ui.TooltipFor(PlayerIdBase + 34, ReadOnlySpan<char>.Empty, queueBtn, false, OverlayWidgets.TooltipPlacement.Auto);
         if (Pressed(queueSt)) ToggleQueue(ref ui);
 
-        var (_, tierW) = MeasureQualityChip(ref ui, _store.Quality);
+        string quality = _store.Quality;
+        string tierLabel = QualityTier.Label(quality);
+        float tierW = MathF.Max(48f, ui.MeasureText(tierLabel, SpicaKgTheme.ScaleFor(12f)) + 22f);
         var tier = new Rect(queueBtn.X - QualityGap - tierW, cy - 14f, tierW, 28f);
         ui.Anchor("player-quality", tier);
         ui.Fill(new Rect(queueBtn.X - QualityGap * 0.5f, cy - 9f, 1f, 18f), tok.Nav.SectionText.WithAlpha(0.28f));
-        var tierSt = DrawQualityToggle(ref ui, PlayerIdBase + 32, tier,
-            tok.Nav.ActiveIndicator, tok.Nav.NormalIcon, tok.Chip.Border, 1f, 9f);
-        string tierLabel = QualityTier.Label(_store.Quality);
+        bool tierOn = quality != QualityTier.Standard;
+        var tierSt = ui.Action(PlayerIdBase + 32, tier, focusRadius: 9f);
+        Color tierInk = tierOn ? tok.Nav.ActiveIndicator : tok.Nav.NormalIcon;
+        if (tierOn)
+        {
+            float hot = MathF.Max(tierSt.HoverT, tierSt.PressT * 0.7f);
+            ui.Box(tier, Outline(tok.Nav.ActiveIndicator.WithAlpha(0.14f + 0.08f * hot + 0.08f * tierSt.PressT),
+                tok.Nav.ActiveIndicator.WithAlpha(0.45f + 0.3f * hot), 9f));
+        }
+        else
+        {
+            float hot = MathF.Max(tierSt.HoverT, tierSt.PressT);
+            ui.Box(tier, Outline(Color.Lerp(Color.Transparent, tok.Nav.HoverBackground, hot),
+                Color.Lerp(tok.Chip.Border, tok.Nav.NormalIcon, tierSt.HoverT), 9f));
+            tierInk = Color.Lerp(tok.Nav.NormalIcon, tok.Nav.SelectedText, tierSt.HoverT);
+        }
+        ui.Text(tierLabel, tier, Txt(tierInk, 12f, bold: true, alignX: 0.5f));
         if (tierSt.Hovered)
         {
             string tierTip = _store.IsSignedIn ? $"音质 · {tierLabel}" : $"音质 · {tierLabel}（登录后可切换）";
@@ -1707,11 +1724,11 @@ internal sealed partial class SpicaKgView
 
         var volRect = Around(cx + SideOff, cy, 34f, 34f);
         ui.Anchor("player-volume", volRect);
-        var volSt = DrawVolumeToggle(ref ui, PlayerIdBase + 30, volRect,
-            tok.Nav.ActiveIndicator, tok.Nav.NormalIcon, tok.Chip.Border, tok.Nav.SelectedText, 1f, 10f);
+        var volSt = BarButtons.IconButton(ref ui, PlayerIdBase + 30, volRect,
+            s.Volume <= 0.001f ? IconId.VolumeOff : IconId.Volume, IsOverlay(Overlay.Volume), 22f);
         ui.TooltipFor(PlayerIdBase + 30, IsOverlay(Overlay.Volume) ? "收起音量" : "音量", volRect, volSt.Hovered,
             OverlayWidgets.TooltipPlacement.Auto);
-        if (volSt.Clicked || volSt.Activated) ToggleVolume(ref ui);
+        if (Pressed(volSt)) ToggleVolume(ref ui);
 
         float sy = bar.Bottom - 13f;
         float pw = Math.Clamp(2f * colHalf - 2f * (TimeGap + TimeW), 60f, GroupHalf * 2f);
@@ -1759,7 +1776,17 @@ internal sealed partial class SpicaKgView
     {
         bool on = IsOverlay(Overlay.Volume);
         var st = ui.Action(id, r, focusRadius: radius);
-        DrawToggleBox(ref ui, r, st, on, accent, inkDim, inkFaint, show, radius);
+        if (on)
+        {
+            float hot = MathF.Max(st.HoverT, st.PressT * 0.7f);
+            ui.Box(r, Outline(accent.WithAlpha((0.16f + 0.08f * hot) * show),
+                accent.WithAlpha((0.45f + 0.28f * hot) * show), radius));
+        }
+        else
+        {
+            float hover = MathF.Max(st.HoverT, st.PressT);
+            if (hover > 0.01f) ui.Box(r, Fill(inkDim.MultiplyAlpha(0.14f * hover), radius));
+        }
         Color ink = on ? accent : Color.Lerp(inkDim, hoverInk, st.HoverT);
         ui.Icon(_state.Volume <= 0.001f ? IconId.VolumeOff : IconId.Volume, r.Center(22f, 22f), ink);
         return st;
