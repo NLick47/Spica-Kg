@@ -183,6 +183,11 @@ internal static class Skeleton
             Block(ref ui, col.X + i * 72f, y, pw, 28f, 14f, i == 0 ? block : soft);
         }
         y += 44f;
+        DrawCardGridSkeleton(ref ui, col, block, soft, y);
+    }
+
+    private static void DrawCardGridSkeleton(ref Ui ui, in Rect col, in Color block, in Color soft, float y)
+    {
         int cols = PlaylistCard.GridColumns(col.W);
         float gap = PlaylistCard.GridGap;
         float cellW = (col.W - (cols - 1) * gap) / cols;
@@ -208,22 +213,6 @@ internal static class Skeleton
         float y = col.Y + 18f;
         Block(ref ui, col.X, y, 118f, 24f, 8f, block);
         y += 58f;
-        int cols = PlaylistCard.GridColumns(col.W);
-        float gap = PlaylistCard.GridGap;
-        float cellW = (col.W - (cols - 1) * gap) / cols;
-        float cover = cellW - 24f;
-        float cardH = PlaylistCard.CardHeight(col.W);
-        for (int r = 0; r < 2; r++)
-        {
-            float cardY = y + r * (cardH + gap);
-            if (cardY + cardH > col.Bottom + 24f) break;
-            for (int c = 0; c < cols; c++)
-            {
-                float x = col.X + c * (cellW + gap);
-                Block(ref ui, x + 12f, cardY + 12f, cover, cover, 12f, block);
-                Block(ref ui, x + 14f, cardY + 12f + cover + 8f, cover * 0.72f, 12f, 6f, block);
-                Block(ref ui, x + 14f, cardY + 12f + cover + 28f, cover * 0.44f, 9f, 4.5f, soft);
-            }
-        }
+        DrawCardGridSkeleton(ref ui, col, block, soft, y);
     }
 }

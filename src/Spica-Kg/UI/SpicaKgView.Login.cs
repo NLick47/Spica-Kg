@@ -16,12 +16,16 @@ internal sealed partial class SpicaKgView
     private const float LoginCardW = 268f;
     private const float LoginPad = 18f;
 
-    private bool _loginOpen;
+    public void OpenLogin() => OpenOverlay(Overlay.Login);
+
+    private void CloseLogin()
+    {
+        if (_overlay == Overlay.Login) CloseOverlay();
+    }
 
     private void DrawGate(ref Ui ui, float w, float h)
     {
         float cx = w * 0.5f, cy = h * 0.5f;
-
         if (_store.Content == LoadState.Failed)
         {
             ui.Text(_store.ContentError ?? "内容加载失败", CenterBlock(cx, cy - 36f, 560f, 24f),
@@ -42,19 +46,6 @@ internal sealed partial class SpicaKgView
     
     private static Rect CenterBlock(float cx, float y, float w, float h) => new(cx - w * 0.5f, y, w, h);
 
-    public void OpenLogin()
-    {
-        if (_loginOpen) return;
-        _loginOpen = true;
-        _store.StartQrLogin();
-    }
-
-    private void CloseLogin()
-    {
-        _loginOpen = false;
-        _store.StopQrLogin();
-    }
-
     private PopoverResult DrawLogin(ref Ui ui)
     {
         Rect anchor = ui.RectOf("account-row");
@@ -74,7 +65,10 @@ internal sealed partial class SpicaKgView
             EnterSeconds = 0.16f,
             ExitSeconds = 0.12f,
         };
-        return ui.Popover(LoginIdBase + 50, ref _loginOpen, anchor, options, _loginContent);
+        bool open = _overlay == Overlay.Login;
+        var result = ui.Popover(LoginIdBase + 50, ref open, anchor, options, _loginContent);
+        if (_overlay == Overlay.Login && !open) CloseOverlay();
+        return result;
     }
 
     private void DrawLoginContent(ref Ui ui, in Rect card)

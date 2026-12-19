@@ -351,7 +351,7 @@ internal sealed class DesktopLyrics : ISatelliteApp
         if (!ReferenceEquals(lines, _lyricLines))
         {
             _lyricLines = lines;
-            _linesTranslated = HasAnyTranslation(lines);
+            _linesTranslated = Kit.HasAnyTranslation(lines);
         }
         int active = s.LyricIndex();
 
@@ -447,13 +447,6 @@ internal sealed class DesktopLyrics : ISatelliteApp
         float h = r.H * zoom + 10f;
         _lyricHits[_lyricHitCount++] = new Rect(
             r.CenterX - w * 0.5f, r.CenterY - h * 0.5f, w, h);
-    }
-
-    private static bool HasAnyTranslation(LyricLine[] lines)
-    {
-        for (int i = 0; i < lines.Length; i++)
-            if (lines[i].Translation is { Length: > 0 }) return true;
-        return false;
     }
 
     private void DrawControls(ref Ui ui, PlayerState s, float w, float h)

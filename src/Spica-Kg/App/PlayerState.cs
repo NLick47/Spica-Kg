@@ -99,6 +99,7 @@ public sealed partial class PlayerState
     public string DailyTitle { get; }
     public string DailyCover { get; }
     public Playlist[] Playlists { get; private set; }
+    public int PlaylistsRevision { get; private set; }
     public Playlist[] Mine { get; private set; }
     public Rank[] Ranks { get; private set; }
     public DiscoverChannel[] Channels { get; private set; }
@@ -259,6 +260,7 @@ public sealed partial class PlayerState
     public void SetRecommendedPlaylists(Playlist[] playlists)
     {
         Playlists = playlists ?? [];
+        PlaylistsRevision++;
         SyncMineFavorites();
     }
 

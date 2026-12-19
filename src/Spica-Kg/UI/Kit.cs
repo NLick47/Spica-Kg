@@ -1,13 +1,75 @@
 using System;
+using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using Spica.Abstractions;
 using Spica.Runtime;
 using Spica.Widgets;
+using SpicaKg.App;
+using SpicaKg.Backend;
 
 namespace SpicaKg.UI;
 
 internal static class Kit
 {
+    private static readonly string[] TwoDigitLabels = MakeTwoDigitLabels();
+
+    private static string[] MakeTwoDigitLabels()
+    {
+        var labels = new string[100];
+        for (int i = 0; i < labels.Length; i++) labels[i] = $"{i:00}";
+        return labels;
+    }
+
+    internal static string TwoDigitLabel(int value)
+        => (uint)value < (uint)TwoDigitLabels.Length ? TwoDigitLabels[value] : value.ToString("00");
+
+    private static readonly Dictionary<(int Position, int Count), string> PositionLabels = new();
+
+    internal static string PositionLabel(int position, int count)
+    {
+        var key = (position, count);
+        if (PositionLabels.TryGetValue(key, out string? label)) return label;
+        label = $"{position:00} / {count:00}";
+        if (PositionLabels.Count < 64) PositionLabels[key] = label;
+        return label;
+    }
+
+    internal static int WriteNumber(Span<char> buffer, int offset, int value, int minDigits)
+    {
+        if (value < 0) value = 0;
+        Span<char> digits = stackalloc char[10];
+        int count = 0;
+        do
+        {
+            digits[count++] = (char)('0' + value % 10);
+            value /= 10;
+        } while (value > 0);
+        while (count < minDigits) digits[count++] = '0';
+        for (int i = count - 1; i >= 0; i--) buffer[offset++] = digits[i];
+        return offset;
+    }
+
+    internal static string SingleLine(string? text)
+    {
+        if (string.IsNullOrEmpty(text)) return "";
+        if (text.IndexOfAny('\n', '\r') < 0) return text;
+        return text.Replace('\n', ' ').Replace('\r', ' ');
+    }
+
+    internal static bool HasAnyTranslation(LyricLine[] lines)
+    {
+        for (int i = 0; i < lines.Length; i++)
+            if (lines[i].Translation is { Length: > 0 }) return true;
+        return false;
+    }
+
+    internal static IconId ModeIcon(PlayMode mode) => mode switch
+    {
+        PlayMode.Shuffle => IconId.Shuffle,
+        PlayMode.Single => IconId.RepeatOne,
+        PlayMode.Sequential => IconId.List,
+        _ => IconId.Repeat,
+    };
 
     internal static TextStyle Txt(Color color, float size, bool bold = false, float alignX = 0f, float letterSpacing = 0f) => new()
     {
@@ -51,16 +113,52 @@ internal static class Kit
 
     
     internal static float DrawBadge(ref Ui ui, string label, float x, float y, Color fill, Color rim, Color text)
+        => DrawBadge(ref ui, label, x, y, fill, rim, text, BadgeWidth(ref ui, label));
+
+    internal static float DrawBadge(ref Ui ui, string label, float x, float y, Color fill, Color rim, Color text,
+        float width)
     {
-        float w = BadgeWidth(ref ui, label);
-        var r = new Rect(x, y, w, 18f);
+        var r = new Rect(x, y, width, 18f);
         ui.Box(r, Outline(fill, rim, 9f));
         ui.Text(label, r, Txt(text, 11f, bold: true, alignX: 0.5f));
-        return w;
+        return width;
     }
 
     
     internal static bool Pressed(WidgetState st) => st.Clicked || st.Activated;
+
+    internal static WidgetState HeroButton(ref Ui ui, int id, in Rect r, string label, bool enabled = true,
+        IconId? icon = null, float fontSize = 13f, in Color? inkOverride = null)
+    {
+        bool light = SpicaKgTheme.IsLight;
+        Color ink = inkOverride ?? (light ? Color.White : new Color(21, 21, 25));
+        if (!enabled)
+        {
+            Color off = (light ? new Color(30, 30, 34) : Color.White).MultiplyAlpha(0.38f);
+            ui.Box(r, Fill(off, r.H * 0.5f));
+            ui.Text(label, r, Txt(ink.MultiplyAlpha(0.38f), fontSize, bold: true, alignX: 0.5f));
+            return default;
+        }
+        var st = ui.Action(id, r, focusRadius: r.H * 0.5f);
+        using (ui.PushTransform(r, 1f - 0.035f * st.PressT))
+        {
+            var bg = light
+                ? Color.Lerp(new Color(30, 30, 34), new Color(48, 48, 54), st.HoverT)
+                : Color.Lerp(Color.White, new Color(237, 237, 242), st.HoverT);
+            ui.Box(r, Fill(bg, r.H * 0.5f));
+            if (icon is { } glyph)
+            {
+                const float IconSize = 14f;
+                float textW = ui.MeasureText(label, SpicaKgTheme.ScaleFor(fontSize), 0f, bold: true);
+                float contentW = IconSize + 6f + textW;
+                float x = r.CenterX - contentW * 0.5f;
+                ui.Icon(glyph, new Rect(x, r.CenterY - IconSize * 0.5f, IconSize, IconSize), ink);
+                ui.Text(label, new Rect(x + IconSize + 6f, r.Y, textW, r.H), Txt(ink, fontSize, bold: true));
+            }
+            else ui.Text(label, r, Txt(ink, fontSize, bold: true, alignX: 0.5f));
+        }
+        return st;
+    }
 
     
     internal static void DragRegion(ref Ui ui, in Rect r) => ui.CaptionDragRegion(r);

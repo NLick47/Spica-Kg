@@ -15,7 +15,7 @@ internal sealed partial class SpicaKgView
     private const float RailArrowSize = 34f;
     private const float RailArrowGap = 12f;
     private const int RailVisibleSlots = 7;
-    private const float ScrollBarOutset = Pad - 3f; 
+    internal const float ScrollBarOutset = Pad - 3f;
 
     private static readonly string[] FilterLabels = ["全部", "ACG", "华语", "纯音乐"];
     private static readonly string[] HistoryRangeLabels = ["全部", "今天", "昨天", "近7天", "近30天", "更早"];
@@ -31,32 +31,11 @@ internal sealed partial class SpicaKgView
         "切到更带劲的高能推荐频道",
     ];
 
-    
 
-    
-    
-    
 
-    private static string SearchSourceLabel(PlayerState s)
-        => s.SearchKeyword.Length > 0 ? $"搜索 · {s.SearchKeyword}" : "搜索结果";
 
-    private static string PlaylistSourceLabel(PlayerState s)
-    {
-        string name = s.OpenPlaylist?.Name ?? "";
-        return name.Length > 0 ? name : "歌单";
-    }
 
-    private static string ArtistSourceLabel(PlayerState s)
-    {
-        string name = s.OpenArtist?.Name ?? "";
-        return name.Length > 0 ? name : "歌手";
-    }
 
-    private static string AlbumSourceLabel(PlayerState s)
-    {
-        string name = s.OpenAlbum?.Name ?? "";
-        return name.Length > 0 ? name : "专辑";
-    }
 
     private void DrawDaily(ref Ui ui, in Rect c)
     {
@@ -66,7 +45,7 @@ internal sealed partial class SpicaKgView
         var col = c.Inset(Pad, 18f, Pad, 12f);
         using (ui.Column(col, gap: SpicaKgTheme.Space.Md))
         {
-            
+
             float actionW = ButtonWidth(ref ui, "播放全部", IconId.Play);
             Span<Rect> cells = stackalloc Rect[2];
             ui.Row(ui.Line(56f), SpicaKgTheme.Space.Lg,
@@ -86,7 +65,7 @@ internal sealed partial class SpicaKgView
                 }
             }
 
-            
+
             if (s.HasGroups)
             {
                 using (ui.Row(ui.Line(SpicaKgTheme.Size.Inline), gap: 0f))
@@ -106,26 +85,25 @@ internal sealed partial class SpicaKgView
         }
     }
 
-    
+
     private Rect DrawSongTable(ref Ui ui, TableView view, int count, int active, int selected, string emptyText)
     {
         Rect r = ui.Remaining();
         if (r.H <= 60f) return r;
         _activeTable = view;
-        _songTable.Configure(_state, _rows, _playlistManage, _batchSelected);
         return _songTable.Draw(ref ui, view, r, _state, _rows, count, active, selected, emptyText,
             allowAlbum: !ReferenceEquals(_rows, _state.AlbumSongs), _playlistManage, _batchSelected);
     }
 
-    
-    
+
+
     private static Rect ScrollPage(in Rect page, float height)
     {
         var body = page.Deflate(Pad, 0f).Inset(0f, 18f, 0f, 0f);
         return body.Take(body.W, height);
     }
 
-    
+
     private static float ScrollViewHeight(in Rect page) => page.H - 30f - BarH - BarMargin - 10f;
 
     private const float DiscoverShelfCardW = 172f;
@@ -143,20 +121,12 @@ internal sealed partial class SpicaKgView
     private const float RecommendedTagH = 28f;
     private const float RecommendedTagGapX = 8f;
     private const float RecommendedTagGapY = 6f;
-    private const int RecommendedTagLimit = 12;
     private readonly record struct RecommendedTagPill(string Label, float X, float Y, float W);
 
-    private readonly List<string> _recommendedTags = new();
     private readonly List<RecommendedTagPill> _recommendedTagPills = new();
-    private Playlist[]? _recommendedTagSource;
+    private string[]? _recommendedTagSource;
     private float _recommendedTagWidth = -1f;
     private float _recommendedTagsHeight;
-    private Playlist[]? _recommendedViewSource;
-    private string _recommendedViewFilter = "\0";
-    private string _recommendedViewTag = "\0";
-    private int _recommendedViewSort = -1;
-    private int[] _recommendedVisibleIndices = [];
-    private Playlist[] _recommendedVisible = [];
 
     private static readonly string[] DiscoverTrackLabels = ["01", "02", "03", "04", "05"];
 
@@ -178,7 +148,7 @@ internal sealed partial class SpicaKgView
         using (ui.ScrollView("discover", viewH, _discoverContent, ScrollBarOutset)) { }
     }
 
-    
+
     private void DrawDiscoverContent(ref Ui ui)
     {
         var s = _state;
@@ -192,7 +162,7 @@ internal sealed partial class SpicaKgView
 
         ui.Line(4f);
 
-        
+
         Rect head = ui.Line(34f);
         ui.TextFit("探索发现", new Rect(head.X, head.Y, MathF.Max(0f, head.W - 72f), head.H),
             Txt(tok.BodyStrong.Color, 22f, bold: true, letterSpacing: 0.2f));
@@ -281,7 +251,7 @@ internal sealed partial class SpicaKgView
             Txt(tok.BodyStrong.Color, 18f, bold: true, letterSpacing: 0.2f));
     }
 
-    
+
     private static bool TryGetRisingRank(PlayerState s, out Rank rank)
     {
         var ranks = s.Ranks;
@@ -305,7 +275,6 @@ internal sealed partial class SpicaKgView
         var tok = ui.Theme.ResolvedTokens;
         ui.Box(panel, Outline(tok.Card.Background, tok.Card.Border, 20f));
         if (!TryGetRisingRank(s, out var rank)) return;
-        int[] rankTracks = s.TracksOf(rank.SongIds);
         ui.Text("飙升榜", new Rect(panel.X + 18f, panel.Y + 15f, MathF.Max(0f, panel.W - 36f), 22f),
             Txt(tok.BodyStrong.Color, 14f, bold: true, letterSpacing: 0.1f));
 
@@ -335,6 +304,7 @@ internal sealed partial class SpicaKgView
             ui.TextFit(song.Artist, new Rect(textX, row.Y + 21f, textW, 14f), Txt(tok.Table.SecondaryText, 10.5f));
             if (Pressed(st))
             {
+                int[] rankTracks = s.TracksOf(rank.SongIds);
                 int at = Array.IndexOf(rankTracks, track);
                 if (at >= 0) _store.PlayFrom(rankTracks, at, rank.Name);
                 else _store.Play(track);
@@ -343,7 +313,7 @@ internal sealed partial class SpicaKgView
         }
     }
 
-    
+
     private void DrawDiscoverHero(ref Ui ui, in Rect hero, DiscoverChannel[] channels, int active)
     {
         var s = _state;
@@ -351,26 +321,13 @@ internal sealed partial class SpicaKgView
         bool light = SpicaKgTheme.IsLight;
         string coverKey = ch.Songs.Length > 0 ? ch.Songs[0].Cover : "";
         var cover = coverKey.Length > 0 ? _ctx.Cover(coverKey, CoverRole.Hero) : null;
-        var wash = HeroWash(coverKey);
-        Color bgA = ui.AnimColor(AnimIdBase + 401, wash.BgA, 0.20f);
-        Color bgB = ui.AnimColor(AnimIdBase + 402, wash.BgB, 0.20f);
-        Color glowTop = ui.AnimColor(AnimIdBase + 403, wash.GlowTop, 0.20f);
-        Color glowSide = ui.AnimColor(AnimIdBase + 404, wash.GlowSide, 0.20f);
+        var wash = HeroView.Wash(_assets, coverKey);
+        var surface = HeroView.DrawSurface(ref ui, hero, AnimIdBase + 401, light, wash, 20f);
+        Color bgA = surface.BgA, bgB = surface.BgB;
         var tone = ColorTone.OnMedia(bgB);
         var ink = tone.Ink;
         var dim = tone.InkDim;
         float swap = ui.KeyFade(DiscoverIdBase + 41, ch.Id, 0.28f);
-
-        const float Radius = 20f;
-        ui.Shadow(hero, Radius, light ? new Color(18, 22, 34, 30) : new Color(0, 0, 0, 80));
-        using (ui.ClipRounded(hero, Radius))
-        {
-            ui.GradientRect(hero, Gradient.Diagonal(bgA, bgB));
-            ui.GlowEllipse(hero.X + hero.W * 0.88f, hero.Y - hero.H * 0.18f,
-                hero.W * 0.42f, hero.H * 0.95f, glowTop);
-            ui.GlowEllipse(hero.X, hero.Y + hero.H * 1.12f,
-                hero.W * 0.38f, hero.H * 0.90f, glowSide);
-        }
 
         const float Pad = 20f;
         float coverSize = hero.W >= 540f ? 188f : hero.W >= 450f ? 164f : 136f;
@@ -382,14 +339,7 @@ internal sealed partial class SpicaKgView
         if (!coverFading && cover is null)
         {
             // 用不透明渐变盖住阴影中心，避免亮色模式下出现一块发灰的方形阴影。
-            Color coverFrom = Color.Lerp(bgA, Color.White, 0.12f);
-            Color coverTo = Color.Lerp(bgB, light ? new Color(30, 30, 34) : Color.Black, light ? 0.04f : 0.12f);
-            ui.Box(coverRect, new BoxStyle
-            {
-                Gradient = Gradient.Diagonal(coverFrom, coverTo),
-                Border = Color.Transparent, BorderWidth = 0f, Radius = CoverRadius, Padding = 0f,
-            });
-            ui.Icon(IconId.Music, coverRect.Center(44f, 44f), dim);
+            HeroView.DrawCoverPlaceholder(ref ui, coverRect, CoverRadius, bgA, bgB, light, dim, 44f);
         }
         if (coverSt.HoverT > 0.01f)
         {
@@ -405,21 +355,13 @@ internal sealed partial class SpicaKgView
         float top = hero.Y + Pad;
         float btnW = MathF.Max(76f, ui.MeasureText("播放全部", SpicaKgTheme.ScaleFor(12f), 0f, bold: true) + 24f);
         var playBtn = new Rect(infoRight - btnW, top, btnW, 30f);
-        var btnSt = ui.Action(DiscoverIdBase + 20, playBtn, focusRadius: 15f);
         using (ui.PushOpacity(swap))
         {
             float titleW = MathF.Max(0f, infoW - btnW - 10f);
             ui.TextFit(ch.Title, new Rect(infoX, top, titleW, 30f),
                 Txt(ink, 22f, bold: true, letterSpacing: 0.2f));
         }
-        using (ui.PushTransform(playBtn, 1f - 0.035f * btnSt.PressT))
-        {
-            var bg = light
-                ? Color.Lerp(new Color(30, 30, 34), new Color(48, 48, 54), btnSt.HoverT)
-                : Color.Lerp(Color.White, new Color(237, 237, 242), btnSt.HoverT);
-            ui.Box(playBtn, Fill(bg, 15f));
-            ui.Text("播放全部", playBtn, Txt(light ? Color.White : new Color(21, 21, 25), 12f, bold: true, alignX: 0.5f));
-        }
+        var btnSt = Kit.HeroButton(ref ui, DiscoverIdBase + 20, playBtn, "播放全部", fontSize: 12f);
 
         var channelTracks = s.ChannelTracks[active];
         int previews = Math.Min(4, channelTracks.Length);
@@ -453,11 +395,9 @@ internal sealed partial class SpicaKgView
         }
         if (channelTracks.Length > 0 && (Pressed(btnSt) || Pressed(coverSt)))
             _store.PlayAll(channelTracks, ch.Title);
-
-        ui.Box(hero, Outline(Color.Transparent, light ? new Color(30, 30, 34, 18) : Color.White.WithAlpha(0.11f), Radius));
     }
 
-    
+
     private void DrawDiscoverChannelCard(ref Ui ui, in Rect card, DiscoverChannel[] channels, int channelIndex, int slot)
     {
         var s = _state;
@@ -526,28 +466,6 @@ internal sealed partial class SpicaKgView
         if (Pressed(cardSt)) s.DiscoverChannel = channelIndex;
     }
 
-    
-    private (Color BgA, Color BgB, Color GlowTop, Color GlowSide) HeroWash(string coverKey)
-    {
-        bool light = SpicaKgTheme.IsLight;
-        var palette = _assets.Palette(coverKey);
-        var vivid = palette?.Top ?? SpicaKgTheme.Accent;
-        var second = palette?.Bottom ?? SpicaKgTheme.GradTo;
-        var baseTone = Color.Lerp(second, SpicaKgTheme.AccentAlt, 0.22f);
-        if (light)
-        {
-            return (
-                Color.Lerp(vivid, Color.White, 0.86f),
-                Color.Lerp(baseTone, Color.White, 0.70f),
-                Color.Lerp(vivid, Color.White, 0.28f).WithAlpha(0.55f),
-                Color.Lerp(vivid, Color.White, 0.55f).WithAlpha(0.38f));
-        }
-        return (
-            Color.Lerp(baseTone, new Color(40, 40, 46), 0.30f),
-            Color.Lerp(second, new Color(22, 22, 28), 0.66f),
-            Color.Lerp(vivid, Color.Black, 0.25f).WithAlpha(0.36f),
-            Color.Lerp(vivid, Color.Black, 0.50f).WithAlpha(0.30f));
-    }
 
     private static float DiscoverShelfMaxOffset(int count, float viewW)
         => count <= 0 ? 0f : MathF.Max(0f, count * (DiscoverShelfCardW + DiscoverShelfGap) - DiscoverShelfGap - viewW);
@@ -579,7 +497,7 @@ internal sealed partial class SpicaKgView
         if (Pressed(moreSt)) _state.Page = Page.RecommendedPlaylists;
     }
 
-    
+
     private static bool DrawDiscoverShelfArrow(ref Ui ui, int id, in Rect r, IconId icon, bool enabled)
     {
         var tok = ui.Theme.ResolvedTokens;
@@ -600,7 +518,7 @@ internal sealed partial class SpicaKgView
         return enabled && (st.Clicked || st.Activated);
     }
 
-    
+
     private void DrawDiscoverShelf(ref Ui ui, in Rect shelf, Playlist[] pls)
     {
         float maxOffset = DiscoverShelfMaxOffset(pls.Length, shelf.W);
@@ -619,68 +537,20 @@ internal sealed partial class SpicaKgView
         using (ui.Clip(shelf))
         {
             float cardY = shelf.Y + 4f;
+            var style = new PlaylistCard.CardStyle(8f, DiscoverShelfCover, 10f, 9f,
+                ShowPlays: true, ShowTags: false, ShowSongCount: false, ShowQuickPlay: true, HoverLift: -2f);
             for (int i = 0; i < pls.Length; i++)
             {
                 float cardX = shelf.X + i * (DiscoverShelfCardW + DiscoverShelfGap) - offset;
                 if (cardX + DiscoverShelfCardW < shelf.X || cardX > shelf.Right) continue;
-                DrawDiscoverPlaylistCard(ref ui, new Rect(cardX, cardY, DiscoverShelfCardW, DiscoverShelfCardH), pls[i], i);
+                PlaylistCard.DrawCard(ref ui, _ctx, _state, pls[i],
+                    new Rect(cardX, cardY, DiscoverShelfCardW, DiscoverShelfCardH),
+                    DiscoverIdBase + 100 + i, DiscoverIdBase + 200 + i, style);
             }
         }
     }
 
-    private void DrawDiscoverPlaylistCard(ref Ui ui, in Rect card, Playlist p, int index)
-    {
-        var tok = ui.Theme.ResolvedTokens;
-        bool light = SpicaKgTheme.IsLight;
-        int cardId = DiscoverIdBase + 100 + index;
-        var cardSt = ui.Action(cardId, card, focusRadius: 18f);
-        float hover = cardSt.HoverT;
-        var r = card.Offset(0f, -2f * hover);
-        if (hover > 0.01f)
-        {
-            if (light) ui.Shadow(r, 18f, tok.Card.Shadow.MultiplyAlpha(0.45f * hover));
-            Color hoverBg = light ? tok.Card.Background : tok.Nav.HoverBackground;
-            ui.Box(r, Fill(Color.Lerp(Color.Transparent, hoverBg, hover), 18f));
-        }
 
-        const float Pad = 8f;
-        const float CoverRadius = 14f;
-        var coverRect = new Rect(r.X + Pad, r.Y + Pad, DiscoverShelfCover, DiscoverShelfCover);
-        string coverKey = _ctx.PlaylistCoverSource(_state, p);
-        if (coverKey.Length > 0 && _ctx.Cover(coverKey, CoverRole.Card) is { } img) ui.Image(img, coverRect);
-        else PlaylistCard.DrawPlaceholder(ref ui, coverRect, p, CoverRadius);
-
-        if (p.Plays > 0)
-        {
-            float pw = ui.MeasureText($"{FormatCount(p.Plays)} 播放", SpicaKgTheme.ScaleFor(11f), 0f, bold: true) + 14f;
-            var pill = new Rect(coverRect.X + 8f, coverRect.Bottom - 28f, pw, 20f);
-            ui.Box(pill, Fill(Color.Black.WithAlpha(0.55f), 10f));
-            ui.Text($"{FormatCount(p.Plays)} 播放", pill, Txt(Color.White, 11f, bold: true, alignX: 0.5f));
-        }
-
-        float titleTop = coverRect.Bottom + 9f;
-        string title = p.Name.Replace('\n', ' ').Replace('\r', ' ');
-        string owner = p.Owner.Replace('\n', ' ').Replace('\r', ' ');
-        ui.TextFit(title, new Rect(r.X + 10f, titleTop, r.W - 20f, 19f), Txt(tok.Table.RowText, 13f, bold: true));
-        ui.TextFit(owner, new Rect(r.X + 10f, titleTop + 22f, r.W - 20f, 16f), Txt(tok.Table.SecondaryText, 12f));
-
-        var fab = new Rect(coverRect.Right - 44f, coverRect.Bottom - 44f, 36f, 36f);
-        using var fabPriority = ui.PriorityOver(cardId);
-        var fabSt = ui.Action(DiscoverIdBase + 200 + index, fab, focusRadius: 18f);
-        if (hover > 0.01f)
-        {
-            float scale = 0.9f + 0.1f * hover - 0.05f * fabSt.PressT + 0.06f * fabSt.HoverT;
-            using (ui.PushTransform(fab, scale))
-            {
-                ui.Box(fab, Fill(SpicaKgTheme.Accent.WithAlpha(hover), 18f));
-                ui.Icon(IconId.Play, fab.Center(15f, 15f), Color.White.WithAlpha(hover));
-            }
-        }
-        if (Pressed(fabSt)) _store.OpenPlaylist(p, play: true);
-        else if (Pressed(cardSt)) _store.OpenPlaylist(p);
-    }
-
-    
     private void DrawDiscoverRankCard(ref Ui ui, in Rect card, Rank rank, int j)
     {
         var s = _state;
@@ -734,7 +604,7 @@ internal sealed partial class SpicaKgView
                 if (rowSt.HoverT > 0.01f)
                     ui.Box(new Rect(row.X - 4f, row.Y, row.W + 8f, row.H),
                         Fill(Color.Lerp(Color.Transparent, tok.Nav.HoverBackground, rowSt.HoverT), 6f));
-                ui.Text($"{k + 1:00}", new Rect(row.X, row.Y, 18f, row.H),
+                ui.Text(DiscoverTrackLabels[k], new Rect(row.X, row.Y, 18f, row.H),
                     Txt(k == 0 ? tok.Nav.ActiveIndicator : tok.Nav.SectionText, 11f, bold: true));
                 ui.TextFit(song.Title, new Rect(row.X + 20f, row.Y, MathF.Max(0f, row.W - 20f), row.H),
                     Txt(tok.Table.SecondaryText, 12f));
@@ -757,8 +627,8 @@ internal sealed partial class SpicaKgView
         _rows = s.History;
         using (ui.Column(c.Inset(Pad, 18f, Pad, 12f), gap: SpicaKgTheme.Space.Md))
         {
-            
-            
+
+
             bool armed = ui.Context.Now - _historyArmedAt < 3.0;
             if (armed) ui.Context.RequestWakeAt(_historyArmedAt + 3.0);
             float actionsW = ButtonWidth(ref ui, "播放全部", IconId.Play) + SpicaKgTheme.Space.Sm
@@ -795,37 +665,26 @@ internal sealed partial class SpicaKgView
 
             DrawHistoryControls(ref ui);
 
-            
+
             Rect area = ui.Remaining();
             if (area.H <= 60f) return;
             int count = s.History.Count;
             bool empty = count == 0;
             float bandH = empty ? 0f : GroupBandH;
-            var band = new Rect(area.X, area.Y, area.W, bandH);
-            var table = new Rect(area.X, area.Y + bandH, area.W, area.H - bandH);
-
             _activeTable = _history;
-            _songTable.Configure(s, s.History, _playlistManage, _batchSelected);
-            _history.RowCount = count;
-            _history.ActiveRow = s.History.IndexOf(s.Playing);
-            _history.SelectedRow = s.History.Selected;
-            
-            SongTable.LayoutColumns(_history, table.W, playTime: true);
-            
-            _history.ScrollBarOutset = ScrollBarOutset;
-            ui.Table(_history, table);
-            if (empty)
-                ui.Text(s.HistoryTotal == 0 ? "还没有播放记录" : "没有匹配的歌曲", table.Slice(40f, 24f),
-                    Txt(tok.Nav.SectionText, 13f, alignX: 0.5f));
-            else
-                DrawHistoryBand(ref ui, band);
+            string emptyText = s.HistoryTotal == 0 ? "还没有播放记录" : "没有匹配的歌曲";
+            Rect table = _songTable.Draw(ref ui, _history, area, s, s.History, count,
+                s.History.IndexOf(s.Playing), s.History.Selected, emptyText,
+                allowAlbum: true, _playlistManage, _batchSelected,
+                playTime: true, bandHeight: bandH);
+            if (!empty) DrawHistoryBand(ref ui, new Rect(area.X, area.Y, area.W, bandH));
             SongTable.ForwardWheel(ref ui, c, table, _history);
         }
     }
 
     private const float GroupBandH = 34f;
 
-    
+
     private void DrawHistoryControls(ref Ui ui)
     {
         var s = _state;
@@ -849,7 +708,7 @@ internal sealed partial class SpicaKgView
         }
     }
 
-    
+
     private void DrawHistoryBand(ref Ui ui, in Rect band)
     {
         var s = _state;
@@ -861,7 +720,7 @@ internal sealed partial class SpicaKgView
         float push = 0f;
         if (group + 1 < s.HistoryGroupCount)
         {
-            
+
             float nextTop = s.HistoryGroupRow(group + 1) * rowH - _history.Scroll.Y;
             push = Math.Clamp(band.H - nextTop, 0f, band.H);
         }
@@ -878,7 +737,7 @@ internal sealed partial class SpicaKgView
         var s = _state;
         var tok = ui.Theme.ResolvedTokens;
         string label = s.HistoryGroupLabel(group);
-        
+
         float x = r.X + 22f;
         ui.Text(label, new Rect(x, r.Y, 240f, r.H), Txt(tok.BodyStrong.Color, 13f, bold: true));
         x += ui.MeasureText(label, SpicaKgTheme.ScaleFor(13f), 0f, bold: true) + 8f;
@@ -886,7 +745,7 @@ internal sealed partial class SpicaKgView
             tok.Chip.Background, Color.Transparent, tok.Nav.SectionText);
     }
 
-    
+
     private static bool DrawFilterSearch(ref Ui ui, in Rect box, string inputId, int focusAnimId, int clearId,
         ref string text, string placeholder)
     {
@@ -927,7 +786,7 @@ internal sealed partial class SpicaKgView
         using (ui.ScrollView("playlists", viewH, _playlistsContent, ScrollBarOutset)) { }
     }
 
-    
+
     private void DrawPlaylistsContent(ref Ui ui)
     {
         var s = _state;
@@ -935,7 +794,7 @@ internal sealed partial class SpicaKgView
         Rect area = ui.Context.VisibleRect;
         float x = area.X, w = area.W;
 
-        
+
         bool mine = _store.IsSignedIn && s.Mine.Length > 0;
         string title = mine ? "我创建的" : "推荐歌单";
         Playlist[] first = mine ? s.Mine : s.Playlists;
@@ -944,7 +803,7 @@ internal sealed partial class SpicaKgView
 
         ui.Line(18f);
 
-        
+
         if (fav.Length > 0)
         {
             using (ui.Header(SectionHead(40f, 10f)))
@@ -953,7 +812,7 @@ internal sealed partial class SpicaKgView
                 ui.Pill($"{fav.Length}", SectionBadge(tok.Nav.SectionText, tok.Chip.Background));
             }
             Rect favArea = ui.Line(PlaylistCard.GridHeight(fav.Length, w, cardH));
-            PlaylistCard.DrawGrid(ref ui, _ctx, s, fav, favArea, PageIdBase + 200);
+            PlaylistCard.DrawGrid(ref ui, _ctx, s, fav, favArea, PageIdBase + 200, PageIdBase + 1200);
             ui.Line(26f);
         }
 
@@ -967,7 +826,7 @@ internal sealed partial class SpicaKgView
                 var create = ui.Trailing(108f, 34f);
                 var createSt = ui.Action(PageIdBase + 2, create, focusRadius: 17f);
                 ui.Box(create, Outline(Color.Lerp(SpicaKgTheme.Surface2, SpicaKgTheme.Surface3, createSt.HoverT), tok.Chip.Border, 17f));
-                
+
                 ui.Icon(IconId.Add, create.Inset(14f, 8f, 0f, 0f).Take(18f, 18f), tok.Table.RowText);
                 ui.Text("新建歌单", create.Inset(38f, 0f, 6f, 0f), Txt(tok.Table.RowText, 13f, bold: true));
                 if (createSt.Clicked || createSt.Activated) StartCreatePlaylist(ref ui);
@@ -975,11 +834,11 @@ internal sealed partial class SpicaKgView
         }
 
         Rect firstArea = ui.Line(PlaylistCard.GridHeight(first.Length, w, cardH));
-        PlaylistCard.DrawGrid(ref ui, _ctx, s, first, firstArea, PageIdBase + 100);
+        PlaylistCard.DrawGrid(ref ui, _ctx, s, first, firstArea, PageIdBase + 100, PageIdBase + 1100);
         ui.Line(16f);
     }
 
-    
+
     private void DrawRecommendedPlaylists(ref Ui ui, in Rect c)
     {
         float viewH = ScrollViewHeight(c);
@@ -994,13 +853,10 @@ internal sealed partial class SpicaKgView
         Rect area = ui.Context.VisibleRect;
         float w = area.W;
 
-        RebuildRecommendedTags(ref ui, s, w);
-        if (s.RecommendedTag.Length > 0 && !_recommendedTags.Contains(s.RecommendedTag))
-            s.RecommendedTag = "";
-        RebuildRecommendedVisible(s);
-        SyncRecommendedRecords(s);
+        var tags = _store.RecommendedTags(s);
+        var visible = _store.RecommendedPlaylists(s);
+        LayoutRecommendedTags(ref ui, tags, w);
 
-        var visible = _recommendedVisible;
         int total = s.Playlists.Length;
         string keyword = s.RecommendedFilter.Trim();
         bool filtering = keyword.Length > 0 || s.RecommendedTag.Length > 0;
@@ -1009,12 +865,23 @@ internal sealed partial class SpicaKgView
         Rect head = ui.Line(48f);
         ui.TextFit("推荐歌单", new Rect(head.X, head.Y, head.W, 30f),
             Txt(tok.BodyStrong.Color, 22f, bold: true, letterSpacing: 0.2f));
-        string subtitle = total == 0
-            ? "发现更多好歌单"
-            : filtering
-                ? $"筛选后 {visible.Length} / {total} 个歌单"
-                : $"根据你的口味推荐 · 共 {total} 个歌单";
-        ui.TextFit(subtitle, new Rect(head.X, head.Y + 29f, head.W, 18f),
+        var subtitleBuffer = new TextBuffer(ui.Context, 64);
+        if (total == 0) subtitleBuffer.Append("发现更多好歌单");
+        else if (filtering)
+        {
+            subtitleBuffer.Append("筛选后 ");
+            subtitleBuffer.Append(visible.Length);
+            subtitleBuffer.Append(" / ");
+            subtitleBuffer.Append(total);
+            subtitleBuffer.Append(" 个歌单");
+        }
+        else
+        {
+            subtitleBuffer.Append("根据你的口味推荐 · 共 ");
+            subtitleBuffer.Append(total);
+            subtitleBuffer.Append(" 个歌单");
+        }
+        ui.TextFit(subtitleBuffer.Text, new Rect(head.X, head.Y + 29f, head.W, 18f),
             Txt(tok.Nav.SectionText, 12f));
 
         ui.Line(12f);
@@ -1071,55 +938,28 @@ internal sealed partial class SpicaKgView
         {
             float cardH = PlaylistCard.CardHeight(w);
             Rect grid = ui.Line(PlaylistCard.GridHeight(visible.Length, w, cardH));
-            PlaylistCard.DrawRecommendedGrid(ref ui, _ctx, s, visible, grid,
-                RecommendedIdBase + 1000, RecommendedIdBase + 5000);
+            PlaylistCard.DrawGrid(ref ui, _ctx, s, visible, grid,
+                RecommendedIdBase + 1000, RecommendedIdBase + 5000, recommended: true);
         }
         ui.Line(16f);
     }
 
-    private void RebuildRecommendedTags(ref Ui ui, PlayerState s, float width)
+    private void LayoutRecommendedTags(ref Ui ui, string[] tags, float width)
     {
-        if (ReferenceEquals(_recommendedTagSource, s.Playlists)
+        if (ReferenceEquals(_recommendedTagSource, tags)
             && MathF.Abs(_recommendedTagWidth - width) < 0.5f)
             return;
-        _recommendedTagSource = s.Playlists;
+        _recommendedTagSource = tags;
         _recommendedTagWidth = width;
-        _recommendedTags.Clear();
-
-        if (s.Playlists.Length > 0)
-        {
-            var counts = new Dictionary<string, int>(StringComparer.Ordinal);
-            for (int i = 0; i < s.Playlists.Length; i++)
-            {
-                var tags = s.Playlists[i].Tags;
-                for (int j = 0; j < tags.Length; j++)
-                {
-                    string tag = tags[j];
-                    if (tag.Length == 0) continue;
-                    counts.TryGetValue(tag, out int n);
-                    counts[tag] = n + 1;
-                }
-            }
-
-            var ranked = new List<KeyValuePair<string, int>>(counts);
-            ranked.Sort(static (a, b) =>
-            {
-                int byCount = b.Value.CompareTo(a.Value);
-                return byCount != 0 ? byCount : string.CompareOrdinal(a.Key, b.Key);
-            });
-            int take = Math.Min(RecommendedTagLimit, ranked.Count);
-            for (int i = 0; i < take; i++) _recommendedTags.Add(ranked[i].Key);
-        }
-
         _recommendedTagPills.Clear();
         _recommendedTagsHeight = 0f;
-        if (_recommendedTags.Count == 0) return;
+        if (tags.Length == 0) return;
 
         float x = 0f, y = 0f;
         float scale = SpicaKgTheme.ScaleFor(12f);
         PlaceRecommendedTagPill(ref ui, width, scale, "全部", ref x, ref y);
-        for (int i = 0; i < _recommendedTags.Count; i++)
-            PlaceRecommendedTagPill(ref ui, width, scale, _recommendedTags[i], ref x, ref y);
+        for (int i = 0; i < tags.Length; i++)
+            PlaceRecommendedTagPill(ref ui, width, scale, tags[i], ref x, ref y);
         _recommendedTagsHeight = y + RecommendedTagH;
     }
 
@@ -1134,80 +974,6 @@ internal sealed partial class SpicaKgView
         }
         _recommendedTagPills.Add(new RecommendedTagPill(label, x, y, pillW));
         x += pillW + RecommendedTagGapX;
-    }
-
-    private void RebuildRecommendedVisible(PlayerState s)
-    {
-        if (ReferenceEquals(_recommendedViewSource, s.Playlists)
-            && _recommendedViewSort == s.RecommendedSort
-            && string.Equals(_recommendedViewFilter, s.RecommendedFilter, StringComparison.Ordinal)
-            && string.Equals(_recommendedViewTag, s.RecommendedTag, StringComparison.Ordinal))
-            return;
-        _recommendedViewSource = s.Playlists;
-        _recommendedViewSort = s.RecommendedSort;
-        _recommendedViewFilter = s.RecommendedFilter;
-        _recommendedViewTag = s.RecommendedTag;
-
-        string keyword = s.RecommendedFilter.Trim();
-        string tag = s.RecommendedTag;
-        var items = new List<(Playlist Playlist, int Index)>(s.Playlists.Length);
-        for (int i = 0; i < s.Playlists.Length; i++)
-        {
-            var p = s.Playlists[i];
-            if (tag.Length > 0 && !HasPlaylistTag(p.Tags, tag)) continue;
-            if (keyword.Length > 0 && !PlaylistMatches(p, keyword)) continue;
-            items.Add((p, i));
-        }
-
-        if (s.RecommendedSort != 0 && items.Count > 1)
-        {
-            int sort = s.RecommendedSort;
-            items.Sort((a, b) =>
-            {
-                int primary = sort switch
-                {
-                    1 => b.Playlist.Plays.CompareTo(a.Playlist.Plays),
-                    2 => b.Playlist.Favorites.CompareTo(a.Playlist.Favorites),
-                    _ => 0,
-                };
-                return primary != 0 ? primary : a.Index.CompareTo(b.Index);
-            });
-        }
-
-        var next = new Playlist[items.Count];
-        var nextIndices = new int[items.Count];
-        for (int i = 0; i < next.Length; i++)
-        {
-            next[i] = items[i].Playlist;
-            nextIndices[i] = items[i].Index;
-        }
-        _recommendedVisible = next;
-        _recommendedVisibleIndices = nextIndices;
-    }
-
-    private void SyncRecommendedRecords(PlayerState s)
-    {
-        for (int i = 0; i < _recommendedVisibleIndices.Length; i++)
-        {
-            var p = s.Playlists[_recommendedVisibleIndices[i]];
-            if (!ReferenceEquals(_recommendedVisible[i], p)) _recommendedVisible[i] = p;
-        }
-    }
-
-    private static bool HasPlaylistTag(string[] tags, string tag)
-    {
-        for (int i = 0; i < tags.Length; i++)
-            if (string.Equals(tags[i], tag, StringComparison.Ordinal)) return true;
-        return false;
-    }
-
-    private static bool PlaylistMatches(Playlist p, string keyword)
-    {
-        if (p.Name.Contains(keyword, StringComparison.OrdinalIgnoreCase)) return true;
-        if (p.Owner.Contains(keyword, StringComparison.OrdinalIgnoreCase)) return true;
-        for (int i = 0; i < p.Tags.Length; i++)
-            if (p.Tags[i].Contains(keyword, StringComparison.OrdinalIgnoreCase)) return true;
-        return false;
     }
 
     private static bool DrawRecommendedTagPill(ref Ui ui, int id, in Rect r, string label, bool selected)
@@ -1247,7 +1013,7 @@ internal sealed partial class SpicaKgView
         }
     }
 
-    
+
 
     private void DrawSearch(ref Ui ui, in Rect c)
     {
@@ -1277,7 +1043,7 @@ internal sealed partial class SpicaKgView
                 {
                     if (Pressed(ui.SoftButton(PageIdBase + 20, "播放全部", IconId.Play, height: SpicaKgTheme.Size.Inline)))
                     {
-                        if (s.SearchResults.Count > 0) _store.PlayAll(s.SearchResults.Tracks, SearchSourceLabel(s));
+                        if (s.SearchResults.Count > 0) _store.PlayAll(s.SearchResults.Tracks, s.SearchSourceLabel);
                         else ui.Notice("没有可播放的歌曲");
                     }
                     if (Pressed(ui.SoftButton(PageIdBase + 21, "加入队列", IconId.Queue, height: SpicaKgTheme.Size.Inline)))
@@ -1341,9 +1107,9 @@ internal sealed partial class SpicaKgView
                     Fill(Color.Lerp(Color.Transparent, tok.Nav.HoverBackground, st.HoverT), 12f));
             var cover = new Rect(row.X + 8f, row.Y + 10f, 56f, 56f);
             PlaylistCard.DrawCover(ref ui, _ctx, s, cover, p, CoverRole.Thumb, SpicaKgTheme.Radius.Md);
-            ui.TextFit(SingleLine(p.Name), new Rect(row.X + 76f, row.Y + 14f, MathF.Max(80f, row.W - 90f), 22f),
+            ui.TextFit(Kit.SingleLine(p.Name), new Rect(row.X + 76f, row.Y + 14f, MathF.Max(80f, row.W - 90f), 22f),
                 Txt(tok.BodyStrong.Color, 14f, bold: true));
-            ui.TextFit(SingleLine(p.Owner), new Rect(row.X + 76f, row.Y + 40f, MathF.Max(80f, row.W - 90f), 18f),
+            ui.TextFit(Kit.SingleLine(p.Owner), new Rect(row.X + 76f, row.Y + 40f, MathF.Max(80f, row.W - 90f), 18f),
                 Txt(tok.Table.SecondaryText, 12f));
             if (st.Clicked || st.Activated) _store.OpenPlaylist(p);
         }
@@ -1365,14 +1131,14 @@ internal sealed partial class SpicaKgView
             var cover = new Rect(row.X + 8f, row.Y + 10f, 56f, 56f);
             if (a.Cover.Length > 0 && _ctx.Cover(a.Cover, CoverRole.Thumb) is { } img) ui.Image(img, cover);
             else ui.Box(cover, Fill(SpicaKgTheme.Surface3, SpicaKgTheme.Radius.Md));
-            ui.TextFit(SingleLine(a.Name), new Rect(row.X + 76f, row.Y + 14f, MathF.Max(80f, row.W - 90f), 22f),
+            ui.TextFit(Kit.SingleLine(a.Name), new Rect(row.X + 76f, row.Y + 14f, MathF.Max(80f, row.W - 90f), 22f),
                 Txt(tok.BodyStrong.Color, 14f, bold: true));
             if (a.PublishDate.Length > 0)
-                ui.TextFit($"{SingleLine(a.Artist)} · {a.PublishDate}",
+                ui.TextFit($"{Kit.SingleLine(a.Artist)} · {a.PublishDate}",
                     new Rect(row.X + 76f, row.Y + 40f, MathF.Max(80f, row.W - 90f), 18f),
                     Txt(tok.Table.SecondaryText, 12f));
             else
-                ui.TextFit(SingleLine(a.Artist), new Rect(row.X + 76f, row.Y + 40f, MathF.Max(80f, row.W - 90f), 18f),
+                ui.TextFit(Kit.SingleLine(a.Artist), new Rect(row.X + 76f, row.Y + 40f, MathF.Max(80f, row.W - 90f), 18f),
                     Txt(tok.Table.SecondaryText, 12f));
             if (st.Clicked || st.Activated) _store.OpenAlbum(a.Id);
         }
@@ -1397,7 +1163,7 @@ internal sealed partial class SpicaKgView
                 using (ui.ClipRounded(avatar, 28f)) ui.Image(img, avatar);
             }
             else ui.Box(avatar, Fill(SpicaKgTheme.Surface3, 28f));
-            ui.TextFit(SingleLine(a.Name), new Rect(row.X + 76f, row.Y + 14f, MathF.Max(80f, row.W - 90f), 22f),
+            ui.TextFit(Kit.SingleLine(a.Name), new Rect(row.X + 76f, row.Y + 14f, MathF.Max(80f, row.W - 90f), 22f),
                 Txt(tok.BodyStrong.Color, 14f, bold: true));
             ui.TextFit("歌手", new Rect(row.X + 76f, row.Y + 40f, MathF.Max(80f, row.W - 90f), 18f),
                 Txt(tok.Table.SecondaryText, 12f));
@@ -1405,7 +1171,7 @@ internal sealed partial class SpicaKgView
         }
     }
 
-    
+
 
     private void DrawPlaylist(ref Ui ui, in Rect c)
     {
@@ -1421,7 +1187,7 @@ internal sealed partial class SpicaKgView
         }
         using (ui.Column(c.Inset(Pad, 18f, Pad, 12f), gap: SpicaKgTheme.Space.Md))
         {
-            
+
             const float HeadH = 124f;
             const float ActionW = 180f;
             Span<Rect> cells = stackalloc Rect[3];
@@ -1438,7 +1204,7 @@ internal sealed partial class SpicaKgView
                 ui.Line(4f);
                 using (ui.Row(gap: SpicaKgTheme.Space.Sm))
                 {
-                    ui.TextLine(SingleLine(p?.Owner ?? ""), 13f, tok.Table.SecondaryText, SpicaKgTheme.Size.Inline);
+                    ui.TextLine(Kit.SingleLine(p?.Owner ?? ""), 13f, tok.Table.SecondaryText, SpicaKgTheme.Size.Inline);
                     if (!s.PlaylistLoading)
                     {
                         if (s.PlaylistFilter.Trim().Length > 0)
@@ -1462,7 +1228,7 @@ internal sealed partial class SpicaKgView
             {
                 if (Pressed(ui.PrimaryButton(PageIdBase + 30, "播放全部", IconId.Play)))
                 {
-                    if (s.PlaylistSongs.Count > 0) _store.PlayAll(s.PlaylistSongs.Tracks, PlaylistSourceLabel(s));
+                    if (s.PlaylistSongs.Count > 0) _store.PlayAll(s.PlaylistSongs.Tracks, s.PlaylistSourceLabel);
                     else ui.Notice("没有可播放的歌曲");
                 }
                 if (owned && p is not null)
@@ -1481,14 +1247,14 @@ internal sealed partial class SpicaKgView
                                 _playlistManage = true;
                                 _managePlaylistId = p.Id;
                                 _batchSelected.Clear();
-                                _songMenuOpen = false;
+                                if (_overlay == Overlay.SongMenu) CloseOverlay();
                             }
                         }
                         if (Pressed(ui.SoftButton(PageIdBase + 32, "删除", height: 34f)))
                             StartDeletePlaylist(ref ui, p);
                     }
                 }
-                
+
                 if (p is not null && p.Name != "我喜欢" && (!owned || s.IsFavorite(p)))
                 {
                     bool fav = s.IsFavorite(p);
@@ -1610,12 +1376,11 @@ internal sealed partial class SpicaKgView
         return st;
     }
 
-    
+
 
     private const float FmRowH = 48f;
     private const int FmCoverId = PageIdBase + 60;
     private const int FmPlayId = PageIdBase + 61;
-    private const int FmDislikeId = PageIdBase + 62;
     private const int FmRefreshId = PageIdBase + 63;
     private const int FmStationIdBase = PageIdBase + 64;
     private const int FmRowIdBase = PageIdBase + 70;
@@ -1623,7 +1388,7 @@ internal sealed partial class SpicaKgView
     private const int FmSwapFadeId = AnimIdBase + 430;
     private const int FmCoverFadeId = AnimIdBase + 431;
 
-    
+
     private void DrawFmContent(ref Ui ui)
     {
         var s = _state;
@@ -1631,7 +1396,7 @@ internal sealed partial class SpicaKgView
         var songs = s.FmSongs;
         bool compact = ui.Context.SizeClass == SizeClass.Compact;
         bool wide = ui.Context.SizeClass == SizeClass.Wide;
-        
+
         Rect area = ui.Context.VisibleRect;
         float w = area.W;
         int mode = Math.Clamp(s.FmMode, 0, FmModeLabels.Length - 1);
@@ -1649,14 +1414,22 @@ internal sealed partial class SpicaKgView
             var metaStyle = Txt(tok.Nav.SectionText, 12f);
             if (s.FmLoading) ui.TextFit(_fmLoadingNote, metaRect, metaStyle);
             else if (s.FmError is { } fmError) ui.TextFit(fmError, metaRect, Txt(ui.Theme.Palette.Danger, 12f));
-            else ui.TextFit($"{FmModeLabels[mode]}频道 · {songs.Count} 首推荐", metaRect, metaStyle);
+            else
+            {
+                var meta = new TextBuffer(ui.Context, 48);
+                meta.Append(FmModeLabels[mode]);
+                meta.Append("频道 · ");
+                meta.Append(songs.Count);
+                meta.Append(" 首推荐");
+                ui.TextFit(meta.Text, metaRect, metaStyle);
+            }
         }
         ui.Line(10f);
 
         float heroH = wide ? 216f : 200f;
         float stationW = compact ? 248f : wide ? 300f : 292f;
         float topGap = compact ? 14f : 16f;
-        
+
         float infoLeft = compact ? 178f : wide ? 228f : 212f;
         float infoRightInset = compact ? 16f : wide ? 24f : 20f;
         float minInfoW = compact ? 288f : 300f;
@@ -1684,11 +1457,8 @@ internal sealed partial class SpicaKgView
         ui.Text("本次推荐", sectionHead.Take(secTitleW, 24f), Txt(tok.BodyStrong.Color, 18f, bold: true, letterSpacing: 0.2f));
         if (songs.Count > 0)
         {
-            string countLabel = CountChip(songs.Count);
-            float pillW = ui.MeasureText(countLabel, SpicaKgTheme.ScaleFor(11f), 0f, bold: true) + 14f;
-            var pill = new Rect(sectionHead.X + secTitleW + 8f, sectionHead.CenterY - 9f, pillW, 18f);
-            ui.Box(pill, Fill(tok.Chip.Background, 9f));
-            ui.Text(countLabel, pill, Txt(tok.Chip.Text, 11f, bold: true, alignX: 0.5f));
+            DrawBadge(ref ui, CountChip(songs.Count), sectionHead.X + secTitleW + 8f, sectionHead.CenterY - 9f,
+                tok.Chip.Background, Color.Transparent, tok.Chip.Text);
         }
         ui.Line(8f);
 
@@ -1738,7 +1508,7 @@ internal sealed partial class SpicaKgView
         }
     }
 
-    
+
     private void DrawFmHero(ref Ui ui, in Rect hero, int featuredTrack, int pos, int count, int activeIndex)
     {
         var s = _state;
@@ -1749,32 +1519,30 @@ internal sealed partial class SpicaKgView
         bool hasSong = (uint)featuredTrack < (uint)s.SongCount;
         Song? song = hasSong ? s[featuredTrack] : null;
         bool inFm = activeIndex >= 0;
-
         string coverKey = song is not null ? song.Cover : "";
         var cover = hasSong && coverKey.Length > 0 ? _ctx.Cover(coverKey, CoverRole.Hero) : null;
-        var wash = HeroWash(coverKey);
-        Color bgA = ui.AnimColor(FmWashBase + 0, wash.BgA, 0.20f);
-        Color bgB = ui.AnimColor(FmWashBase + 1, wash.BgB, 0.20f);
-        Color glowTop = ui.AnimColor(FmWashBase + 2, wash.GlowTop, 0.20f);
-        Color glowSide = ui.AnimColor(FmWashBase + 3, wash.GlowSide, 0.20f);
+        var wash = HeroView.Wash(_assets, coverKey);
+        var surface = HeroView.DrawSurface(ref ui, hero, FmWashBase, light, wash, SpicaKgTheme.Radius.Hero);
         var tone = ColorTone.OnMedia(wash.BgB);
-        var ink = tone.Ink;
-        var dim = tone.InkDim;
-        var faint = tone.InkFaint;
-
         float swap = ui.KeyFade(FmSwapFadeId, hasSong ? featuredTrack : -1, 0.28f);
+        string primaryLabel = busy ? "更新中" : inFm ? (s.IsPlaying ? "暂停" : "继续播放") : "开始收听";
 
-        const float Radius = SpicaKgTheme.Radius.Hero;
-        ui.Shadow(hero, Radius, light ? new Color(18, 22, 34, 30) : new Color(0, 0, 0, 80));
-        using (ui.ClipRounded(hero, Radius))
-        {
-            ui.GradientRect(hero, Gradient.Diagonal(bgA, bgB));
-            ui.GlowEllipse(hero.X + hero.W * 0.88f, hero.Y - hero.H * 0.18f,
-                hero.W * 0.39f, hero.H * 0.93f, glowTop);
-            ui.GlowEllipse(hero.X, hero.Y + hero.H * 1.12f,
-                hero.W * 0.37f, hero.H * 0.875f, glowSide);
-        }
+        DrawFmHeroCover(ref ui, hero, cover, coverKey, featuredTrack, hasSong, busy, inFm, compact, wide, light,
+            surface.BgA, surface.BgB, tone.InkDim, primaryLabel);
 
+        float infoLeft = hero.X + (compact ? 178f : wide ? 228f : 212f);
+        float infoRightInset = compact ? 16f : wide ? 24f : 20f;
+        var info = new Rect(infoLeft, hero.Y + 16f,
+            MathF.Max(0f, hero.Right - infoRightInset - infoLeft), hero.H - 32f);
+        DrawFmHeroInfo(ref ui, info, s, song, pos, count, busy, hasSong, inFm, compact, wide, swap,
+            tone.Ink, tone.InkDim, tone.InkFaint, tone.ChipFill, tone.ChipBorder);
+        DrawFmHeroActions(ref ui, info, inFm, busy, light, tone.Ink, primaryLabel);
+    }
+
+    private void DrawFmHeroCover(ref Ui ui, in Rect hero, AtlasRect? cover, string coverKey, int featuredTrack,
+        bool hasSong, bool busy, bool inFm, bool compact, bool wide, bool light,
+        in Color bgA, in Color bgB, in Color dim, string primaryLabel)
+    {
         float coverSize = compact ? 148f : wide ? 184f : 168f;
         float coverPad = compact ? 14f : 16f;
         var coverRect = new Rect(hero.X + coverPad, hero.Y + coverPad, coverSize, coverSize);
@@ -1783,19 +1551,7 @@ internal sealed partial class SpicaKgView
         ui.Shadow(coverRect, coverRadius, light ? new Color(18, 22, 34, 64) : new Color(0, 0, 0, 110));
         bool coverFading = ui.CrossFadeImage(FmCoverFadeId, coverRect, cover, hasSong ? WidgetId.Hash(coverKey) : 0, 0.32f);
         if (!coverFading && cover is null)
-        {
-            // 用不透明渐变填充占位封面，避免亮色模式下只透出阴影中心的灰色方块。
-            Color coverFrom = Color.Lerp(bgA, Color.White, 0.12f);
-            Color coverTo = Color.Lerp(bgB, light ? new Color(30, 30, 34) : Color.Black, light ? 0.04f : 0.12f);
-            ui.Box(coverRect, new BoxStyle
-            {
-                Gradient = Gradient.Diagonal(coverFrom, coverTo),
-                Border = Color.Transparent, BorderWidth = 0f, Radius = coverRadius, Padding = 0f,
-            });
-            ui.Icon(IconId.Music, coverRect.Center(38f, 38f), dim);
-        }
-
-        string primaryLabel = busy ? "更新中" : inFm ? (s.IsPlaying ? "暂停" : "继续播放") : "开始收听";
+            HeroView.DrawCoverPlaceholder(ref ui, coverRect, coverRadius, bgA, bgB, light, dim, 38f);
         if (!busy && coverSt.HoverT > 0.01f)
         {
             ui.Box(coverRect, Fill(Color.Black.WithAlpha(0.44f * coverSt.HoverT), coverRadius));
@@ -1804,21 +1560,19 @@ internal sealed partial class SpicaKgView
         }
         ui.Box(coverRect, Outline(Color.Transparent,
             light ? Color.White.WithAlpha(0.35f) : Color.White.WithAlpha(0.10f), coverRadius));
-        if (!busy && (coverSt.Clicked || coverSt.Activated)) ToggleFmPlayback(inFm);
+        if (!busy && Pressed(coverSt)) ToggleFmPlayback(inFm);
+    }
 
-        float infoLeft = hero.X + (compact ? 178f : wide ? 228f : 212f);
-        float infoRightInset = compact ? 16f : wide ? 24f : 20f;
-        var info = new Rect(infoLeft, hero.Y + 16f,
-            MathF.Max(0f, hero.Right - infoRightInset - infoLeft), hero.H - 32f);
-
+    private void DrawFmHeroInfo(ref Ui ui, in Rect info, PlayerState s, Song? song, int pos, int count,
+        bool busy, bool hasSong, bool inFm, bool compact, bool wide, float swap,
+        in Color ink, in Color dim, in Color faint, in Color chipFill, in Color chipBorder)
+    {
         using (ui.PushOpacity(swap))
         {
             float tagW = ui.MeasureText("PRIVATE FM", SpicaKgTheme.ScaleFor(11f), 0.3f, bold: true) + 16f;
             var tagRect = new Rect(info.X, info.Y, tagW, 19f);
-            ui.Box(tagRect, Outline(tone.ChipFill, tone.ChipBorder, 10f));
+            ui.Box(tagRect, Outline(chipFill, chipBorder, 10f));
             ui.Text("PRIVATE FM", tagRect, Txt(dim, 11f, bold: true, alignX: 0.5f, letterSpacing: 0.3f));
-
-            
             float dotCx = tagRect.Right + 11f;
             float dotCy = info.Y + 9.5f;
             bool live = !busy && inFm && s.IsPlaying;
@@ -1832,7 +1586,6 @@ internal sealed partial class SpicaKgView
                 ui.Context.RequestWakeAt(now + 1.0 / 60.0);
             }
             ui.FillCircle(dotCx, dotCy, 3f, dotInk);
-
             if (busy)
             {
                 float textX = tagRect.Right + 20f;
@@ -1842,7 +1595,7 @@ internal sealed partial class SpicaKgView
             else if (hasSong)
             {
                 float indexX = tagRect.Right + 22f;
-                ui.Text($"{pos + 1:00} / {count:00}", new Rect(indexX, info.Y, MathF.Max(0f, info.Right - indexX), 19f),
+                ui.TextFit(Kit.PositionLabel(pos + 1, count), new Rect(indexX, info.Y, MathF.Max(0f, info.Right - indexX), 19f),
                     Txt(faint, 11f, bold: true, letterSpacing: 0.9f));
             }
 
@@ -1855,34 +1608,32 @@ internal sealed partial class SpicaKgView
             if (song is not null)
             {
                 float subY = titleY + titleH + (compact ? 2f : 3f);
-                ui.TextFit($"{song.Artist} · {song.Album}", new Rect(info.X, subY, info.W, 17f), Txt(dim, 12f));
+                var sub = new TextBuffer(ui.Context, song.Artist.Length + song.Album.Length + 8);
+                sub.Append(song.Artist);
+                sub.Append(" · ");
+                sub.Append(song.Album);
+                ui.TextFit(sub.Text, new Rect(info.X, subY, info.W, 17f), Txt(dim, 12f));
             }
         }
+    }
 
-        
+    private void DrawFmHeroActions(ref Ui ui, in Rect info, bool inFm, bool busy, bool light, in Color ink,
+        string primaryLabel)
+    {
         const float BtnH = 34f;
         float primaryW = MathF.Max(94f, ui.MeasureText(primaryLabel, SpicaKgTheme.ScaleFor(13f), 0f, bold: true) + 32f);
         float refreshW = MathF.Max(74f, ui.MeasureText("换一批", SpicaKgTheme.ScaleFor(13f), 0f, bold: true) + 28f);
-        float dislikeW = MathF.Max(74f, ui.MeasureText("不喜欢", SpicaKgTheme.ScaleFor(13f), 0f, bold: true) + 28f);
         float btnY = info.Bottom - BtnH;
         var primaryRect = new Rect(info.Right - primaryW, btnY, primaryW, BtnH);
         var refreshRect = new Rect(primaryRect.X - 8f - refreshW, btnY, refreshW, BtnH);
-        var dislikeRect = new Rect(refreshRect.X - 8f - dislikeW, btnY, dislikeW, BtnH);
 
-        bool canDislike = !busy && inFm;
-        bool dislikeClicked = DrawFmGhostButton(ref ui, FmDislikeId, dislikeRect, "不喜欢", canDislike, danger: true, light, ink);
-        bool refreshClicked = DrawFmGhostButton(ref ui, FmRefreshId, refreshRect, "换一批", !busy, danger: false, light, ink);
-        bool playClicked = DrawFmPrimaryButton(ref ui, primaryRect, primaryLabel, !busy, light);
+        bool refreshClicked = DrawFmGhostButton(ref ui, FmRefreshId, refreshRect, "换一批", !busy, light, ink);
+        bool playClicked = Pressed(Kit.HeroButton(ref ui, FmPlayId, primaryRect, primaryLabel, enabled: !busy));
         if (playClicked) ToggleFmPlayback(inFm);
         if (refreshClicked)
         {
             _fmLoadingNote = "正在换一批…";
             _store.RefreshPersonalFm();
-        }
-        if (dislikeClicked)
-        {
-            _fmLoadingNote = "已收到反馈，正在换一批…";
-            _store.DislikePersonalFm();
         }
     }
 
@@ -1892,7 +1643,7 @@ internal sealed partial class SpicaKgView
         else _store.PlayPersonalFm();
     }
 
-    
+
     private void DrawFmStations(ref Ui ui, in Rect r, bool horizontal)
     {
         var s = _state;
@@ -1953,7 +1704,7 @@ internal sealed partial class SpicaKgView
         }
     }
 
-    
+
     private void DrawFmRow(ref Ui ui, in Rect row, int index, int track, Song song, bool active, bool enabled)
     {
         var s = _state;
@@ -1992,7 +1743,7 @@ internal sealed partial class SpicaKgView
             PlayingBars(ref ui, numX + numW * 0.5f, cy, tok.Nav.ActiveIndicator, s.IsPlaying,
                 width: 2.5f, step: 4f, minH: 4f, maxH: 12f);
         else
-            ui.Text($"{index + 1:00}", new Rect(numX, row.Y, numW, row.H),
+            ui.Text(Kit.TwoDigitLabel(index + 1), new Rect(numX, row.Y, numW, row.H),
                 Txt(tok.Table.IndexText, 11f, bold: true, alignX: 0.5f, letterSpacing: 0.2f));
 
         var coverRect = new Rect(coverX, cy - CoverSize * 0.5f, CoverSize, CoverSize);
@@ -2002,22 +1753,24 @@ internal sealed partial class SpicaKgView
         float titleY = cy - 17.5f;
         float titleRoom = MathF.Max(0f, titleW);
         float titleFull = ui.MeasureText(song.Title, SpicaKgTheme.ScaleFor(13f));
-        float badgeW = BadgeWidth(ref ui, song.Quality);
-        if (song.Vip) badgeW += 6f + BadgeWidth(ref ui, "VIP");
+        float qualityBadgeW = BadgeWidth(ref ui, song.Quality);
+        float vipBadgeW = song.Vip ? BadgeWidth(ref ui, "VIP") : 0f;
+        float badgeW = qualityBadgeW + (song.Vip ? 6f + vipBadgeW : 0f);
         float titleMax = MathF.Max(titleRoom * 0.6f, titleRoom - badgeW - 8f);
         ui.TextFit(song.Title, new Rect(titleX, titleY, MathF.Min(titleMax, titleRoom), 19f),
             Txt(active ? tok.Nav.ActiveIndicator : tok.Table.RowText, 13f, bold: active));
         float bx = titleX + MathF.Min(titleFull, titleMax) + 8f;
-        if (song.Quality.Length > 0 && bx + BadgeWidth(ref ui, song.Quality) <= titleX + titleRoom)
+        if (song.Quality.Length > 0 && bx + qualityBadgeW <= titleX + titleRoom)
         {
             bool hiRes = string.Equals(song.Quality, "Hi-Res", StringComparison.OrdinalIgnoreCase);
             bx += DrawBadge(ref ui, song.Quality, bx, titleY + 0.5f,
                 hiRes ? SpicaKgTheme.CyanFill : tok.Chip.Background,
                 hiRes ? SpicaKgTheme.CyanRim : Color.Transparent,
-                hiRes ? SpicaKgTheme.Cyan : tok.Chip.Text) + 6f;
+                hiRes ? SpicaKgTheme.Cyan : tok.Chip.Text, qualityBadgeW) + 6f;
         }
-        if (song.Vip && bx + BadgeWidth(ref ui, "VIP") <= titleX + titleRoom)
-            DrawBadge(ref ui, "VIP", bx, titleY + 0.5f, SpicaKgTheme.GoldFill, SpicaKgTheme.GoldRim, SpicaKgTheme.Gold);
+        if (song.Vip && bx + vipBadgeW <= titleX + titleRoom)
+            DrawBadge(ref ui, "VIP", bx, titleY + 0.5f, SpicaKgTheme.GoldFill, SpicaKgTheme.GoldRim,
+                SpicaKgTheme.Gold, vipBadgeW);
         ui.TextFit(song.Artist, new Rect(titleX, titleY + 20f, titleRoom, 15f), Txt(tok.Table.SecondaryText, 12f));
         ui.TextFit(song.Album, new Rect(albumX, cy - 9f, albumW, 18f), Txt(tok.Table.SecondaryText, 12f));
         ui.TextTime(song.Duration, new Rect(durX, cy - 9f, MathF.Max(0f, durW - 4f), 18f),
@@ -2026,7 +1779,7 @@ internal sealed partial class SpicaKgView
         if (!enabled) return;
         using var priority = ui.PriorityOver(rowId);
 
-        
+
         if (rowSt.HoverT > 0.01f)
         {
             ui.Box(coverRect, Fill(Color.Black.WithAlpha(0.45f * rowSt.HoverT), 9f));
@@ -2084,57 +1837,23 @@ internal sealed partial class SpicaKgView
         else _store.Play(track);
     }
 
-    private static bool DrawFmPrimaryButton(ref Ui ui, in Rect r, string label, bool enabled, bool light)
-    {
-        Color ink = light ? Color.White : new Color(21, 21, 25);
-        if (!enabled)
-        {
-            Color bgOff = (light ? new Color(30, 30, 34) : Color.White).MultiplyAlpha(0.38f);
-            ui.Box(r, Fill(bgOff, r.H * 0.5f));
-            ui.Text(label, r, Txt(ink.MultiplyAlpha(0.38f), 13f, bold: true, alignX: 0.5f));
-            return false;
-        }
-        var st = ui.Action(FmPlayId, r, focusRadius: r.H * 0.5f);
-        using (ui.PushTransform(r, 1f - 0.035f * st.PressT))
-        {
-            var bg = light
-                ? Color.Lerp(new Color(30, 30, 34), new Color(48, 48, 54), st.HoverT)
-                : Color.Lerp(Color.White, new Color(237, 237, 242), st.HoverT);
-            ui.Box(r, Fill(bg, r.H * 0.5f));
-            ui.Text(label, r, Txt(ink, 13f, bold: true, alignX: 0.5f));
-        }
-        return st.Clicked || st.Activated;
-    }
-
-    private static bool DrawFmGhostButton(ref Ui ui, int id, in Rect r, string label, bool enabled, bool danger,
+    private static bool DrawFmGhostButton(ref Ui ui, int id, in Rect r, string label, bool enabled,
         bool light, in Color ink)
     {
-        Color bg, bgHot, rim, text;
-        if (danger)
-        {
-            bg = light ? Color.White.WithAlpha(0.50f) : new Color(255, 92, 122, 31);
-            bgHot = light ? Color.White.WithAlpha(0.72f) : new Color(255, 92, 122, 51);
-            rim = light ? new Color(180, 30, 45, 77) : new Color(255, 92, 122, 107);
-            text = light ? new Color(179, 36, 58) : new Color(255, 176, 191);
-        }
-        else
-        {
-            bg = light ? Color.White.WithAlpha(0.50f) : Color.White.WithAlpha(0.10f);
-            bgHot = light ? Color.White.WithAlpha(0.72f) : Color.White.WithAlpha(0.16f);
-            rim = light ? new Color(30, 30, 34, 51) : Color.White.WithAlpha(0.26f);
-            text = ink;
-        }
+        Color bg = light ? Color.White.WithAlpha(0.50f) : Color.White.WithAlpha(0.10f);
+        Color bgHot = light ? Color.White.WithAlpha(0.72f) : Color.White.WithAlpha(0.16f);
+        Color rim = SpicaKgTheme.LineStrong;
         if (!enabled)
         {
             ui.Box(r, Outline(bg.MultiplyAlpha(0.38f), rim.MultiplyAlpha(0.38f), r.H * 0.5f));
-            ui.Text(label, r, Txt(text.MultiplyAlpha(0.38f), 13f, bold: true, alignX: 0.5f));
+            ui.Text(label, r, Txt(ink.MultiplyAlpha(0.38f), 13f, bold: true, alignX: 0.5f));
             return false;
         }
         var st = ui.Action(id, r, focusRadius: r.H * 0.5f);
         using (ui.PushTransform(r, 1f - 0.035f * st.PressT))
         {
             ui.Box(r, Outline(Color.Lerp(bg, bgHot, st.HoverT), rim, r.H * 0.5f));
-            ui.Text(label, r, Txt(text, 13f, bold: true, alignX: 0.5f));
+            ui.Text(label, r, Txt(ink, 13f, bold: true, alignX: 0.5f));
         }
         return st.Clicked || st.Activated;
     }
@@ -2148,7 +1867,7 @@ internal sealed partial class SpicaKgView
         using (ui.ScrollView("fm", viewH, _fmContent, ScrollBarOutset)) { }
     }
 
-    
+
 
     private const int ArtistWashBase = AnimIdBase + 460;
     private const int ArtistPlayId = ArtistIdBase + 1;
@@ -2156,31 +1875,7 @@ internal sealed partial class SpicaKgView
     private const int ArtistTabFadeId = ArtistIdBase + 51;
     private const int ArtistAvatarFadeId = ArtistIdBase + 52;
 
-    
-    private string _artistMeta = "";
-    private string _artistMetaId = "";
-    private string _artistMetaBirthday = "";
-    private int _artistMetaSongs = -1;
-    private int _artistMetaAlbums = -1;
 
-    private string ArtistMeta(PlayerState s, Artist? a)
-    {
-        string id = a?.Id ?? "";
-        string birthday = a?.Birthday ?? "";
-        if (_artistMetaSongs == s.ArtistSongs.Count && _artistMetaAlbums == s.ArtistAlbums.Length
-            && _artistMetaId == id && _artistMetaBirthday == birthday)
-            return _artistMeta;
-        _artistMetaId = id;
-        _artistMetaBirthday = birthday;
-        _artistMetaSongs = s.ArtistSongs.Count;
-        _artistMetaAlbums = s.ArtistAlbums.Length;
-        _artistMeta = birthday.Length > 0
-            ? $"生日 {birthday} · {s.ArtistSongs.Count} 首 · {s.ArtistAlbums.Length} 张专辑"
-            : $"{s.ArtistSongs.Count} 首 · {s.ArtistAlbums.Length} 张专辑";
-        return _artistMeta;
-    }
-
-    
     private void DrawArtist(ref Ui ui, in Rect c)
     {
         var s = _state;
@@ -2188,7 +1883,7 @@ internal sealed partial class SpicaKgView
         _rows = s.ArtistSongs;
         bool compact = ui.Context.SizeClass == SizeClass.Compact;
         bool wide = ui.Context.SizeClass == SizeClass.Wide;
-        
+
         Rect page = c.Inset(Pad, 18f, Pad, BarH + BarMargin + 22f);
         using (ui.Column(page, gap: 0f))
         {
@@ -2243,25 +1938,11 @@ internal sealed partial class SpicaKgView
         var tok = ui.Theme.ResolvedTokens;
         bool light = SpicaKgTheme.IsLight;
         string avatarKey = a?.Avatar ?? "";
-        var wash = HeroWash(avatarKey);
-        Color bgA = ui.AnimColor(ArtistWashBase + 0, wash.BgA, 0.20f);
-        Color bgB = ui.AnimColor(ArtistWashBase + 1, wash.BgB, 0.20f);
-        Color glowTop = ui.AnimColor(ArtistWashBase + 2, wash.GlowTop, 0.20f);
-        Color glowSide = ui.AnimColor(ArtistWashBase + 3, wash.GlowSide, 0.20f);
+        var wash = HeroView.Wash(_assets, avatarKey);
+        var surface = HeroView.DrawSurface(ref ui, hero, ArtistWashBase, light, wash, SpicaKgTheme.Radius.Xl);
         var tone = ColorTone.OnMedia(wash.BgB);
         var ink = tone.Ink;
         var dim = tone.InkDim;
-
-        const float Radius = SpicaKgTheme.Radius.Xl;
-        ui.Shadow(hero, Radius, light ? new Color(18, 22, 34, 30) : new Color(0, 0, 0, 80));
-        using (ui.ClipRounded(hero, Radius))
-        {
-            ui.GradientRect(hero, Gradient.Diagonal(bgA, bgB));
-            ui.GlowEllipse(hero.X + hero.W * 0.88f, hero.Y - hero.H * 0.18f,
-                hero.W * 0.42f, hero.H * 0.95f, glowTop);
-            ui.GlowEllipse(hero.X, hero.Y + hero.H * 1.12f,
-                hero.W * 0.38f, hero.H * 0.90f, glowSide);
-        }
 
         float padX = compact ? 14f : wide ? 22f : 20f;
         float avatarSize = compact ? 80f : wide ? 108f : 96f;
@@ -2304,40 +1985,20 @@ internal sealed partial class SpicaKgView
                 Txt(ink, nameSize, bold: true, letterSpacing: 0.2f));
             if (a is not null)
             {
-                string meta = ArtistMeta(s, a);
+                string meta = s.ArtistSummary(a);
                 if (meta.Length > 0)
                     ui.TextFit(meta, new Rect(infoX, top + nameH + metaGap, infoW, 17f), Txt(dim, 12f));
             }
         }
 
-        if (DrawArtistPlayButton(ref ui, playRect, playH, playFont, light))
+        if (Pressed(Kit.HeroButton(ref ui, ArtistPlayId, playRect, "播放全部", icon: IconId.Play, fontSize: playFont)))
         {
-            if (s.ArtistSongs.Count > 0) _store.PlayAll(s.ArtistSongs.Tracks, ArtistSourceLabel(s));
+            if (s.ArtistSongs.Count > 0) _store.PlayAll(s.ArtistSongs.Tracks, s.ArtistSourceLabel);
             else ui.Notice("没有可播放的歌曲");
         }
     }
 
-    private static bool DrawArtistPlayButton(ref Ui ui, in Rect r, float h, float fontSize, bool light)
-    {
-        Color ink = light ? Color.White : new Color(21, 21, 25);
-        var st = ui.Action(ArtistPlayId, r, focusRadius: h * 0.5f);
-        using (ui.PushTransform(r, 1f - 0.035f * st.PressT))
-        {
-            var bg = light
-                ? Color.Lerp(new Color(30, 30, 34), new Color(48, 48, 54), st.HoverT)
-                : Color.Lerp(Color.White, new Color(237, 237, 242), st.HoverT);
-            ui.Box(r, Fill(bg, h * 0.5f));
-            const float IconSize = 14f;
-            float textW = ui.MeasureText("播放全部", SpicaKgTheme.ScaleFor(fontSize), 0f, bold: true);
-            float contentW = IconSize + 6f + textW;
-            float x = r.CenterX - contentW * 0.5f;
-            ui.Icon(IconId.Play, new Rect(x, r.CenterY - IconSize * 0.5f, IconSize, IconSize), ink);
-            ui.Text("播放全部", new Rect(x + IconSize + 6f, r.Y, textW, r.H), Txt(ink, fontSize, bold: true));
-        }
-        return st.Clicked || st.Activated;
-    }
 
-    
     private void DrawArtistAlbumsContent(ref Ui ui)
     {
         var s = _state;
@@ -2400,7 +2061,7 @@ internal sealed partial class SpicaKgView
         }
     }
 
-    
+
 
     private void DrawAlbum(ref Ui ui, in Rect c)
     {
@@ -2429,7 +2090,7 @@ internal sealed partial class SpicaKgView
                     if (a is not null && a.PublishDate.Length > 0)
                         ui.Chip(a.PublishDate, tok.Chip.Background, tok.Nav.SectionText);
                     if (!s.AlbumLoading)
-                        ui.Chip($"{s.AlbumSongs.Count} 首", tok.Chip.Background, tok.Nav.SectionText);
+                        ui.Chip(CountChip(s.AlbumSongs.Count), tok.Chip.Background, tok.Nav.SectionText);
                 }
             }
 
@@ -2437,7 +2098,7 @@ internal sealed partial class SpicaKgView
             {
                 if (Pressed(ui.PrimaryButton(PageIdBase + 30, "播放全部", IconId.Play)))
                 {
-                    if (s.AlbumSongs.Count > 0) _store.PlayAll(s.AlbumSongs.Tracks, AlbumSourceLabel(s));
+                    if (s.AlbumSongs.Count > 0) _store.PlayAll(s.AlbumSongs.Tracks, s.AlbumSourceLabel);
                     else ui.Notice("没有可播放的歌曲");
                 }
                 if (a is not null)
@@ -2460,13 +2121,13 @@ internal sealed partial class SpicaKgView
         }
     }
 
-    
+
     private static void DrawListStatus(ref Ui ui, string? message, string? error)
     {
         var tok = ui.Theme.ResolvedTokens;
         Rect r = ui.Remaining();
         if (r.H <= 60f) return;
-        
+
         Rect status = r.Slice(MathF.Min(80f, r.H * 0.25f), 24f);
         if (message is not null)
         {
@@ -2475,13 +2136,13 @@ internal sealed partial class SpicaKgView
         }
         else if (error is not null)
         {
-            
+
             ui.TextFit(error, status.Deflate(40f, 0f), Txt(ui.Theme.Palette.Danger, 13f, alignX: 0.5f));
         }
     }
 
 
-    
+
 
     private static readonly Dictionary<long, string> CountCache = new();
 
@@ -2495,7 +2156,7 @@ internal sealed partial class SpicaKgView
 
     private static readonly Dictionary<int, string> CountChipCache = new();
 
-    
+
     private static string CountChip(int count)
     {
         if (CountChipCache.TryGetValue(count, out var text)) return text;
@@ -2506,7 +2167,7 @@ internal sealed partial class SpicaKgView
 
     private static readonly Dictionary<int, string> SpanCache = new();
 
-    
+
     private static string FormatSpan(int seconds)
     {
         if (SpanCache.TryGetValue(seconds, out var text)) return text;

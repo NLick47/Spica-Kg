@@ -120,9 +120,7 @@ internal sealed class AppWindowChrome
 
     private void DrawBorder(ref Ui ui, float w, float h)
     {
-        var line = SpicaKgTheme.IsLight
-            ? new Color(0, 0, 0, 46)
-            : new Color(255, 255, 255, 46);
+        var line = SpicaKgTheme.Line;
         ui.Box(new Rect(0f, 0f, w, h), new BoxStyle
         {
             Fill = Color.Transparent,

@@ -61,7 +61,11 @@ public sealed partial class PlayerState
             OpenPlaylist = open with { Covers = [cover] };
             changed = true;
         }
-        if (changed) _favoriteList = null;
+        if (changed)
+        {
+            _favoriteList = null;
+            PlaylistsRevision++;
+        }
     }
 
     public void SetPlaylistSort(int sort)
@@ -148,7 +152,63 @@ public sealed partial class PlayerState
         OpenArtist = detail.Artist;
         ArtistAlbums = detail.Albums;
         ArtistSongs.Set(ToTracks(detail.Songs));
+        _artistSummaryId = "";
     }
+
+    private string _artistSummary = "";
+    private string _artistSummaryId = "";
+    private string _artistSummaryBirthday = "";
+    private int _artistSummarySongs = -1;
+    private int _artistSummaryAlbums = -1;
+
+    public string ArtistSummary(Artist? artist)
+    {
+        string id = artist?.Id ?? "";
+        string birthday = artist?.Birthday ?? "";
+        if (_artistSummarySongs == ArtistSongs.Count && _artistSummaryAlbums == ArtistAlbums.Length
+            && _artistSummaryId == id && _artistSummaryBirthday == birthday)
+            return _artistSummary;
+        _artistSummaryId = id;
+        _artistSummaryBirthday = birthday;
+        _artistSummarySongs = ArtistSongs.Count;
+        _artistSummaryAlbums = ArtistAlbums.Length;
+        _artistSummary = birthday.Length > 0
+            ? $"生日 {birthday} · {ArtistSongs.Count} 首 · {ArtistAlbums.Length} 张专辑"
+            : $"{ArtistSongs.Count} 首 · {ArtistAlbums.Length} 张专辑";
+        return _artistSummary;
+    }
+
+    public string SearchSourceLabel
+        => SearchKeyword.Length > 0 ? $"搜索 · {SearchKeyword}" : "搜索结果";
+
+    public string PlaylistSourceLabel
+    {
+        get
+        {
+            string name = OpenPlaylist?.Name ?? "";
+            return name.Length > 0 ? name : "歌单";
+        }
+    }
+
+    public string ArtistSourceLabel
+    {
+        get
+        {
+            string name = OpenArtist?.Name ?? "";
+            return name.Length > 0 ? name : "歌手";
+        }
+    }
+
+    public string AlbumSourceLabel
+    {
+        get
+        {
+            string name = OpenAlbum?.Name ?? "";
+            return name.Length > 0 ? name : "专辑";
+        }
+    }
+
+    public string FmSourceLabel => "私人 FM";
 
     private int[] ToTracks(Song[] songs)
     {

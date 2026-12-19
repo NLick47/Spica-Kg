@@ -15,14 +15,14 @@ namespace SpicaKg.UI;
 
 internal sealed partial class SpicaKgView
 {
-    public const float SidebarMinW = 68f;    
+    public const float SidebarMinW = 68f;
     public const float TopBarH = 72f;
 
-    
+
     private static readonly ResponsiveValue<float> SidebarWidths = new(180f, 200f, 220f);
     private static readonly ResponsiveValue<float> PanelWidths = new(260f, 300f, 336f);
-    public const float BarH = 76f;           
-    public const float BarMargin = 12f;      
+    public const float BarH = 76f;
+    public const float BarMargin = 12f;
     public const float Pad = 24f;
 
     private const int NavIdBase = 0x1000_0000;
@@ -37,8 +37,8 @@ internal sealed partial class SpicaKgView
     private const int PanelIdBase = 0x4000_0000;
     private const int PlayerIdBase = 0x5000_0000;
     private const int DetailIdBase = 0x6000_0000;
-    private const float VinylLabelRatio = 0.70f;   
-    private const float VinylBandRatio = 0.725f;   
+    private const float VinylLabelRatio = 0.70f;
+    private const float VinylBandRatio = 0.725f;
     private const int TableDailyId = 0x7000_0001;
     private const int TableHistoryId = 0x7000_0002;
     private const int TableSearchId = 0x7000_0003;
@@ -52,9 +52,6 @@ internal sealed partial class SpicaKgView
     private const int SearchResultIdBase = unchecked((int)0x8D00_0000);
     private const int QueueIdBase = unchecked((int)0x8E00_0000);
     private const int DeleteDialogIdBase = unchecked((int)0x8F00_0000);
-
-    // 接口返回的歌单/专辑名可能带换行，单行文本区域里先折叠成空格，避免第二行压住副标题。
-    private static string SingleLine(string text) => text.Replace('\n', ' ').Replace('\r', ' ');
 
     private readonly AppStore _store;
     private readonly ViewAssets _assets;
@@ -71,7 +68,7 @@ internal sealed partial class SpicaKgView
     private readonly TableView _artist;
     private readonly SongTable _songTable;
 
-    
+
     private readonly UiFrame _discoverContent;
     private readonly UiFrame _recommendedPlaylistsContent;
     private readonly UiFrame _fmContent;
@@ -82,79 +79,104 @@ internal sealed partial class SpicaKgView
     private readonly UiFrame _searchArtistsContent;
     private readonly UiFrame _queueListContent;
 
-    
+
     private PlayerState _state = null!;
 
-    
+
     private SongList _rows = null!;
 
-    
-    private bool _queueOpen;
+
+    private enum Overlay { None, Search, SongMenu, Login, Queue, Volume, Quality, PlaylistDialog, DeleteDialog }
+    private Overlay _overlay;
     private bool _queueContextExpanded;
     private readonly PopoverContent _queuePopoverContent;
+    private bool ModalOverlay => _overlay is Overlay.PlaylistDialog or Overlay.DeleteDialog or Overlay.SongMenu;
 
-    
+    private bool IsOverlay(Overlay overlay) => _overlay == overlay;
+
+    private void OpenOverlay(Overlay overlay)
+    {
+        if (_overlay == overlay) return;
+        CloseOverlay();
+        _overlay = overlay;
+        if (overlay == Overlay.Login) _store.StartQrLogin();
+        else if (overlay == Overlay.Search) _searchPick = -1;
+    }
+
+    private void CloseOverlay()
+    {
+        var closing = _overlay;
+        if (closing == Overlay.None) return;
+        _overlay = Overlay.None;
+        if (closing == Overlay.Login) _store.StopQrLogin();
+        else if (closing == Overlay.PlaylistDialog) CleanupPlaylistDialog();
+        else if (closing == Overlay.Search) _searchPick = -1;
+    }
+
+    private void ToggleOverlay(Overlay overlay)
+    {
+        if (_overlay == overlay) CloseOverlay();
+        else OpenOverlay(overlay);
+    }
+
+
+
+
     private int _lyricActive = -1;
 
-    
+
     private string? _failNotice;
 
-    
+
     private int _lyricSong = -1;
 
-    
+
     private double _lyricEnterAt = -10;
 
-    
+
     private double _likePopAt = -10;
 
-    
+
     private readonly LyricLayout _panelLyricLayout = new();
     private readonly LyricLayout _detailLyricLayout = new();
 
-    
+
     private TableView? _activeTable;
 
-    
+
     private double _historyArmedAt = -10;
 
-    
+
     private string _fmLoadingNote = "正在为你调频…";
 
-    
+
     private float _discoverShelfTarget;
 
-    
-    private bool _volumeOpen;
+
     private bool _volumeBeside;
     private readonly PopoverContent _volumePopoverContent;
 
-    
-    private bool _qualityOpen;
+
     private readonly PopoverContent _qualityPopoverContent;
 
-    
-    private bool _playlistDialogOpen;
+
     private string _playlistName = "";
     private int _playlistDialogTrack = -1;
     private bool _focusPlaylistName;
     private readonly DialogContent _playlistDialogContent;
 
-    
-    private Playlist? _deletePlaylistTarget;
-    private bool _deleteDialogOpen;
-    private readonly DialogContent _deleteDialogContent;
-    private bool _modalBlocking;
 
-    
+    private Playlist? _deletePlaylistTarget;
+    private readonly DialogContent _deleteDialogContent;
+
+
     private bool _playlistManage;
     private string _managePlaylistId = "";
     private readonly HashSet<int> _batchSelected = new();
 
-    
+
     private enum SongMenuCommand { None, AddToQueue, PlayNext, AddNewPlaylist, AddToPlaylist, RemoveFromPlaylist }
 
-    private bool _songMenuOpen;
     private int _songMenuTrack = -1;
     private Rect _songMenuAnchor;
     private Playlist? _songMenuPlaylist;
@@ -171,51 +193,98 @@ internal sealed partial class SpicaKgView
     private readonly Action _songMenuAddNewAction;
     private readonly Action _songMenuRemoveAction;
 
-    
-    private bool _searchOpen;
+
     private readonly PopoverContent _searchPopoverContent;
     private int _searchPick = -1;
     private bool _searchHadFocus;
     private readonly PopoverContent _loginContent;
 
-    
+
     private Page _detailReturn = Page.Daily;
 
-    
+
     private double _detailActiveAt;
-    
-    private bool _scrubActive;
-    private int _scrubId;
-    private float _scrubProgress;
-    private float _scrubDuration;
-    private int _scrubTrack = -1;
-    private bool _scrubOwnerSeen;
+
+    private sealed class SeekDragState
+    {
+        public bool Active;
+        public float Progress;
+        public float Duration;
+        public int Track = -1;
+        public bool OwnerSeen;
+
+        public void Commit(AppStore store, PlayerState state)
+        {
+            if (!Active) return;
+            float progress = Progress;
+            float duration = Duration;
+            int track = Track;
+            Reset();
+            if (duration > 0f && state.Playing == track) store.Seek(progress * duration);
+        }
+
+        public void Reset()
+        {
+            Active = false;
+            Progress = 0f;
+            Duration = 0f;
+            Track = -1;
+            OwnerSeen = false;
+        }
+    }
+
+    private readonly Dictionary<int, SeekDragState> _seekDrags = new();
+
+    private SeekDragState SeekState(int id)
+    {
+        if (!_seekDrags.TryGetValue(id, out var state))
+        {
+            state = new SeekDragState();
+            _seekDrags[id] = state;
+        }
+        return state;
+    }
+
+    private void CommitAllScrubs()
+    {
+        if (_state is null) return;
+        foreach (var state in _seekDrags.Values)
+            if (state.Active) state.Commit(_store, _state);
+    }
+
+    private void CommitUnseenScrubs()
+    {
+        if (_state is null) return;
+        foreach (var state in _seekDrags.Values)
+            if (state.Active && !state.OwnerSeen) state.Commit(_store, _state);
+    }
+
     private float _detailMouseX = -1f, _detailMouseY = -1f;
-    
+
     private string _detailTitle = "";
     private double _detailTitleAt;
-    
-    
+
+
     private Song? _detailBarSong;
     private string _detailBarTitle = "";
 
-    
+
     private TransitionState _detailTransition;
     private Color _detailA, _detailB, _detailVivid;
-    
+
     private bool _vinylPrimed;
     private float _vinylAngle;
 
-    
+
     private static readonly string? TraceScroll = Environment.GetEnvironmentVariable("SPICA_KG_SCROLL_TRACE");
     private float _traceLastY = -1f;
 
-    
+
     private string _coverKey = "", _coverPrev = "";
     private double _coverFadeAt = -10;
     private bool _coverFading;
 
-    
+
     private readonly record struct NavEntry(Page Page, Playlist? Playlist, string Keyword,
         string AlbumId = "", string ArtistId = "");
 
@@ -236,13 +305,13 @@ internal sealed partial class SpicaKgView
         _songTable = new SongTable(store, _ctx, OpenSongMenu);
         _daily = MakeTable(TableDailyId);
         _history = MakeTable(TableHistoryId);
-        
+
         _history.HeaderHeight = 0f;
         _search = MakeTable(TableSearchId);
         _playlist = MakeTable(TablePlaylistId);
         _album = MakeTable(TableAlbumId);
         _artist = MakeTable(TableArtistId);
-        
+
         _artist.BottomInset = 0f;
         _discoverContent = DrawDiscoverContent;
         _recommendedPlaylistsContent = DrawRecommendedPlaylistsContent;
@@ -277,7 +346,7 @@ internal sealed partial class SpicaKgView
 
     private void OpenSongMenu(int track, Rect anchor, Playlist? playlist)
     {
-        _songMenuOpen = true;
+        OpenOverlay(Overlay.SongMenu);
         _songMenuTrack = track;
         _songMenuAnchor = anchor;
         _songMenuPlaylist = playlist;
@@ -287,7 +356,7 @@ internal sealed partial class SpicaKgView
             {
                 _songMenuLabelSource = playlist;
                 _songMenuLabelName = playlist.Name;
-                _songMenuRemoveLabel = $"从「{SingleLine(playlist.Name)}」移除";
+                _songMenuRemoveLabel = $"从「{Kit.SingleLine(playlist.Name)}」移除";
             }
         }
         else
@@ -298,183 +367,167 @@ internal sealed partial class SpicaKgView
         }
     }
 
-    
+
     private TableView MakeTable(int id) => _songTable.CreateTable(id, BarH + BarMargin + 10f);
 
     public void Draw(ref Ui ui)
     {
         ui.HandleFocusNavigation();
         _store.Pump();
-        _scrubOwnerSeen = false;
+        foreach (var seek in _seekDrags.Values) seek.OwnerSeen = false;
         float w = ui.Context.ViewportW, h = ui.Context.ViewportH;
         var frame = new Rect(0f, 0f, w, h);
-
         DrawBackdrop(ref ui, w, h);
 
         var player = _store.Player;
-        if ((ReferenceEquals(player, PlayerState.Empty) && _store.Content == LoadState.Failed))
+        if (ReferenceEquals(player, PlayerState.Empty) && _store.Content == LoadState.Failed)
         {
             DrawGate(ref ui, w, h);
             DragRegion(ref ui, _windowChrome.TrimDragRegion(frame, w));
         }
-        else
-        {
-            _state = player;
-            
-            if (!_store.IsSignedIn && player.Page == Page.Fm) player.Page = Page.Daily;
-            if (ui.Context.Input.FocusLost && _scrubActive) CommitScrub();
-            TrackNavigation();
-            HandleKeys(ref ui);
-            if (_store.TakeNotice() is { } notice) ui.Notice(notice);
+        else DrawScene(ref ui, frame, player, w, h);
 
-            ui.Context.HitClip = null;
-            if (_loginOpen && _store.IsSignedIn) CloseLogin();
-
-            
-            
-            if (player.Page == Page.Now && player.Playing < 0) CloseDetail(ref ui);
-            bool detail = player.Page == Page.Now;
-            
-            if (detail) { _searchOpen = false; _searchPick = -1; _songMenuOpen = false; _queueOpen = false; }
-            var detailTr = ui.Transition(ref _detailTransition, detail,
-                0.34f, 0.26f, EaseKind.OutCubic, EaseKind.InCubic);
-            bool detailClosing = !detail && detailTr.Visible;
-            
-            if (detailTr.Animating) ui.Action(DetailIdBase + 30, frame, focusable: false);
-
-            if (!detail || detailTr.Animating)
-            {
-                
-                float sideTarget = _store.SidebarCollapsed
-                    ? SidebarMinW
-                    : SidebarWidths.For(ui.Context.SizeClass);
-                float sideW = ui.AnimValue(AnimIdBase + 200, sideTarget, 0.07f);
-                
-                bool lyricsVisible = _store.LyricsPanel && player.Playing >= 0;
-                float panelTarget = lyricsVisible ? PanelWidths.For(ui.Context.SizeClass) : 0f;
-                float panelW = ui.AnimValue(AnimIdBase + 201, panelTarget, 0.08f);
-                
-                var main = frame.Inset(sideW, 0f, panelW, 0f);
-
-                
-                ui.Context.HitClip = frame.Inset(0f, 0f, 0f, BarH + BarMargin);
-                DrawSidebar(ref ui, sideW, h);
-                // 顶栏只属于左侧主内容区，歌词栏从窗口顶部开始占满高度。
-                // 窗口按钮固定在主窗口右上角，开关歌词栏不会改变它们的位置。
-                DrawTopBar(ref ui, sideW, w - panelW);
-                
-                DragRegion(ref ui, _windowChrome.TrimDragRegion(main.Take(main.W, TopBarH), w));
-
-                
-                var content = main.Inset(0f, TopBarH, 0f, 0f);
-                if (content.W > 160f)
-                {
-                    using (ui.Clip(content))
-                    {
-                        if (_store.ShowPageSkeleton(player.Page))
-                            Skeleton.Draw(ref ui, _state, content);
-                        else
-                        {
-                            switch (player.Page)
-                            {
-                                case Page.Daily: DrawDaily(ref ui, content); break;
-                                case Page.Discover: DrawDiscover(ref ui, content); break;
-                                case Page.RecommendedPlaylists: DrawRecommendedPlaylists(ref ui, content); break;
-                                case Page.History: DrawHistory(ref ui, content); break;
-                                case Page.Playlists: DrawPlaylists(ref ui, content); break;
-                                case Page.Search: DrawSearch(ref ui, content); break;
-                                case Page.Playlist: DrawPlaylist(ref ui, content); break;
-                                case Page.Album: DrawAlbum(ref ui, content); break;
-                                case Page.Artist: DrawArtist(ref ui, content); break;
-                                case Page.Fm: DrawFm(ref ui, content); break;
-                            }
-                        }
-                    }
-                }
-
-                if (panelW > 1f)
-                {
-                    // 歌词栏贴窗口顶部占满整高，不被顶栏压掉上方空间。
-                    var lyricsPanel = RightPart(frame, panelW);
-                    DrawPanel(ref ui, lyricsPanel, panelTarget);
-                    DragRegion(ref ui, _windowChrome.TrimDragRegion(lyricsPanel.Take(panelW, 10f), w));
-                }
-
-                if (TraceScroll is { } traceFile && _activeTable is { } traced
-                    && (traced.Scroll.Goal is not null || MathF.Abs(traced.Scroll.Y - _traceLastY) > 0.01f))
-                {
-                    File.AppendAllText(traceFile, $"[scroll] now={ui.Context.Now:F3} dt={(ui.Context.Now - ui.Context.PrevNow) * 1000:F1}ms y={traced.Scroll.Y:F1} goal={(traced.Scroll.Goal?.ToString("F1") ?? "-")}\n");
-                    _traceLastY = traced.Scroll.Y;
-                }
-
-                ui.Context.HitClip = null;
-                var bar = BarRect(w, h);
-                ui.Anchor("player-bar", bar);
-                DrawBottomBar(ref ui, bar);
-                DrawContentError(ref ui, sideW, w);
-            }
-
-            if (detail || detailTr.Visible)
-            {
-                float y0 = (1f - detailTr.Value) * h;
-                DrawDetail(ref ui, frame.Offset(0f, y0));
-            }
-
-            var songMenuResult = DrawSongMenu(ref ui, w, h);
-            var loginResult = DrawLogin(ref ui);
-            if (loginResult.Dismissed) CloseLogin();
-            DrawSearchSuggest(ref ui, w, h);
-            var volumeResult = DrawVolumePopover(ref ui, detail || detailClosing);
-            var qualityResult = DrawQualityPopover(ref ui, w, detail || detailClosing);
-            var queueResult = DrawQueuePanel(ref ui, w, h);
-
-            var playlistOptions = DialogOptions.New with
-            {
-                Width = 360f,
-                Height = 176f,
-                Glass = SpicaKgTheme.PopoverGlass,
-                Scrim = Color.Black.WithAlpha(0.45f),
-                EnterSeconds = 0.18f,
-                ExitSeconds = 0.14f,
-            };
-            var playlistResult = ui.Dialog(PlaylistDialogIdBase, ref _playlistDialogOpen,
-                playlistOptions, _playlistDialogContent);
-            if (playlistResult.Dismissed) CleanupPlaylistDialog();
-
-            var deleteOptions = DialogOptions.New with
-            {
-                Width = 372f,
-                Height = 188f,
-                Glass = SpicaKgTheme.PopoverGlass,
-                Scrim = Color.Black.WithAlpha(0.45f),
-                EnterSeconds = 0.18f,
-                ExitSeconds = 0.14f,
-            };
-            var deleteResult = ui.Dialog(DeleteDialogIdBase, ref _deleteDialogOpen,
-                deleteOptions, _deleteDialogContent);
-            if (deleteResult.Dismissed) CloseDeletePlaylistDialog();
-            if (!deleteResult.Visible) _deletePlaylistTarget = null;
-            _modalBlocking = _playlistDialogOpen || _deleteDialogOpen || _songMenuOpen;
-
-            
-            if (player.IsPlaying || player.Loading) ui.Context.RequestWakeAt(ui.Context.Now + 1.0 / 60.0);
-        }
-
-        if (_scrubActive && !_scrubOwnerSeen) CommitScrub();
+        CommitUnseenScrubs();
         _windowChrome.Draw(ref ui);
         ui.EndFrame();
     }
 
-    
-    
-    
-    
+    private void DrawScene(ref Ui ui, in Rect frame, PlayerState player, float w, float h)
+    {
+        _state = player;
+        if (!_store.IsSignedIn && player.Page == Page.Fm) player.Page = Page.Daily;
+        if (ui.Context.Input.FocusLost) CommitAllScrubs();
+        TrackNavigation();
+        HandleKeys(ref ui);
+        if (_store.TakeNotice() is { } notice) ui.Notice(notice);
+
+        ui.Context.HitClip = null;
+        if (_overlay == Overlay.Login && _store.IsSignedIn) CloseOverlay();
+        if (player.Page == Page.Now && player.Playing < 0) CloseDetail(ref ui);
+        bool detail = player.Page == Page.Now;
+        if (detail && _overlay is Overlay.Search or Overlay.SongMenu or Overlay.Queue) CloseOverlay();
+        var detailTr = ui.Transition(ref _detailTransition, detail,
+            0.34f, 0.26f, EaseKind.OutCubic, EaseKind.InCubic);
+        bool detailClosing = !detail && detailTr.Visible;
+        if (detailTr.Animating) ui.Action(DetailIdBase + 30, frame, focusable: false);
+
+        if (!detail || detailTr.Animating)
+            DrawMainWorkspace(ref ui, frame, player, w, h);
+        if (detail || detailTr.Visible)
+        {
+            float y0 = (1f - detailTr.Value) * h;
+            DrawDetail(ref ui, frame.Offset(0f, y0));
+        }
+        DrawOverlays(ref ui, w, h, detail || detailClosing);
+        if (player.IsPlaying || player.Loading) ui.Context.RequestWakeAt(ui.Context.Now + 1.0 / 60.0);
+    }
+
+    private void DrawMainWorkspace(ref Ui ui, in Rect frame, PlayerState player, float w, float h)
+    {
+        float sideTarget = _store.SidebarCollapsed ? SidebarMinW : SidebarWidths.For(ui.Context.SizeClass);
+        float sideW = ui.AnimValue(AnimIdBase + 200, sideTarget, 0.07f);
+        bool lyricsVisible = _store.LyricsPanel && player.Playing >= 0;
+        float panelTarget = lyricsVisible ? PanelWidths.For(ui.Context.SizeClass) : 0f;
+        float panelW = ui.AnimValue(AnimIdBase + 201, panelTarget, 0.08f);
+        var main = frame.Inset(sideW, 0f, panelW, 0f);
+
+        ui.Context.HitClip = frame.Inset(0f, 0f, 0f, BarH + BarMargin);
+        DrawSidebar(ref ui, sideW, h);
+        DrawTopBar(ref ui, sideW, w - panelW);
+        DragRegion(ref ui, _windowChrome.TrimDragRegion(main.Take(main.W, TopBarH), w));
+
+        var content = main.Inset(0f, TopBarH, 0f, 0f);
+        if (content.W > 160f)
+        {
+            using (ui.Clip(content))
+            {
+                if (_store.ShowPageSkeleton(player.Page))
+                    Skeleton.Draw(ref ui, _state, content);
+                else
+                {
+                    switch (player.Page)
+                    {
+                        case Page.Daily: DrawDaily(ref ui, content); break;
+                        case Page.Discover: DrawDiscover(ref ui, content); break;
+                        case Page.RecommendedPlaylists: DrawRecommendedPlaylists(ref ui, content); break;
+                        case Page.History: DrawHistory(ref ui, content); break;
+                        case Page.Playlists: DrawPlaylists(ref ui, content); break;
+                        case Page.Search: DrawSearch(ref ui, content); break;
+                        case Page.Playlist: DrawPlaylist(ref ui, content); break;
+                        case Page.Album: DrawAlbum(ref ui, content); break;
+                        case Page.Artist: DrawArtist(ref ui, content); break;
+                        case Page.Fm: DrawFm(ref ui, content); break;
+                    }
+                }
+            }
+        }
+
+        if (panelW > 1f)
+        {
+            var lyricsPanel = RightPart(frame, panelW);
+            DrawPanel(ref ui, lyricsPanel, panelTarget);
+            DragRegion(ref ui, _windowChrome.TrimDragRegion(lyricsPanel.Take(panelW, 10f), w));
+        }
+
+        if (TraceScroll is { } traceFile && _activeTable is { } traced
+            && (traced.Scroll.Goal is not null || MathF.Abs(traced.Scroll.Y - _traceLastY) > 0.01f))
+        {
+            File.AppendAllText(traceFile,
+                $"[scroll] now={ui.Context.Now:F3} dt={(ui.Context.Now - ui.Context.PrevNow) * 1000:F1}ms y={traced.Scroll.Y:F1} goal={(traced.Scroll.Goal?.ToString("F1") ?? "-")}\n");
+            _traceLastY = traced.Scroll.Y;
+        }
+
+        ui.Context.HitClip = null;
+        var bar = BarRect(w, h);
+        ui.Anchor("player-bar", bar);
+        DrawBottomBar(ref ui, bar);
+        DrawContentError(ref ui, sideW, w);
+    }
+
+    private void DrawOverlays(ref Ui ui, float w, float h, bool detail)
+    {
+        DrawSongMenu(ref ui, w, h);
+        var loginResult = DrawLogin(ref ui);
+        if (loginResult.Dismissed) CloseLogin();
+        DrawSearchSuggest(ref ui, w, h);
+        DrawVolumePopover(ref ui, detail);
+        DrawQualityPopover(ref ui, w, detail);
+        DrawQueuePanel(ref ui, w, h);
+
+        var playlistOptions = DialogOptions.New with
+        {
+            Width = 360f,
+            Height = 176f,
+            Glass = SpicaKgTheme.PopoverGlass,
+            Scrim = Color.Black.WithAlpha(0.45f),
+            EnterSeconds = 0.18f,
+            ExitSeconds = 0.14f,
+        };
+        bool playlistOpen = _overlay == Overlay.PlaylistDialog;
+        ui.Dialog(PlaylistDialogIdBase, ref playlistOpen, playlistOptions, _playlistDialogContent);
+        if (_overlay == Overlay.PlaylistDialog && !playlistOpen) CloseOverlay();
+
+        var deleteOptions = DialogOptions.New with
+        {
+            Width = 372f,
+            Height = 188f,
+            Glass = SpicaKgTheme.PopoverGlass,
+            Scrim = Color.Black.WithAlpha(0.45f),
+            EnterSeconds = 0.18f,
+            ExitSeconds = 0.14f,
+        };
+        bool deleteOpen = _overlay == Overlay.DeleteDialog;
+        var deleteResult = ui.Dialog(DeleteDialogIdBase, ref deleteOpen, deleteOptions, _deleteDialogContent);
+        if (_overlay == Overlay.DeleteDialog && !deleteOpen) CloseOverlay();
+        if (!deleteResult.Visible) _deletePlaylistTarget = null;
+    }
+
     private void HandleKeys(ref Ui ui)
     {
         var ctx = ui.Context;
         var input = ctx.Input;
-        if (_playlistDialogOpen || _deleteDialogOpen || _modalBlocking) return;
-        
+        if (ModalOverlay) return;
+
         if (!input.Preedit.IsEmpty) return;
 
         var events = input.Events;
@@ -492,12 +545,9 @@ internal sealed partial class SpicaKgView
 
         if (input.EscapePressed)
         {
-            bool popoverOpen = _volumeOpen || _qualityOpen || _loginOpen || _searchOpen || _queueOpen || _songMenuOpen;
-            if (!popoverOpen)
-            {
-                if (_state.Page == Page.Now) CloseDetail(ref ui);
-                else ctx.FocusedId = 0;
-            }
+            if (_overlay != Overlay.None) CloseOverlay();
+            else if (_state.Page == Page.Now) CloseDetail(ref ui);
+            else ctx.FocusedId = 0;
         }
 
         int focus = ctx.FocusedId;
@@ -524,7 +574,7 @@ internal sealed partial class SpicaKgView
         }
     }
 
-    
+
     private void DrawContentError(ref Ui ui, float sideW, float w)
     {
         if (_store.Content != LoadState.Failed)
@@ -563,26 +613,23 @@ internal sealed partial class SpicaKgView
     {
         if (_state.Page == Page.Now) return;
         _detailReturn = _state.Page;
-        _queueOpen = false;
+        if (_overlay is Overlay.Queue or Overlay.Volume or Overlay.Quality) CloseOverlay();
         _detailActiveAt = ui.Context.Now;
         _detailTitleAt = ui.Context.Now;
-        _volumeOpen = false;
-        _qualityOpen = false;
         _state.Page = Page.Now;
     }
 
     internal void SnapDetailOpen() => _detailTransition.Snap(true);
 
-    
+
     private void CloseDetail(ref Ui ui)
     {
         if (_state.Page != Page.Now) return;
-        _volumeOpen = false;
-        _qualityOpen = false;
+        if (_overlay is Overlay.Volume or Overlay.Quality) CloseOverlay();
         _state.Page = _detailReturn == Page.Now ? Page.Daily : _detailReturn;
     }
 
-    
+
 
     private readonly record struct NavItem(int Id, Page Page, string Label, IconId Icon);
 
@@ -595,7 +642,7 @@ internal sealed partial class SpicaKgView
         new(NavIdBase + 4, Page.Playlists, "歌单", IconId.Playlist),
     ];
 
-    
+
     private void DrawSidebar(ref Ui ui, float sideW, float h)
     {
         var s = _state;
@@ -606,7 +653,7 @@ internal sealed partial class SpicaKgView
         float t = maxSide > SidebarMinW
             ? Math.Clamp((sideW - SidebarMinW) / (maxSide - SidebarMinW), 0f, 1f)
             : 0f;
-        float bottom = h - BarH - BarMargin;      
+        float bottom = h - BarH - BarMargin;
         var panel = new Rect(0f, 0f, sideW, h);
 
         ui.Fill(panel, tok.SidebarBackground);
@@ -614,10 +661,10 @@ internal sealed partial class SpicaKgView
 
         using (ui.Clip(panel))
         {
-            
+
             var column = panel.Inset(12f, 0f, 12f, 0f);
 
-            
+
             var userRow = AccountRow(sideW);
             ui.Anchor("account-row", userRow);
             var auth = _store.Auth;
@@ -679,13 +726,13 @@ internal sealed partial class SpicaKgView
             y = DrawNavItem(ref ui, in NavItems[4], column, y, t, maxSide);
             if (signedIn && s.Mine.Length > 0) y = DrawSectionLabel(ref ui, "我的歌单", column, y, t);
 
-            
+
             const float NewH = 34f;
             const float FoldH = 34f;
             float foldTop = bottom - 12f - FoldH;
             float newTop = signedIn ? foldTop - NewH - 4f : foldTop;
 
-            
+
             float listBottom = newTop - 10f;
             var row = column.Slice(y, 40f);
             for (int i = 0; signedIn && i < s.Mine.Length && row.Bottom <= listBottom; i++)
@@ -710,18 +757,18 @@ internal sealed partial class SpicaKgView
                 {
                     var rowLabel = Interaction.ResolveAnimated(nav.Label,
                         new VisualState { Hovered = st.Hovered }, st.HoverT, st.PressT);
-                    ui.TextFit(SingleLine(p.Name), RowText(row, 46f, MathF.Max(0f, maxSide - 78f)),
+                    ui.TextFit(Kit.SingleLine(p.Name), RowText(row, 46f, MathF.Max(0f, maxSide - 78f)),
                         rowLabel with { Color = rowLabel.Color.WithAlpha(t), AlignX = 0f });
                 }
                 else
-                    ui.TooltipFor(PlaylistIdBase + i, SingleLine(p.Name), row, st.Hovered, OverlayWidgets.TooltipPlacement.Right);
+                    ui.TooltipFor(PlaylistIdBase + i, Kit.SingleLine(p.Name), row, st.Hovered, OverlayWidgets.TooltipPlacement.Right);
                 if (st.Clicked || st.Activated) _store.OpenPlaylist(p);
                 row = row.Below(40f, 2f);
             }
 
             if (signedIn)
             {
-                
+
                 var newRect = column.Slice(newTop, NewH);
                 var newSt = ui.Action(NavIdBase + 21, newRect, focusRadius: 12f);
                 var newFill = Color.Lerp(tok.Nav.HoverBackground.WithAlpha(0.35f),
@@ -741,22 +788,16 @@ internal sealed partial class SpicaKgView
             DrawSidebarFold(ref ui, column.Slice(foldTop, FoldH), t);
         }
 
-        
+
         float left = ui.Context.Chrome.SystemButtonRegion.Right;
         DragRegion(ref ui, _windowChrome.TrimDragRegion(
             new Rect(left, 0f, MathF.Max(0f, sideW - left), AccountRow(sideW).Y - 2f),
             ui.Context.ViewportW));
     }
 
-    private void ToggleLogin()
-    {
-        _volumeOpen = false;
-        _qualityOpen = false;
-        if (_loginOpen) CloseLogin();
-        else OpenLogin();
-    }
+    private void ToggleLogin() => ToggleOverlay(Overlay.Login);
 
-    
+
     private static Rect AccountRow(float sideW) => new(12f, 34f, sideW - 24f, 36f);
 
     private static float DrawSectionLabel(ref Ui ui, string label, in Rect column, float y, float t)
@@ -767,8 +808,8 @@ internal sealed partial class SpicaKgView
         return y + Mix(14f, 38f, t);
     }
 
-    
-    
+
+
     private void DrawSidebarFold(ref Ui ui, in Rect row, float t)
     {
         var tok = ui.Theme.ResolvedTokens;
@@ -803,7 +844,7 @@ internal sealed partial class SpicaKgView
         var row = column.Slice(y, 38f);
         var st = ui.Action(item.Id, row, focusRadius: 12f);
 
-        
+
         float selectT = ui.AnimValue(AnimIdBase + 300 + (item.Id - NavIdBase), selected ? 1f : 0f, 0.06f);
 
         var skin = ui.Context.Styles.Nav();
@@ -811,7 +852,7 @@ internal sealed partial class SpicaKgView
         var body = Interaction.ResolveAnimated(skin.Body, state, st.HoverT, st.PressT, selectT);
         if (body.Fill.A > 0 || body.Gradient.HasValue) ui.Box(row, body);
 
-        
+
         float press = st.PressT * 0.8f;
         var iconInk = Interaction.ResolveAnimated(skin.Icon, state, st.HoverT, st.PressT, selectT);
         ui.Icon(item.Icon, IconSlot(row, 20f, 8f, t).Offset(press, press), iconInk);
@@ -826,15 +867,15 @@ internal sealed partial class SpicaKgView
         return y + 40f;
     }
 
-    
 
-    
+
+
     private void TrackNavigation()
     {
         var s = _state;
         if (!ReferenceEquals(s, _navPlayer))
         {
-            
+
             _navPlayer = s;
             _nav.Clear();
             _navIndex = -1;
@@ -847,14 +888,14 @@ internal sealed partial class SpicaKgView
             s.Page == Page.Artist ? s.ArtistId : "");
         if (_navIndex >= 0 && _nav[_navIndex] == now) return;
 
-        
+
         if (_navIndex < _nav.Count - 1) _nav.RemoveRange(_navIndex + 1, _nav.Count - _navIndex - 1);
         _nav.Add(now);
         if (_nav.Count > 60) _nav.RemoveAt(0);
         _navIndex = _nav.Count - 1;
     }
 
-    
+
     private void Navigate(int step)
     {
         int target = _navIndex + step;
@@ -869,20 +910,20 @@ internal sealed partial class SpicaKgView
         else _state.Page = e.Page;
     }
 
-    
+
 
     private void DrawTopBar(ref Ui ui, float sideW, float w)
     {
         var s = _state;
         var tok = ui.Theme.ResolvedTokens;
 
-        
+
         var bar = new Rect(sideW, 0f, w - sideW, TopBarH);
         ui.Fill(bar, tok.HeaderBackground);
         ui.Hairline(bar.X, bar.Bottom, bar.W, vertical: false, tok.Divider);
         float captionReserve = _windowChrome.TopBarRightReserve(bar, ui.Context.ViewportW);
 
-        
+
         var back = bar.Inset(14f, 20f, 0f, 0f).Take(32f, 32f);
         var fwd = back.RightOf(32f, 4f);
 
@@ -898,7 +939,7 @@ internal sealed partial class SpicaKgView
             if (can && (st.Clicked || st.Activated)) Navigate(dir);
         }
 
-        
+
         const float SearchX = 98f;
         const float SearchW = 260f;
         const float ThemeToggleSize = 32f;
@@ -927,7 +968,7 @@ internal sealed partial class SpicaKgView
 
         if (hasText)
         {
-            
+
             var clear = search.Inset(search.W - 32f, 7f, 10f, 7f);
             var clearSt = ui.Action(TopBarIdBase + 22, clear, focusable: false);
             if (clearSt.HoverT > 0.01f)
@@ -948,7 +989,7 @@ internal sealed partial class SpicaKgView
             ui.Text("⌘K", kbd, Txt(tok.Nav.NormalText, 11f, bold: true, alignX: 0.5f));
         }
 
-        
+
         var input = ui.Context.Input;
         bool changed = !string.Equals(before, s.Search, StringComparison.Ordinal);
         if (changed)
@@ -956,7 +997,7 @@ internal sealed partial class SpicaKgView
             _searchPick = -1;
             if (focused)
             {
-                _searchOpen = true;
+                OpenOverlay(Overlay.Search);
                 _store.RequestSearchTips(s.Search);
             }
         }
@@ -969,8 +1010,8 @@ internal sealed partial class SpicaKgView
             int pickCount = historyCount + Math.Min(words.Length, 8);
             if (!composing)
             {
-                if ((input.UpPressedKey || input.DownPressedKey) && !_searchOpen) OpenSearch(ref ui);
-                if (_searchOpen && pickCount > 0)
+                if ((input.UpPressedKey || input.DownPressedKey) && !IsOverlay(Overlay.Search)) OpenSearch(ref ui);
+                if (IsOverlay(Overlay.Search) && pickCount > 0)
                 {
                     if (input.DownPressedKey) _searchPick = Math.Min(_searchPick + 1, pickCount - 1);
                     else if (input.UpPressedKey) _searchPick = Math.Max(_searchPick - 1, -1);
@@ -978,7 +1019,7 @@ internal sealed partial class SpicaKgView
                 if (input.EnterPressed)
                 {
                     string keyword = s.Search;
-                    if (_searchOpen && _searchPick >= 0 && _searchPick < pickCount)
+                    if (IsOverlay(Overlay.Search) && _searchPick >= 0 && _searchPick < pickCount)
                         keyword = _searchPick < historyCount
                             ? _store.SearchHistory[_searchPick]
                             : words[_searchPick - historyCount];
@@ -987,16 +1028,16 @@ internal sealed partial class SpicaKgView
             }
         }
 
-        
+
         if (focused && (!_searchHadFocus || inputSt.Clicked)) OpenSearch(ref ui);
-        if (!focused) _searchOpen = false;
+        if (!focused && IsOverlay(Overlay.Search)) CloseOverlay();
         _searchHadFocus = focused;
 
         var themeBtn = DrawThemeToggle(ref ui, bar, captionReserve);
         DrawUpdateIcon(ref ui, bar, themeBtn);
     }
 
-    
+
     private void DrawUpdateIcon(ref Ui ui, in Rect bar, in Rect themeBtn)
     {
         if (_updater?.Version is not { Length: > 0 } version) return;
@@ -1058,13 +1099,13 @@ internal sealed partial class SpicaKgView
         return btn;
     }
 
-    
 
-    
+
+
     private void OpenSearch(ref Ui ui)
     {
-        if (_searchOpen) return;
-        _searchOpen = true;
+        if (IsOverlay(Overlay.Search)) return;
+        OpenOverlay(Overlay.Search);
         _searchPick = -1;
         _store.RequestHotSearch();
         string text = _state.Search.Trim();
@@ -1072,10 +1113,10 @@ internal sealed partial class SpicaKgView
             _store.RequestSearchTips(text);
     }
 
-    
+
     private void SubmitSearch(string keyword)
     {
-        _searchOpen = false;
+        if (IsOverlay(Overlay.Search)) CloseOverlay();
         _searchPick = -1;
         keyword = keyword.Trim();
         if (keyword.Length == 0) return;
@@ -1127,7 +1168,9 @@ internal sealed partial class SpicaKgView
             EnterSeconds = 0.16f,
             ExitSeconds = 0.12f,
         };
-        var result = ui.Popover(PlayerIdBase + 63, ref _searchOpen, anchor, options, _searchPopoverContent);
+        bool open = IsOverlay(Overlay.Search);
+        var result = ui.Popover(PlayerIdBase + 63, ref open, anchor, options, _searchPopoverContent);
+        if (IsOverlay(Overlay.Search) && !open) CloseOverlay();
         if (result.Dismissed) _searchPick = -1;
         return result;
     }
@@ -1230,9 +1273,9 @@ internal sealed partial class SpicaKgView
         }
     }
 
-    
 
-    
+
+
     private void DrawPanel(ref Ui ui, in Rect panel, float panelTarget)
     {
         var s = _state;
@@ -1255,12 +1298,12 @@ internal sealed partial class SpicaKgView
             if (npSt.HoverT > 0.01f)
                 ui.Box(np, Outline(Color.Transparent,
                     (SpicaKgTheme.IsLight ? new Color(30, 30, 34, 51) : Color.White.WithAlpha(0.45f)).MultiplyAlpha(npSt.HoverT), 14f));
-            
+
             if ((npSt.Clicked || npSt.Activated) && s.Playing >= 0) OpenDetail(ref ui);
 
             float metaRightInset = customFrame ? _windowChrome.CaptionReserve + 8f : 16f;
             float metaW = MathF.Max(0f, panel.W - 16f - 52f - 12f - metaRightInset);
-            
+
             var meta = np.RightOf(metaW, 12f);
             ui.TextFit(cur.Title, meta.Inset(0f, 4f, 0f, 0f).Take(metaW, 22f),
                 Txt(tok.Player.PrimaryText, 14f, bold: true));
@@ -1270,7 +1313,7 @@ internal sealed partial class SpicaKgView
             var body = panel.Inset(10f, customFrame ? 82f : 92f, 10f, BarH + BarMargin + 10f);
             if (body.H > 60f && s.Playing >= 0)
             {
-                
+
                 float lyricWidth = panelTarget > 1f
                     ? MathF.Max(1f, panelTarget - 44f)
                     : (_panelLyricLayout.Width > 0f ? _panelLyricLayout.Width : MathF.Max(1f, body.W - 24f));
@@ -1281,10 +1324,10 @@ internal sealed partial class SpicaKgView
         }
     }
 
-    
+
     private readonly record struct LyricInk(Color Active, Color TranslationActive, Color Idle, Color Past);
 
-    
+
     private sealed class LyricLayout
     {
         public LyricLine[] Lines = [];
@@ -1311,14 +1354,7 @@ internal sealed partial class SpicaKgView
         }
     }
 
-    private static bool HasAnyTranslation(LyricLine[] lines)
-    {
-        for (int i = 0; i < lines.Length; i++)
-            if (lines[i].Translation is { Length: > 0 }) return true;
-        return false;
-    }
 
-    
     private static float LyricRowStep(ref Ui ui, float logicalSize, bool bold)
     {
         float scale = SpicaKgTheme.ScaleFor(logicalSize);
@@ -1326,7 +1362,7 @@ internal sealed partial class SpicaKgView
         return glyphs is null ? logicalSize * 1.35f : glyphs.LineHeight * residual;
     }
 
-    
+
     private static int LyricWrappedRows(ref Ui ui, ReadOnlySpan<char> text, float width, float logicalSize, bool bold)
     {
         if (text.IsEmpty || width <= 0f) return 1;
@@ -1338,7 +1374,7 @@ internal sealed partial class SpicaKgView
         return count > 0 ? count : 1;
     }
 
-    
+
     private static void EnsureLyricLayout(ref Ui ui, LyricLayout layout, LyricLine[] lines,
         float width, float zoom, bool showTranslation)
     {
@@ -1357,7 +1393,7 @@ internal sealed partial class SpicaKgView
 
         float size = SpicaKgTheme.Lyric.Size * zoom;
         float transSize = SpicaKgTheme.Lyric.TranslationSize * zoom;
-        
+
         float origRowStep = MathF.Max(LyricRowStep(ref ui, size, false), LyricRowStep(ref ui, size, true));
         float transRowStep = MathF.Max(LyricRowStep(ref ui, transSize, false), LyricRowStep(ref ui, transSize, true));
         if (origRowStep <= 0f) origRowStep = size * 1.35f;
@@ -1394,10 +1430,10 @@ internal sealed partial class SpicaKgView
         layout.Version++;
     }
 
-    
-    
-    
-    
+
+
+
+
     private void DrawLyrics(ref Ui ui, in Rect body, in LyricInk ink, LyricLayout layout, float zoom = 1f, int idBase = AnimIdBase, float padX = 12f, float layoutWidth = 0f)
     {
         var s = _state;
@@ -1407,7 +1443,7 @@ internal sealed partial class SpicaKgView
         int active = s.LyricIndex();
         float x = body.X + padX, w = body.W - padX * 2f;
         float measureWidth = layoutWidth > 0f ? layoutWidth : w;
-        bool showTranslation = _store.LyricsTranslation && HasAnyTranslation(lines);
+        bool showTranslation = _store.LyricsTranslation && Kit.HasAnyTranslation(lines);
         EnsureLyricLayout(ref ui, layout, lines, measureWidth, zoom, showTranslation);
         float textW = layout.Width > 0f ? layout.Width : measureWidth;
         float size = SpicaKgTheme.Lyric.Size * zoom;
@@ -1429,24 +1465,24 @@ internal sealed partial class SpicaKgView
         }
         else if (relayout)
         {
-            
+
             s.LyricBias = 0f;
             ui.SetSpringValue(idBase + 2000, activeCenter);
             ui.SetAnimValue(idBase + 2001, 0f);
         }
-        
+
         if (active != _lyricActive)
         {
-            
+
             if (Math.Abs(active - _lyricActive) > 2) ui.SetSpringValue(idBase + 2000, activeCenter);
             _lyricActive = active;
             s.LyricBias = 0f;
         }
 
-        
+
         float anchor = body.Y + body.H * SpicaKgTheme.Lyric.Anchor;
-        
-        
+
+
         float firstCenter = layout.Tops[0] + layout.Heights[0] * 0.5f;
         float lastCenter = layout.Tops[n - 1] + layout.Heights[n - 1] * 0.5f;
         float maxBias = MathF.Max(0f, activeCenter - firstCenter);
@@ -1474,7 +1510,7 @@ internal sealed partial class SpicaKgView
                 if (y > body.Bottom + spanH) break;
                 if (y + blockH < body.Y - spanH) continue;
 
-                
+
                 float offsetY = layout.Tops[i] + blockH * 0.5f - scroll;
                 float far = i == active ? 0f : MathF.Min(1f, MathF.Abs(offsetY) / (spanH * SpicaKgTheme.Lyric.FadeLines));
                 float lineCenter = y + blockH * 0.5f;
@@ -1498,11 +1534,11 @@ internal sealed partial class SpicaKgView
                 string text = lines[i].Text;
                 if (i == active)
                 {
-                    
-                    
-                    
+
+
+
                     float cursor = MathF.Min(s.LyricCursor(active), text.Length);
-                    
+
                     ui.Text(text.AsSpan(), textRect,
                         Txt(ink.Active.MultiplyAlpha(alpha * SpicaKgTheme.Lyric.UnsungAlpha), size, bold: true) with { Zoom = scale },
                         cursor + SpicaKgTheme.Lyric.SoftEdge - 1f, ink.Active.MultiplyAlpha(alpha), soft: SpicaKgTheme.Lyric.SoftEdge);
@@ -1526,259 +1562,236 @@ internal sealed partial class SpicaKgView
         }
     }
 
-    
 
-    
-    
+
+
+
     private static Rect BarRect(float w, float h) => new(BarMargin, h - BarH - BarMargin, w - BarMargin * 2f, BarH);
 
     private void DrawBottomBar(ref Ui ui, in Rect bar)
     {
         var s = _state;
         var tok = ui.Theme.ResolvedTokens;
-        var cur = s.Current;
-
         ui.Glass(bar, SpicaKgTheme.BarGlass);
-
         using (ui.Clip(bar))
         {
-            
-            
             float cy = bar.Y + 33f;
-            const float UtilSize = 34f, UtilGap = 6f, QualityGap = 10f;
+            DrawBottomBarUtilities(ref ui, bar, cy, tok, s);
+            DrawBottomBarTransport(ref ui, bar, cy, tok, s, s.Current);
+        }
+    }
 
-            
-            
-            var lyr = new Rect(bar.Right - 12f - UtilSize, cy - UtilSize * 0.5f, UtilSize, UtilSize);
-            bool lyricsOpen = _store.LyricsPanel && s.Playing >= 0;
-            var lyrSt = BarButtons.IconButton(ref ui, PlayerIdBase + 28, lyr, IconId.Lyrics, lyricsOpen, 20f);
-            ui.TooltipFor(PlayerIdBase + 28, lyricsOpen ? "关闭歌词栏" : "显示歌词栏", lyr, lyrSt.Hovered,
-                OverlayWidgets.TooltipPlacement.Auto);
-            if (lyrSt.Clicked || lyrSt.Activated)
-            {
-                _queueOpen = false;
-                _volumeOpen = false;
-                _qualityOpen = false;
-                if (s.Playing < 0) ui.Notice("先播放一首歌");
-                else _store.SetLyricsPanel(!_store.LyricsPanel);
-            }
+    private void DrawBottomBarUtilities(ref Ui ui, in Rect bar, float cy, ThemeTokens tok, PlayerState s)
+    {
+        const float UtilSize = 34f, UtilGap = 6f, QualityGap = 10f;
+        var lyr = new Rect(bar.Right - 12f - UtilSize, cy - UtilSize * 0.5f, UtilSize, UtilSize);
+        bool lyricsOpen = _store.LyricsPanel && s.Playing >= 0;
+        var lyrSt = BarButtons.IconButton(ref ui, PlayerIdBase + 28, lyr, IconId.Lyrics, lyricsOpen, 20f);
+        ui.TooltipFor(PlayerIdBase + 28, lyricsOpen ? "关闭歌词栏" : "显示歌词栏", lyr, lyrSt.Hovered,
+            OverlayWidgets.TooltipPlacement.Auto);
+        if (Pressed(lyrSt))
+        {
+            if (_overlay is Overlay.Queue or Overlay.Volume or Overlay.Quality) CloseOverlay();
+            if (s.Playing < 0) ui.Notice("先播放一首歌");
+            else _store.SetLyricsPanel(!_store.LyricsPanel);
+        }
 
-            var desk = new Rect(lyr.X - UtilGap - UtilSize, cy - UtilSize * 0.5f, UtilSize, UtilSize);
-            ui.Anchor("player-desktop-lyrics", desk);
-            bool deskOn = _store.DesktopLyrics;
-            bool deskLocked = _store.DesktopLyricsLocked;
-            
-            var deskSt = deskLocked
-                ? BarButtons.IconButton(ref ui, PlayerIdBase + 33, desk, IconId.Lock, deskOn, 20f)
-                : BarButtons.TextButton(ref ui, PlayerIdBase + 33, desk, "词", deskOn);
-            ui.TooltipFor(PlayerIdBase + 33,
-                deskLocked ? "关闭桌面歌词（已锁定）" : deskOn ? "关闭桌面歌词" : "开启桌面歌词",
-                desk, deskSt.Hovered, OverlayWidgets.TooltipPlacement.Auto);
-            if (deskSt.Clicked || deskSt.Activated) ToggleDesktopLyrics(ref ui);
+        var desk = new Rect(lyr.X - UtilGap - UtilSize, cy - UtilSize * 0.5f, UtilSize, UtilSize);
+        ui.Anchor("player-desktop-lyrics", desk);
+        var deskSt = DrawDesktopLyricsToggle(ref ui, PlayerIdBase + 33, desk,
+            tok.Nav.ActiveIndicator, tok.Nav.NormalIcon, tok.Chip.Border, 1f, 10f);
+        bool deskLocked = _store.DesktopLyricsLocked;
+        bool deskOn = _store.DesktopLyrics;
+        ui.TooltipFor(PlayerIdBase + 33,
+            deskLocked ? "关闭桌面歌词（已锁定）" : deskOn ? "关闭桌面歌词" : "开启桌面歌词",
+            desk, deskSt.Hovered, OverlayWidgets.TooltipPlacement.Auto);
+        if (Pressed(deskSt)) ToggleDesktopLyrics(ref ui);
 
-            
-            var queueBtn = new Rect(desk.X - UtilGap - UtilSize, cy - UtilSize * 0.5f, UtilSize, UtilSize);
-            ui.Anchor("player-queue", queueBtn);
-            var queueSt = BarButtons.IconButton(ref ui, PlayerIdBase + 34, queueBtn, IconId.Queue, _queueOpen, 20f);
-            int manualCount = s.ManualQueueCount;
-            if (manualCount > 0)
-            {
-                var queueBadge = new Rect(queueBtn.Right - 14f, queueBtn.Y + 2f, 14f, 14f);
-                ui.Box(queueBadge, Fill(SpicaKgTheme.Accent, 7f));
-                ui.Text(manualCount > 99 ? "99" : CountLabel(manualCount), queueBadge,
-                    Txt(Color.White, 9f, bold: true, alignX: 0.5f));
-            }
-            if (manualCount > 0)
-                ui.TooltipFor(PlayerIdBase + 34, $"播放队列 · 手动待播 {manualCount} 首", queueBtn, queueSt.Hovered,
-                    OverlayWidgets.TooltipPlacement.Auto);
-            else if (s.ContextQueueCount > 0)
-                ui.TooltipFor(PlayerIdBase + 34, $"播放队列 · 播放来源：{QueueSourceLabel(s)}", queueBtn, queueSt.Hovered,
-                    OverlayWidgets.TooltipPlacement.Auto);
-            else
-                ui.TooltipFor(PlayerIdBase + 34, "播放队列", queueBtn, queueSt.Hovered,
-                    OverlayWidgets.TooltipPlacement.Auto);
-            if (queueSt.Clicked || queueSt.Activated) ToggleQueue(ref ui);
+        var queueBtn = new Rect(desk.X - UtilGap - UtilSize, cy - UtilSize * 0.5f, UtilSize, UtilSize);
+        ui.Anchor("player-queue", queueBtn);
+        var queueSt = BarButtons.IconButton(ref ui, PlayerIdBase + 34, queueBtn, IconId.Queue, IsOverlay(Overlay.Queue), 20f);
+        int manualCount = s.ManualQueueCount;
+        if (manualCount > 0)
+        {
+            var queueBadge = new Rect(queueBtn.Right - 14f, queueBtn.Y + 2f, 14f, 14f);
+            ui.Box(queueBadge, Fill(SpicaKgTheme.Accent, 7f));
+            ui.Text(manualCount > 99 ? "99" : CountLabel(manualCount), queueBadge,
+                Txt(Color.White, 9f, bold: true, alignX: 0.5f));
+        }
+        if (queueSt.Hovered)
+        {
+            string queueTip = manualCount > 0
+                ? $"播放队列 · 手动待播 {manualCount} 首"
+                : s.ContextQueueCount > 0 ? $"播放队列 · 播放来源：{QueueSourceLabel(s)}" : "播放队列";
+            ui.TooltipFor(PlayerIdBase + 34, queueTip, queueBtn, true, OverlayWidgets.TooltipPlacement.Auto);
+        }
+        else ui.TooltipFor(PlayerIdBase + 34, ReadOnlySpan<char>.Empty, queueBtn, false, OverlayWidgets.TooltipPlacement.Auto);
+        if (Pressed(queueSt)) ToggleQueue(ref ui);
 
-            
-            string quality = _store.Quality;
-            string tierLabel = QualityTier.Label(quality);
-            float tierW = MathF.Max(48f, ui.MeasureText(tierLabel, SpicaKgTheme.ScaleFor(12f)) + 22f);
-            var tier = new Rect(queueBtn.X - QualityGap - tierW, cy - 14f, tierW, 28f);
-            ui.Anchor("player-quality", tier);
-            ui.Fill(new Rect(queueBtn.X - QualityGap * 0.5f, cy - 9f, 1f, 18f), tok.Nav.SectionText.WithAlpha(0.28f));
-            bool tierOn = quality != QualityTier.Standard;
-            var tierSt = ui.Action(PlayerIdBase + 32, tier, focusRadius: 9f);
-            Color tierInk = tierOn ? tok.Nav.ActiveIndicator : tok.Nav.NormalIcon;
-            if (tierOn)
-            {
-                float hot = MathF.Max(tierSt.HoverT, tierSt.PressT * 0.7f);
-                ui.Box(tier, Outline(tok.Nav.ActiveIndicator.WithAlpha(0.14f + 0.08f * hot + 0.08f * tierSt.PressT),
-                    tok.Nav.ActiveIndicator.WithAlpha(0.45f + 0.3f * hot), 9f));
-            }
-            else
-            {
-                float hot = MathF.Max(tierSt.HoverT, tierSt.PressT);
-                ui.Box(tier, Outline(Color.Lerp(Color.Transparent, tok.Nav.HoverBackground, hot),
-                    Color.Lerp(tok.Chip.Border, tok.Nav.NormalIcon, tierSt.HoverT), 9f));
-                tierInk = Color.Lerp(tok.Nav.NormalIcon, tok.Nav.SelectedText, tierSt.HoverT);
-            }
-            ui.Text(tierLabel, tier, Txt(tierInk, 12f, bold: true, alignX: 0.5f));
+        var (_, tierW) = MeasureQualityChip(ref ui, _store.Quality);
+        var tier = new Rect(queueBtn.X - QualityGap - tierW, cy - 14f, tierW, 28f);
+        ui.Anchor("player-quality", tier);
+        ui.Fill(new Rect(queueBtn.X - QualityGap * 0.5f, cy - 9f, 1f, 18f), tok.Nav.SectionText.WithAlpha(0.28f));
+        var tierSt = DrawQualityToggle(ref ui, PlayerIdBase + 32, tier,
+            tok.Nav.ActiveIndicator, tok.Nav.NormalIcon, tok.Chip.Border, 1f, 9f);
+        string tierLabel = QualityTier.Label(_store.Quality);
+        if (tierSt.Hovered)
+        {
             string tierTip = _store.IsSignedIn ? $"音质 · {tierLabel}" : $"音质 · {tierLabel}（登录后可切换）";
-            ui.TooltipFor(PlayerIdBase + 32, tierTip, tier, tierSt.Hovered,
-                OverlayWidgets.TooltipPlacement.Auto);
-            if (tierSt.Clicked || tierSt.Activated) ToggleQuality(ref ui);
+            ui.TooltipFor(PlayerIdBase + 32, tierTip, tier, true, OverlayWidgets.TooltipPlacement.Auto);
+        }
+        else ui.TooltipFor(PlayerIdBase + 32, ReadOnlySpan<char>.Empty, tier, false, OverlayWidgets.TooltipPlacement.Auto);
+        if (Pressed(tierSt)) ToggleQuality(ref ui);
+    }
 
-            
-            var cover = new Rect(bar.X + 12f, cy - 26f, 52f, 52f);
-            var coverSt = ui.Action(PlayerIdBase + 20, cover, focusRadius: 12f);
-            FadeCover(ref ui, cover, cur.Cover, CoverRole.Thumb, SpicaKgTheme.Surface2, SpicaKgTheme.Radius.Md);
-            if (cur.Cover.Length == 0 && !_coverFading)
-                ui.Icon(IconId.Music, cover.Center(22f, 22f), tok.Nav.SectionText);
-            if (coverSt.HoverT > 0.01f)
-                ui.Box(cover, Outline(Color.Transparent,
-                    (SpicaKgTheme.IsLight ? new Color(30, 30, 34, 51) : Color.White.WithAlpha(0.45f)).MultiplyAlpha(coverSt.HoverT), 12f));
-            if ((coverSt.Clicked || coverSt.Activated) && s.Playing >= 0) OpenDetail(ref ui);
+    private void DrawBottomBarTransport(ref Ui ui, in Rect bar, float cy, ThemeTokens tok, PlayerState s, Song cur)
+    {
+        const float UtilSize = 34f;
+        const float GroupHalf = 118f, TimeGap = 8f, TimeW = 40f;
+        const float LeftFixed = 126f, SideOff = GroupHalf - 17f, TransportOff = 54f;
+        var cover = new Rect(bar.X + 12f, cy - 26f, 52f, 52f);
+        var coverSt = ui.Action(PlayerIdBase + 20, cover, focusRadius: 12f);
+        FadeCover(ref ui, cover, cur.Cover, CoverRole.Thumb, SpicaKgTheme.Surface2, SpicaKgTheme.Radius.Md);
+        if (cur.Cover.Length == 0 && !_coverFading)
+            ui.Icon(IconId.Music, cover.Center(22f, 22f), tok.Nav.SectionText);
+        if (coverSt.HoverT > 0.01f)
+            ui.Box(cover, Outline(Color.Transparent,
+                (SpicaKgTheme.IsLight ? new Color(30, 30, 34, 51) : Color.White.WithAlpha(0.45f)).MultiplyAlpha(coverSt.HoverT), 12f));
+        if ((coverSt.Clicked || coverSt.Activated) && s.Playing >= 0) OpenDetail(ref ui);
 
-            
-            
-            const float GroupHalf = 118f, TimeGap = 8f, TimeW = 40f;
-            const float LeftFixed = 126f;      
-            const float SideOff = GroupHalf - 17f, TransportOff = 54f;
-            float cx = bar.CenterX;
-            float metaX = cover.Right + 12f;
-            float colHalf = Math.Clamp(bar.W * 0.5f - LeftFixed - 60f, GroupHalf, GroupHalf + TimeGap + TimeW);
-            float metaW = Math.Clamp(bar.W * 0.5f - colHalf - LeftFixed, 0f, 280f);
-            
-            var meta = new Rect(metaX, cy - 20.5f, metaW, 41f);
-            var titleRect = meta.Slice(0f, 22f);
-            var subRect = meta.Slice(23f, 18f);
-            if (metaW >= 60f)
-            {
-                ui.TextFit(cur.Title, titleRect, Txt(tok.Player.PrimaryText, 14f, bold: true));
-                if (s.Playing >= 0) ui.TextFit($"{cur.Artist} · {cur.Album}", subRect, Txt(tok.Player.SecondaryText, 12f));
-                else ui.TextFit("选一首歌开始播放", subRect, Txt(tok.Player.SecondaryText, 12f));
-            }
-            
-            float leftEnd = metaX + (metaW >= 60f
-                ? MathF.Min(ui.MeasureText(cur.Title, SpicaKgTheme.ScaleFor(14f), 0f, bold: true), metaW) + 2f
-                : metaW);
+        float cx = bar.CenterX;
+        float metaX = cover.Right + 12f;
+        float colHalf = Math.Clamp(bar.W * 0.5f - LeftFixed - 60f, GroupHalf, GroupHalf + TimeGap + TimeW);
+        float metaW = Math.Clamp(bar.W * 0.5f - colHalf - LeftFixed, 0f, 280f);
+        var meta = new Rect(metaX, cy - 20.5f, metaW, 41f);
+        var titleRect = meta.Slice(0f, 22f);
+        var subRect = meta.Slice(23f, 18f);
+        if (metaW >= 60f)
+        {
+            ui.TextFit(cur.Title, titleRect, Txt(tok.Player.PrimaryText, 14f, bold: true));
             if (s.Playing >= 0)
             {
-                bool liked = s.IsLiked(s.Playing);
-                var likeSt = BarButtons.LikeButton(ref ui, PlayerIdBase + 21,
-                    OnRow(leftEnd, titleRect.CenterY, UtilSize, UtilSize), liked, _likePopAt);
-                if (likeSt.Clicked || likeSt.Activated)
-                {
-                    _store.ToggleLike(s.Playing);
-                    _likePopAt = ui.Context.Now;
-                }
+                var sub = new TextBuffer(ui.Context, cur.Artist.Length + cur.Album.Length + 8);
+                sub.Append(cur.Artist);
+                sub.Append(" · ");
+                sub.Append(cur.Album);
+                ui.TextFit(sub.Text, subRect, Txt(tok.Player.SecondaryText, 12f));
             }
-
-            
-            
-            var modeRect = Around(cx - SideOff, cy, 34f, 34f);
-            var modeSt = BarButtons.IconButton(ref ui, PlayerIdBase + 31, modeRect, ModeIcon(s.Mode), s.Mode != PlayMode.Loop, 22f);
-            ui.TooltipFor(PlayerIdBase + 31, ModeLabel(s.Mode), modeRect, modeSt.Hovered,
-                OverlayWidgets.TooltipPlacement.Auto);
-            if (modeSt.Clicked || modeSt.Activated) CyclePlayMode();
-            var prevSt = TransportBtn(ref ui, PlayerIdBase + 22, IconId.Previous, Around(cx - TransportOff, cy, 40f, 40f));
-            if (prevSt.Clicked || prevSt.Activated) _store.Prev();
-            var nextSt = TransportBtn(ref ui, PlayerIdBase + 23, IconId.Next, Around(cx + TransportOff, cy, 40f, 40f));
-            if (nextSt.Clicked || nextSt.Activated) _store.Next();
-
-            float shown = DisplayPosition(s, PlayerIdBase + 25);
-            float progress = cur.Duration > 0 ? Math.Clamp(shown / cur.Duration, 0f, 1f) : 0f;
-            var hitSt = DrawHitButton(ref ui, PlayerIdBase + 24, Around(cx, cy, 44f, 44f), progress);
-            if (hitSt.Clicked || hitSt.Activated) _store.TogglePlay();
-
-            var volRect = Around(cx + SideOff, cy, 34f, 34f);
-            ui.Anchor("player-volume", volRect);
-            
-            var volSt = BarButtons.IconButton(ref ui, PlayerIdBase + 30, volRect,
-                s.Volume <= 0.001f ? IconId.VolumeOff : IconId.Volume, _volumeOpen, 22f);
-            ui.TooltipFor(PlayerIdBase + 30, _volumeOpen ? "收起音量" : "音量", volRect, volSt.Hovered,
-                OverlayWidgets.TooltipPlacement.Auto);
-            if (volSt.Clicked || volSt.Activated) ToggleVolume(ref ui);
-
-            
-            float sy = bar.Bottom - 13f;
-            float pw = Math.Clamp(2f * colHalf - 2f * (TimeGap + TimeW), 60f, GroupHalf * 2f);
-            var seekLine = Around(cx, sy, pw, 18f);
-            DrawSeek(ref ui, PlayerIdBase + 25, seekLine.X, sy, seekLine.W, progress);
-            
-            shown = DisplayPosition(s, PlayerIdBase + 25);
-            ui.TextTime(shown, seekLine.LeftOf(TimeW, TimeGap), Txt(tok.Player.SecondaryText, 11f, alignX: 1f));
-            ui.TextTime(cur.Duration, seekLine.RightOf(TimeW, TimeGap), Txt(tok.Player.SecondaryText, 11f));
+            else ui.TextFit("选一首歌开始播放", subRect, Txt(tok.Player.SecondaryText, 12f));
         }
-    }
 
-    private void ToggleVolume(ref Ui ui)
-    {
-        _volumeOpen = !_volumeOpen;
-        if (_volumeOpen)
+        float leftEnd = metaX + (metaW >= 60f
+            ? MathF.Min(ui.MeasureText(cur.Title, SpicaKgTheme.ScaleFor(14f), 0f, bold: true), metaW) + 2f
+            : metaW);
+        if (s.Playing >= 0)
         {
-            _qualityOpen = false;
-            _queueOpen = false;
-            if (_loginOpen) CloseLogin();
+            bool liked = s.IsLiked(s.Playing);
+            var likeSt = BarButtons.LikeButton(ref ui, PlayerIdBase + 21,
+                OnRow(leftEnd, titleRect.CenterY, UtilSize, UtilSize), liked, _likePopAt);
+            if (likeSt.Clicked || likeSt.Activated)
+            {
+                _store.ToggleLike(s.Playing);
+                _likePopAt = ui.Context.Now;
+            }
         }
+
+        var modeRect = Around(cx - SideOff, cy, 34f, 34f);
+        var modeSt = BarButtons.IconButton(ref ui, PlayerIdBase + 31, modeRect, Kit.ModeIcon(s.Mode), s.Mode != PlayMode.Loop, 22f);
+        ui.TooltipFor(PlayerIdBase + 31, ModeLabel(s.Mode), modeRect, modeSt.Hovered,
+            OverlayWidgets.TooltipPlacement.Auto);
+        if (modeSt.Clicked || modeSt.Activated) CyclePlayMode();
+        var prevSt = TransportBtn(ref ui, PlayerIdBase + 22, IconId.Previous, Around(cx - TransportOff, cy, 40f, 40f));
+        if (prevSt.Clicked || prevSt.Activated) _store.Prev();
+        var nextSt = TransportBtn(ref ui, PlayerIdBase + 23, IconId.Next, Around(cx + TransportOff, cy, 40f, 40f));
+        if (nextSt.Clicked || nextSt.Activated) _store.Next();
+
+        var volRect = Around(cx + SideOff, cy, 34f, 34f);
+        ui.Anchor("player-volume", volRect);
+        var volSt = DrawVolumeToggle(ref ui, PlayerIdBase + 30, volRect,
+            tok.Nav.ActiveIndicator, tok.Nav.NormalIcon, tok.Chip.Border, tok.Nav.SelectedText, 1f, 10f);
+        ui.TooltipFor(PlayerIdBase + 30, IsOverlay(Overlay.Volume) ? "收起音量" : "音量", volRect, volSt.Hovered,
+            OverlayWidgets.TooltipPlacement.Auto);
+        if (volSt.Clicked || volSt.Activated) ToggleVolume(ref ui);
+
+        float sy = bar.Bottom - 13f;
+        float pw = Math.Clamp(2f * colHalf - 2f * (TimeGap + TimeW), 60f, GroupHalf * 2f);
+        var seekLine = Around(cx, sy, pw, 18f);
+        float progress = DrawSeek(ref ui, PlayerIdBase + 25, seekLine.X, sy, seekLine.W, 0f);
+        float shown = cur.Duration > 0f ? progress * cur.Duration : s.Position;
+        var hitSt = DrawHitButton(ref ui, PlayerIdBase + 24, Around(cx, cy, 44f, 44f), progress);
+        if (hitSt.Clicked || hitSt.Activated) _store.TogglePlay();
+        ui.TextTime(shown, seekLine.LeftOf(TimeW, TimeGap), Txt(tok.Player.SecondaryText, 11f, alignX: 1f));
+        ui.TextTime(cur.Duration, seekLine.RightOf(TimeW, TimeGap), Txt(tok.Player.SecondaryText, 11f));
     }
 
-    private void ToggleQuality(ref Ui ui)
+    private static (string Label, float Width) MeasureQualityChip(ref Ui ui, string quality)
     {
-        _qualityOpen = !_qualityOpen;
-        if (_qualityOpen)
-        {
-            _volumeOpen = false;
-            _queueOpen = false;
-            if (_loginOpen) CloseLogin();
-        }
+        string label = QualityTier.Label(quality);
+        float width = MathF.Max(48f, ui.MeasureText(label, SpicaKgTheme.ScaleFor(12f)) + 22f);
+        return (label, width);
     }
 
-    
+    private WidgetState DrawQualityToggle(ref Ui ui, int id, in Rect r, in Color accent, in Color inkDim,
+        in Color inkFaint, float show, float radius)
+    {
+        bool on = _store.Quality != QualityTier.Standard;
+        var st = ui.Action(id, r, focusRadius: radius);
+        DrawToggleBox(ref ui, r, st, on, accent, inkDim, inkFaint, show, radius);
+        Color ink = on ? accent : Color.Lerp(inkFaint, inkDim, st.HoverT);
+        ui.Text(QualityTier.Label(_store.Quality), r, Txt(ink, 12f, bold: true, alignX: 0.5f));
+        return st;
+    }
+
+    private WidgetState DrawDesktopLyricsToggle(ref Ui ui, int id, in Rect r, in Color accent, in Color inkDim,
+        in Color inkFaint, float show, float radius)
+    {
+        bool on = _store.DesktopLyrics;
+        var st = ui.Action(id, r, focusRadius: radius);
+        DrawToggleBox(ref ui, r, st, on, accent, inkDim, inkFaint, show, radius);
+        Color ink = on ? accent : Color.Lerp(inkFaint, inkDim, st.HoverT);
+        if (_store.DesktopLyricsLocked) ui.Icon(IconId.Lock, r.Center(20f, 20f), ink);
+        else ui.Text("词", r, Txt(ink, 14f, bold: true, alignX: 0.5f));
+        return st;
+    }
+
+    private WidgetState DrawVolumeToggle(ref Ui ui, int id, in Rect r, in Color accent, in Color inkDim,
+        in Color inkFaint, in Color hoverInk, float show, float radius)
+    {
+        bool on = IsOverlay(Overlay.Volume);
+        var st = ui.Action(id, r, focusRadius: radius);
+        DrawToggleBox(ref ui, r, st, on, accent, inkDim, inkFaint, show, radius);
+        Color ink = on ? accent : Color.Lerp(inkDim, hoverInk, st.HoverT);
+        ui.Icon(_state.Volume <= 0.001f ? IconId.VolumeOff : IconId.Volume, r.Center(22f, 22f), ink);
+        return st;
+    }
+
+    private void ToggleVolume(ref Ui ui) => ToggleOverlay(Overlay.Volume);
+
+    private void ToggleQuality(ref Ui ui) => ToggleOverlay(Overlay.Quality);
+
+
     private void ToggleDesktopLyrics(ref Ui ui)
     {
-        _queueOpen = false;
-        _volumeOpen = false;
-        _qualityOpen = false;
+        if (_overlay is Overlay.Queue or Overlay.Volume or Overlay.Quality) CloseOverlay();
         _store.SetDesktopLyrics(!_store.DesktopLyrics);
     }
 
-    private void ToggleQueue(ref Ui ui)
-    {
-        _queueOpen = !_queueOpen;
-        if (!_queueOpen) return;
-        _volumeOpen = false;
-        _qualityOpen = false;
-        _songMenuOpen = false;
-        if (_loginOpen) CloseLogin();
-    }
+    private void ToggleQueue(ref Ui ui) => ToggleOverlay(Overlay.Queue);
 
     private void StartCreatePlaylist(ref Ui ui, int track = -1)
     {
         if (!_store.IsSignedIn) return;
-        _queueOpen = false;
-        _songMenuOpen = false;
-        _deleteDialogOpen = false;
         _deletePlaylistTarget = null;
-        _playlistDialogOpen = true;
+        OpenOverlay(Overlay.PlaylistDialog);
         _playlistName = "";
         _playlistDialogTrack = track;
         _focusPlaylistName = true;
-        _volumeOpen = false;
-        _qualityOpen = false;
-        if (_loginOpen) CloseLogin();
     }
 
     private void StartDeletePlaylist(ref Ui ui, Playlist playlist)
     {
-        _queueOpen = false;
-        _songMenuOpen = false;
-        _playlistDialogOpen = false;
-        _volumeOpen = false;
-        _qualityOpen = false;
+        OpenOverlay(Overlay.DeleteDialog);
         _deletePlaylistTarget = playlist;
-        _deleteDialogOpen = true;
-        if (_loginOpen) CloseLogin();
     }
 
     private void CleanupPlaylistDialog()
@@ -1789,13 +1802,13 @@ internal sealed partial class SpicaKgView
 
     private void ClosePlaylistDialog(ref Ui ui)
     {
-        _playlistDialogOpen = false;
-        CleanupPlaylistDialog();
+        if (_overlay == Overlay.PlaylistDialog) CloseOverlay();
+        else CleanupPlaylistDialog();
     }
 
     private void CloseDeletePlaylistDialog()
     {
-        _deleteDialogOpen = false;
+        if (_overlay == Overlay.DeleteDialog) CloseOverlay();
     }
 
     private void SubmitCreatePlaylist(ref Ui ui)
@@ -1886,13 +1899,22 @@ internal sealed partial class SpicaKgView
         }
     }
 
-    
+
     private PopoverResult DrawSongMenu(ref Ui ui, float w, float h)
     {
         var s = _state;
-        if ((uint)_songMenuTrack >= (uint)s.SongCount) _songMenuOpen = false;
+        bool songMenuOpen = IsOverlay(Overlay.SongMenu);
+        if (songMenuOpen && (uint)_songMenuTrack >= (uint)s.SongCount)
+        {
+            CloseOverlay();
+            songMenuOpen = false;
+        }
         var input = ui.Context.Input;
-        if (_songMenuOpen && (input.WheelNotches != 0f || input.WheelPixelsY != 0f)) _songMenuOpen = false;
+        if (songMenuOpen && (input.WheelNotches != 0f || input.WheelPixelsY != 0f))
+        {
+            CloseOverlay();
+            songMenuOpen = false;
+        }
 
         var tok = ui.Theme.ResolvedTokens;
         var danger = ui.Theme.Palette.Danger;
@@ -1917,7 +1939,7 @@ internal sealed partial class SpicaKgView
                 {
                     var target = s.Mine[i];
                     _songMenuTargets[i] = target;
-                    _songMenuEntries[n++] = new MenuEntry(SingleLine(target.Name), _songMenuPlaylistActions[i]);
+                    _songMenuEntries[n++] = new MenuEntry(Kit.SingleLine(target.Name), _songMenuPlaylistActions[i]);
                 }
             }
         }
@@ -1951,8 +1973,9 @@ internal sealed partial class SpicaKgView
         };
         PopoverResult result;
         using (ui.Variant(SpicaKgTheme.V.SongMenu))
-            result = ui.PopupMenu(SongMenuIdBase + 997, ref _songMenuOpen, _songMenuAnchor,
+            result = ui.PopupMenu(SongMenuIdBase + 997, ref songMenuOpen, _songMenuAnchor,
                 _songMenuEntries.AsMemory(0, n), options);
+        if (IsOverlay(Overlay.SongMenu) && !songMenuOpen) CloseOverlay();
 
         switch (_songMenuCommand)
         {
@@ -1979,7 +2002,7 @@ internal sealed partial class SpicaKgView
         return result;
     }
 
-    
+
     private PopoverResult DrawVolumePopover(ref Ui ui, bool beside)
     {
         _volumeBeside = beside;
@@ -1999,21 +2022,24 @@ internal sealed partial class SpicaKgView
             EnterSeconds = 0.18f,
             ExitSeconds = 0.14f,
         };
-        return ui.Popover(PlayerIdBase + 60, ref _volumeOpen, anchor, options, _volumePopoverContent);
+        bool open = IsOverlay(Overlay.Volume);
+        var result = ui.Popover(PlayerIdBase + 60, ref open, anchor, options, _volumePopoverContent);
+        if (IsOverlay(Overlay.Volume) && !open) CloseOverlay();
+        return result;
     }
 
     private void DrawVolumePopoverContent(ref Ui ui, in Rect pop)
     {
         var s = _state;
         var tok = ui.Theme.ResolvedTokens;
-        
+
         var icon = OnRow(pop.X + 16f, pop.CenterY, 20f, 20f);
         ui.Icon(s.Volume <= 0.001f ? IconId.VolumeOff : IconId.Volume, icon, tok.Nav.NormalIcon);
         DrawVolume(ref ui, PlayerIdBase + 29, icon.Right + 14f, pop.CenterY, 116f);
         ui.TextPercent(s.Volume, RightPart(pop, 54f).Inset(0f, 0f, 16f, 0f), Txt(tok.Table.SecondaryText, 12f, alignX: 1f));
     }
 
-    
+
     private PopoverResult DrawQueuePanel(ref Ui ui, float w, float h)
     {
         var s = _state;
@@ -2045,7 +2071,10 @@ internal sealed partial class SpicaKgView
             EnterSeconds = 0.16f,
             ExitSeconds = 0.14f,
         };
-        return ui.Popover(QueueIdBase + 900, ref _queueOpen, queueAnchor, options, _queuePopoverContent);
+        bool open = IsOverlay(Overlay.Queue);
+        var result = ui.Popover(QueueIdBase + 900, ref open, queueAnchor, options, _queuePopoverContent);
+        if (IsOverlay(Overlay.Queue) && !open) CloseOverlay();
+        return result;
     }
 
     private void DrawQueuePopoverContent(ref Ui ui, in Rect pop)
@@ -2133,7 +2162,14 @@ internal sealed partial class SpicaKgView
             {
                 ui.Text("手动待播", new Rect(head.X + 4f, head.Y, 120f, head.H),
                     Txt(tok.Nav.SectionText, 11f, bold: true));
-                ui.Text($"{manualCount} 首", new Rect(head.X + 66f, head.Y, 80f, head.H),
+                var manualMeta = new TextBuffer(ui.Context, 32);
+                manualMeta.Append(manualCount);
+                manualMeta.Append("/");
+                manualMeta.Append(PlayerState.MaxManualQueue);
+                manualMeta.Append(" 首");
+                if (manualCount >= PlayerState.MaxManualQueue) manualMeta.Append(" · 已满");
+                ui.Text(manualMeta.Text,
+                    new Rect(head.X + 66f, head.Y, MathF.Max(80f, head.W - 66f - 70f), head.H),
                     Txt(tok.Nav.SectionText, 10.5f));
                 var clearRect = new Rect(head.Right - 64f, head.Y, 64f, head.H);
                 var clearSt = ui.Action(Interaction.Mix(QueueIdBase + 104, 0), clearRect, focusRadius: 8f,
@@ -2157,8 +2193,14 @@ internal sealed partial class SpicaKgView
                 if (st.HoverT > 0.01f)
                     ui.Box(head.Inset(0f, 2f, 0f, 2f),
                         Fill(Color.Lerp(Color.Transparent, tok.Nav.HoverBackground, st.HoverT), 8f));
-                string label = s.ContextLabel.Length > 0 ? s.ContextLabel : "当前列表";
-                ui.TextFit($"播放来源：{label} · 剩余 {contextCount} 首",
+                string sourceLabel = s.ContextLabel.Length > 0 ? s.ContextLabel : "当前列表";
+                var contextTitle = new TextBuffer(ui.Context, sourceLabel.Length + 32);
+                contextTitle.Append("播放来源：");
+                contextTitle.Append(sourceLabel);
+                contextTitle.Append(" · 剩余 ");
+                contextTitle.Append(contextCount);
+                contextTitle.Append(" 首");
+                ui.TextFit(contextTitle.Text,
                     new Rect(head.X + 4f, head.Y, MathF.Max(40f, head.W - 28f), head.H),
                     Txt(tok.Nav.SectionText, 11f, bold: true));
                 ui.Icon(expanded ? IconId.ChevronUp : IconId.ChevronDown,
@@ -2272,7 +2314,10 @@ internal sealed partial class SpicaKgView
             EnterSeconds = 0.18f,
             ExitSeconds = 0.14f,
         };
-        return ui.Popover(DetailIdBase + 45, ref _qualityOpen, anchor, options, _qualityPopoverContent);
+        bool open = IsOverlay(Overlay.Quality);
+        var result = ui.Popover(DetailIdBase + 45, ref open, anchor, options, _qualityPopoverContent);
+        if (IsOverlay(Overlay.Quality) && !open) CloseOverlay();
+        return result;
     }
 
     private void DrawQualityPopoverContent(ref Ui ui, in Rect pop)
@@ -2304,7 +2349,7 @@ internal sealed partial class SpicaKgView
             if (st.Clicked || st.Activated)
             {
                 _store.SetQuality(tier);
-                _qualityOpen = false;
+                if (IsOverlay(Overlay.Quality)) CloseOverlay();
             }
         }
         if (!signedIn)
@@ -2316,9 +2361,9 @@ internal sealed partial class SpicaKgView
         }
     }
 
-    
 
-    
+
+
     private WidgetState TransportBtn(ref Ui ui, int id, IconId icon, in Rect r, Color? color = null, Color? hover = null)
     {
         var tok = ui.Theme.ResolvedTokens;
@@ -2329,8 +2374,8 @@ internal sealed partial class SpicaKgView
         return ui.IconButton(id, icon, r, style, 22f, color ?? tok.Player.PrimaryText);
     }
 
-    
-    
+
+
     private WidgetState DrawHitButton(ref Ui ui, int id, in Rect r, float progress, Color? accent = null, Color? onAccent = null)
     {
         var s = _state;
@@ -2357,7 +2402,7 @@ internal sealed partial class SpicaKgView
         if (s.Loading) DrawSpinner(ref ui, cx, cy, coreR * 0.5f, glyph);
         else
         {
-            
+
             float icon = coreR * 1.34f;
             ui.Icon(s.IsPlaying ? IconId.Pause : IconId.Play,
                 core.Center(icon, icon), glyph);
@@ -2365,43 +2410,29 @@ internal sealed partial class SpicaKgView
         return st;
     }
 
-    
+
     private float DisplayPosition(PlayerState s, int seekId)
-        => _scrubActive && _scrubId == seekId && _scrubDuration > 0f
-            ? _scrubProgress * _scrubDuration
+        => _seekDrags.TryGetValue(seekId, out var drag) && drag.Active && drag.Duration > 0f
+            ? drag.Progress * drag.Duration
             : s.Position;
 
-    private void CommitScrub()
-    {
-        if (!_scrubActive) return;
-        float progress = _scrubProgress;
-        float duration = _scrubDuration;
-        int track = _scrubTrack;
-        _scrubActive = false;
-        _scrubId = 0;
-        _scrubDuration = 0f;
-        _scrubTrack = -1;
-        if (duration > 0f && _state.Playing == track) _store.Seek(progress * duration);
-    }
-
-    // 隐藏主窗口时清掉依赖鼠标位置的临时交互状态；页面与滚动位置等用户可见状态保留。
     public void OnHidden()
     {
-        if (_state is not null && _scrubActive) CommitScrub();
+        CommitAllScrubs();
         _detailMouseX = -1f;
         _detailMouseY = -1f;
         _traceLastY = -1f;
     }
 
-    
     private WidgetState SeekDrag(ref Ui ui, int id, float x, float y, float w, ref float progress, float hitH = 22f)
     {
         var s = _state;
         float duration = s.Current.Duration;
-        if (_scrubActive && _scrubId == id)
+        var drag = SeekState(id);
+        if (drag.Active)
         {
-            _scrubOwnerSeen = true;
-            progress = _scrubProgress;
+            drag.OwnerSeen = true;
+            progress = drag.Progress;
         }
         else
             progress = duration > 0f ? Math.Clamp(s.Position / duration, 0f, 1f) : 0f;
@@ -2411,17 +2442,15 @@ internal sealed partial class SpicaKgView
         var st = ui.SliderInput(id, ref progress, hit, focusable: true, step: step);
         if (st.Held)
         {
-            if (_scrubActive && _scrubId != id) CommitScrub();
-            _scrubActive = true;
-            _scrubId = id;
-            _scrubProgress = progress;
-            _scrubDuration = duration;
-            _scrubTrack = s.Playing;
-            _scrubOwnerSeen = true;
+            drag.Active = true;
+            drag.Progress = progress;
+            drag.Duration = duration;
+            drag.Track = s.Playing;
+            drag.OwnerSeen = true;
         }
-        else if (_scrubActive && _scrubId == id)
+        else if (drag.Active)
         {
-            CommitScrub();
+            drag.Commit(_store, s);
         }
         else if (st.Focused && (ui.Context.Input.LeftPressedKey || ui.Context.Input.RightPressedKey))
         {
@@ -2431,18 +2460,18 @@ internal sealed partial class SpicaKgView
         return st;
     }
 
-    
-    private void DrawSeek(ref Ui ui, int id, float x, float y, float w, float progress)
+
+    private float DrawSeek(ref Ui ui, int id, float x, float y, float w, float progress)
     {
         var s = _state;
         var tok = ui.Theme.ResolvedTokens;
         var input = ui.Context.Input;
-        
+
         var st = SeekDrag(ref ui, id, x, y, w, ref progress, 16f);
 
         float t = MathF.Max(st.HoverT, st.PressT);
         float trackH = 3f + 3f * t;
-        
+
         var track = OnRow(x, y, w, trackH);
         ui.Box(track, Fill(tok.Player.ProgressTrack, trackH * 0.5f));
         if (progress > 0.001f)
@@ -2450,13 +2479,13 @@ internal sealed partial class SpicaKgView
                 Grad(SpicaKgTheme.Accent, SpicaKgTheme.GradTo, trackH * 0.5f));
         if (t > 0.01f)
         {
-            
+
             Color tick = SpicaKgTheme.IsLight ? Color.Black.WithAlpha(0.38f * t) : Color.White.WithAlpha(0.6f * t);
             for (int i = 1; i < 40; i++)
                 ui.FillCircle(x + w * i / 40f, y, 1f, tick);
         }
 
-        
+
         float kx = x + w * progress;
         float kr = 3.5f + 1.5f * st.HoverT + 2f * st.PressT;
         if (st.PressT > 0.01f) ui.FillCircle(kx, y, kr + 8f, tok.Nav.ActiveIndicator.WithAlpha(0.22f * st.PressT));
@@ -2472,10 +2501,11 @@ internal sealed partial class SpicaKgView
             ui.Box(tip, Fill(tok.Table.RowText, 8f));
             ui.TextTime(hp * s.Current.Duration, tip, Txt(ui.Theme.Palette.Background, 11f, alignX: 0.5f));
         }
+        return progress;
     }
 
-    
-    private void DrawDetailSeek(ref Ui ui, int id, float x, float y, float w, float progress, in Color accent, in Color ink)
+
+    private float DrawDetailSeek(ref Ui ui, int id, float x, float y, float w, float progress, in Color accent, in Color ink)
     {
         var st = SeekDrag(ref ui, id, x, y, w, ref progress);
         float t = MathF.Max(st.HoverT, st.PressT);
@@ -2485,6 +2515,7 @@ internal sealed partial class SpicaKgView
         if (progress > 0.001f)
             ui.Box(track.Take(MathF.Max(trackH, w * progress), trackH), Fill(accent, trackH * 0.5f));
         ui.FillCircle(x + w * progress, y, 4f + 3f * t, accent);
+        return progress;
     }
 
     private void DrawVolume(ref Ui ui, int id, float x, float y, float w)
@@ -2511,23 +2542,21 @@ internal sealed partial class SpicaKgView
         }
     }
 
-    
 
-    
-    
-    
-    private void DrawDetail(ref Ui ui, in Rect page)
+
+
+
+
+    private readonly record struct DetailPalette(Color Ink, Color InkDim, Color InkFaint, Color Control,
+        Color OnControl, float VinylX, float VinylY, float VinylR, Rect Halo);
+
+    private DetailPalette PrepareDetailBackdrop(ref Ui ui, in Rect page, Song cur)
     {
-        var s = _state;
-        var cur = s.Current;
         float w = page.W, h = page.H, y0 = page.Y;
         bool light = SpicaKgTheme.IsLight;
-
         var palette = _assets.Palette(cur.Cover);
         Color top = BoostChroma(palette?.Top ?? SpicaKgTheme.Accent, 1.55f);
         Color bottom = BoostChroma(palette?.Bottom ?? SpicaKgTheme.GradTo, 1.4f);
-        
-        
         bool darkKey = Chroma(bottom) > Chroma(top) * 1.15f;
         Color vivid = darkKey ? bottom : top;
         Color second = darkKey ? top : bottom;
@@ -2535,7 +2564,6 @@ internal sealed partial class SpicaKgView
         Color bgFrom, bgTo, ink, inkDim, inkFaint;
         if (light)
         {
-            
             bgFrom = Color.Lerp(vivid, Color.White, 0.84f);
             bgTo = Color.Lerp(Color.Lerp(vivid, second, 0.25f), Color.White, 0.70f);
             ink = new Color(30, 30, 34);
@@ -2544,19 +2572,17 @@ internal sealed partial class SpicaKgView
         }
         else
         {
-            
             bgFrom = Dim(vivid, 0.56f);
             bgTo = Dim(Color.Lerp(second, vivid, 0.35f), 0.82f);
             ink = Color.White;
             inkDim = Color.White.WithAlpha(0.66f);
             inkFaint = Color.White.WithAlpha(0.36f);
         }
-        
+
         _detailA = ui.AnimColor(AnimIdBase + 230, bgFrom, 0.22f);
         _detailB = ui.AnimColor(AnimIdBase + 231, bgTo, 0.22f);
         _detailVivid = ui.AnimColor(AnimIdBase + 232, vivid, 0.22f);
         vivid = _detailVivid;
-        
         Color control = ControlAccent(vivid, light);
         Color onControl = Luminance(control) > 0.42f ? new Color(28, 28, 32) : Color.White;
 
@@ -2566,7 +2592,6 @@ internal sealed partial class SpicaKgView
         ui.Glow(new Rect(w * 0.35f, y0 - h * 0.3f, w * 0.9f, h * 0.9f),
             Color.Lerp(vivid, light ? Color.White : Color.Black, light ? 0.35f : 0.2f).WithAlpha(light ? 0.28f : 0.24f));
 
-        
         var sys = ui.Context.Chrome.SystemButtonRegion;
         var close = new Rect(MathF.Max(sys.Right + 6f, 74f), y0 + MathF.Max(6f, sys.CenterY - 15f), 30f, 30f);
         var closeSt = ui.Action(DetailIdBase + 0, close, focusRadius: 15f);
@@ -2576,25 +2601,18 @@ internal sealed partial class SpicaKgView
         DragRegion(ref ui, _windowChrome.TrimDragRegion(
             new Rect(close.Right + 8f, y0, MathF.Max(0f, w - close.Right - 16f), 40f), w));
 
-        
-        if (s.Playing < 0) return;
-
-        
-        
         const float VinylInset = 14f;
         float vinylR = MathF.Min(w * 0.26f, h * 0.36f);
         float innerR = vinylR * VinylLabelRatio;
         float vinylX = w - innerR - VinylInset;
         float vinylY = y0 + innerR + VinylInset;
-        
-        
         float haloR = vinylR * (light ? 1.8f : 1.5f);
         var halo = new Rect(vinylX - haloR, vinylY - haloR + vinylR * 0.06f, haloR * 2f, haloR * 2f);
-        DrawVinyl(ref ui, vinylX, vinylY, vinylR, halo, vivid, light);
-        
-        if (y0 == 0f && !_offscreen) DrawEdgeBlend(ref ui, w, h, vinylX, vinylY, vinylR, halo, light);
+        return new DetailPalette(ink, inkDim, inkFaint, control, onControl, vinylX, vinylY, vinylR, halo);
+    }
 
-        
+    private float UpdateDetailVisibility(ref Ui ui, in Rect page)
+    {
         var input = ui.Context.Input;
         bool moved = MathF.Abs(input.MouseX - _detailMouseX) > 0.01f || MathF.Abs(input.MouseY - _detailMouseY) > 0.01f;
         _detailMouseX = input.MouseX;
@@ -2606,48 +2624,62 @@ internal sealed partial class SpicaKgView
         double idle = ui.Context.Now - _detailActiveAt;
         var controls = page.Slice(page.H - 100f, 100f);
         if (idle < 3.0) ui.Context.RequestWakeAt(ui.Context.Now + (3.0 - idle) + 0.5);
-        float show = ui.AnimValue(AnimIdBase + 220, idle < 3.0 || _qualityOpen || ui.Hit(controls) ? 1f : 0f, 0.12f);
+        return ui.AnimValue(AnimIdBase + 220,
+            idle < 3.0 || IsOverlay(Overlay.Quality) || ui.Hit(controls) ? 1f : 0f, 0.12f);
+    }
 
-        
+    private void DrawDetail(ref Ui ui, in Rect page)
+    {
+        var s = _state;
+        var cur = s.Current;
+        float w = page.W, h = page.H, y0 = page.Y;
+        var pal = PrepareDetailBackdrop(ref ui, page, cur);
+        if (s.Playing < 0) return;
+
+        bool light = SpicaKgTheme.IsLight;
+        DrawVinyl(ref ui, pal.VinylX, pal.VinylY, pal.VinylR, pal.Halo, _detailVivid, light);
+        if (y0 == 0f && !_offscreen) DrawEdgeBlend(ref ui, w, h, pal.VinylX, pal.VinylY, pal.VinylR, pal.Halo, light);
+        float show = UpdateDetailVisibility(ref ui, page);
+
         const float Left = 108f;
         const float Top = 100f;
         var column = new Rect(Left, y0 + Top, w * 0.5f, 0f);
-        ui.TextFit(cur.Title, column.Slice(0f, 34f), Txt(ink, 22f, bold: true));
-        ui.TextFit(cur.Artist, column.Slice(36f, 24f), Txt(inkDim, 14f));
-        
+        ui.TextFit(cur.Title, column.Slice(0f, 34f), Txt(pal.Ink, 22f, bold: true));
+        ui.TextFit(cur.Artist, column.Slice(36f, 24f), Txt(pal.InkDim, 14f));
+
         var lyrics = column.Slice(84f, h - (Top + 84f) - 132f + 64f * (1f - show));
-        
         float bodyW = MathF.Min(560f, w * 0.46f);
-        bodyW = MathF.Min(bodyW, MathF.Max(220f, (vinylX - vinylR) - 16f - Left));
+        bodyW = MathF.Min(bodyW, MathF.Max(220f, (pal.VinylX - pal.VinylR) - 16f - Left));
         var body = lyrics.Take(bodyW, lyrics.H);
         if (body.H > 80f)
-            DrawLyrics(ref ui, body, new LyricInk(ink, ink.MultiplyAlpha(0.78f), inkDim, inkFaint), _detailLyricLayout,
-                zoom: 1.25f, idBase: DetailIdBase, padX: 0f);
+            DrawLyrics(ref ui, body, new LyricInk(pal.Ink, pal.Ink.MultiplyAlpha(0.78f), pal.InkDim, pal.InkFaint),
+                _detailLyricLayout, zoom: 1.25f, idBase: DetailIdBase, padX: 0f);
 
-        
         float cx = w * 0.5f;
         float rowY = y0 + h - 62f, row2Y = y0 + h - 28f;
-
-        
         var volRect = OnRow(cx + 92f, rowY, 36f, 36f);
         ui.Anchor("detail-volume", volRect);
-
         if (show < 0.02f)
         {
-            
             _detailTitleAt = ui.Context.Now;
             return;
         }
+        DrawDetailControls(ref ui, s, cur, w, rowY, row2Y, volRect, show, pal);
+    }
+
+    private void DrawDetailControls(ref Ui ui, PlayerState s, Song cur, float w, float rowY, float row2Y,
+        in Rect volRect, float show, in DetailPalette pal)
+    {
+        Color ink = pal.Ink.MultiplyAlpha(show);
+        Color inkDim = pal.InkDim.MultiplyAlpha(show);
+        Color inkFaint = pal.InkFaint.MultiplyAlpha(show);
+        Color accent = pal.Control.WithAlpha(0.86f * show);
+        Color onControl = pal.OnControl;
+        float cx = w * 0.5f;
 
         float shown = DisplayPosition(s, DetailIdBase + 5);
-        float progress = cur.Duration > 0 ? Math.Clamp(shown / cur.Duration, 0f, 1f) : 0f;
-        ink = ink.MultiplyAlpha(show);
-        inkDim = inkDim.MultiplyAlpha(show);
-        inkFaint = inkFaint.MultiplyAlpha(show);
-        Color accent = control.WithAlpha(0.86f * show);
+        float progress = cur.Duration > 0f ? Math.Clamp(shown / cur.Duration, 0f, 1f) : 0f;
 
-        
-        
         float titleRoom = MathF.Min(280f, MathF.Max(60f, cx - 170f - 24f));
         if (!ReferenceEquals(_detailBarSong, cur))
         {
@@ -2659,19 +2691,16 @@ internal sealed partial class SpicaKgView
         float titleW = MathF.Min(titleFullW, titleRoom);
         DrawMarqueeTitle(ref ui, titleText, 24f, rowY, titleRoom, titleFullW, ink);
 
-        
         bool liked = s.IsLiked(s.Playing);
         var likeSt = DetailIcon(ref ui, DetailIdBase + 1, liked ? IconId.LikeFilled : IconId.Like,
             OnRow(24f + titleW + 4f, rowY, 32f, 32f), liked ? SpicaKgTheme.Like.MultiplyAlpha(show) : inkDim);
         if (likeSt.Clicked || likeSt.Activated) _store.ToggleLike(s.Playing);
 
-        
         var exitRect = OnRow(24f, row2Y, 32f, 32f);
         var exitSt = DetailExitButton(ref ui, exitRect, ink);
         ui.TooltipFor(DetailIdBase + 15, "退出全屏", exitRect, exitSt.Hovered, OverlayWidgets.TooltipPlacement.Auto);
         if (exitSt.Clicked || exitSt.Activated) CloseDetail(ref ui);
 
-        
         var modeRect = OnRow(cx - 128f, rowY, 36f, 36f);
         var modeSt = ui.Action(DetailIdBase + 6, modeRect, focusRadius: 18f);
         bool modeActive = s.Mode != PlayMode.Loop;
@@ -2684,8 +2713,9 @@ internal sealed partial class SpicaKgView
         else if (modeSt.HoverT > 0.01f)
             ui.Box(modeRect, Fill(inkDim.MultiplyAlpha(0.16f * modeSt.HoverT), modeRect.H * 0.5f));
         float modePress = modeSt.PressT * 1.25f;
-        ui.Icon(ModeIcon(s.Mode), modeRect.Center(22f, 22f).Offset(modePress, modePress), modeActive ? accent : inkDim);
+        ui.Icon(Kit.ModeIcon(s.Mode), modeRect.Center(22f, 22f).Offset(modePress, modePress), modeActive ? accent : inkDim);
         if (modeSt.Clicked || modeSt.Activated) CyclePlayMode();
+
         var prevSt = TransportBtn(ref ui, DetailIdBase + 7, IconId.Previous, OnRow(cx - 76f, rowY, 40f, 40f), ink, ink.WithAlpha(0.10f * show));
         if (prevSt.Clicked || prevSt.Activated) _store.Prev();
         var nextSt = TransportBtn(ref ui, DetailIdBase + 8, IconId.Next, OnRow(cx + 36f, rowY, 40f, 40f), ink, ink.WithAlpha(0.10f * show));
@@ -2693,64 +2723,46 @@ internal sealed partial class SpicaKgView
         var hitSt = DrawHitButton(ref ui, DetailIdBase + 9, OnRow(cx - 22f, rowY, 44f, 44f), progress, accent, onAccent: onControl.WithAlpha(show));
         if (hitSt.Clicked || hitSt.Activated) _store.TogglePlay();
 
-        if (_volumeOpen)
-            ui.Box(volRect, Outline(accent.WithAlpha(0.16f * show), accent.WithAlpha(0.45f * show), 10f));
-        var volSt = DetailIcon(ref ui, DetailIdBase + 10,
-            s.Volume <= 0.001f ? IconId.VolumeOff : IconId.Volume, volRect,
-            _volumeOpen ? accent : inkDim, 22f);
+        var volSt = DrawVolumeToggle(ref ui, DetailIdBase + 10, volRect, accent, inkDim, inkFaint, ink, show, 10f);
         if (volSt.Clicked || volSt.Activated) ToggleVolume(ref ui);
 
         float pw = Math.Clamp(w * 0.36f, 160f, 460f);
-        DrawDetailSeek(ref ui, DetailIdBase + 5, cx - pw * 0.5f, row2Y, pw, progress, accent, ink);
-        shown = DisplayPosition(s, DetailIdBase + 5);
+        progress = DrawDetailSeek(ref ui, DetailIdBase + 5, cx - pw * 0.5f, row2Y, pw, progress, accent, ink);
+        shown = cur.Duration > 0f ? progress * cur.Duration : s.Position;
         ui.TextTime(shown, OnRow(cx - pw * 0.5f - 50f, row2Y, 38f, 18f), Txt(inkDim, 12f, alignX: 1f));
         ui.TextTime(cur.Duration, OnRow(cx + pw * 0.5f + 12f, row2Y, 38f, 18f), Txt(inkDim, 12f));
+        DrawDetailUtilityButtons(ref ui, s, w, rowY, accent, inkDim, inkFaint, ink, show);
+    }
 
-        
+    private void DrawDetailUtilityButtons(ref Ui ui, PlayerState s, float w, float rowY,
+        in Color accent, in Color inkDim, in Color inkFaint, in Color ink, float show)
+    {
         const float UtilSize = 34f, UtilGap = 6f, QualityGap = 10f;
-
-        
         var desk = OnRow(w - 24f - UtilSize, rowY, UtilSize, UtilSize);
-        var deskSt = ui.Action(DetailIdBase + 13, desk, focusRadius: 10f);
-        bool deskOn = _store.DesktopLyrics;
-        bool deskLocked = _store.DesktopLyricsLocked;
-        DrawDetailToggleBox(ref ui, desk, deskSt, deskOn, accent, inkDim, inkFaint, show, 10f);
-        Color deskInk = deskOn ? accent : Color.Lerp(inkFaint, inkDim, deskSt.HoverT);
-        if (deskLocked)
-            ui.Icon(IconId.Lock, desk.Center(20f, 20f), deskInk);
-        else
-            ui.Text("词", desk, Txt(deskInk, 14f, bold: true, alignX: 0.5f));
+        var deskSt = DrawDesktopLyricsToggle(ref ui, DetailIdBase + 13, desk, accent, inkDim, inkFaint, show, 10f);
         if (deskSt.Clicked || deskSt.Activated) ToggleDesktopLyrics(ref ui);
 
-        
         float groupX = desk.X;
-        if (HasAnyTranslation(s.LyricsOf(s.Playing)))
+        if (Kit.HasAnyTranslation(s.LyricsOf(s.Playing)))
         {
             var trans = OnRow(desk.X - UtilGap - UtilSize, rowY, UtilSize, UtilSize);
             bool transOn = _store.LyricsTranslation;
             var transSt = ui.Action(DetailIdBase + 14, trans, focusRadius: 10f);
-            DrawDetailToggleBox(ref ui, trans, transSt, transOn, accent, inkDim, inkFaint, show, 10f);
+            DrawToggleBox(ref ui, trans, transSt, transOn, accent, inkDim, inkFaint, show, 10f);
             Color transInk = transOn ? accent : Color.Lerp(inkFaint, inkDim, transSt.HoverT);
             ui.Text("译", trans, Txt(transInk, 14f, bold: true, alignX: 0.5f));
             if (transSt.Clicked || transSt.Activated) _store.SetLyricsTranslation(!_store.LyricsTranslation);
             groupX = trans.X;
         }
 
-        string detailQuality = _store.Quality;
-        string tierLabel = QualityTier.Label(detailQuality);
-        float tierW = MathF.Max(48f, ui.MeasureText(tierLabel, SpicaKgTheme.ScaleFor(12f)) + 22f);
+        var (_, tierW) = MeasureQualityChip(ref ui, _store.Quality);
         var tier = new Rect(groupX - QualityGap - tierW, rowY - 14f, tierW, 28f);
         ui.Anchor("detail-quality", tier);
         ui.Fill(new Rect(groupX - QualityGap * 0.5f, rowY - 9f, 1f, 18f), inkFaint.MultiplyAlpha(0.6f));
-        bool tierOn = detailQuality != QualityTier.Standard;
-        var tierSt = ui.Action(DetailIdBase + 2, tier, focusRadius: 9f);
-        DrawDetailToggleBox(ref ui, tier, tierSt, tierOn, accent, inkDim, inkFaint, show, 9f);
-        Color tierInk = tierOn ? accent : Color.Lerp(inkFaint, inkDim, tierSt.HoverT);
-        ui.Text(tierLabel, tier, Txt(tierInk, 12f, bold: true, alignX: 0.5f));
+        var tierSt = DrawQualityToggle(ref ui, DetailIdBase + 2, tier, accent, inkDim, inkFaint, show, 9f);
         if (tierSt.Clicked || tierSt.Activated) ToggleQuality(ref ui);
     }
 
-    
     private void DrawMarqueeTitle(ref Ui ui, string text, float x, float centerY, float width, float textW, in Color ink)
     {
         var area = OnRow(x, centerY, width, 24f);
@@ -2774,7 +2786,7 @@ internal sealed partial class SpicaKgView
                 ui.Context.RequestWakeAt(ui.Context.Now + 1.0 / 60.0);
             }
         }
-        
+
         float drawW = MathF.Max(width, textW);
         using (ui.Clip(area))
         {
@@ -2786,8 +2798,8 @@ internal sealed partial class SpicaKgView
         }
     }
 
-    
-    private static void DrawDetailToggleBox(ref Ui ui, in Rect r, WidgetState st, bool active,
+
+    private static void DrawToggleBox(ref Ui ui, in Rect r, WidgetState st, bool active,
         in Color accent, in Color inkDim, in Color inkFaint, float show, float radius)
     {
         if (active)
@@ -2802,29 +2814,82 @@ internal sealed partial class SpicaKgView
             inkFaint, radius));
     }
 
-    
-    
+
+
+    private readonly record struct EdgeRun(Rect Rect, Color Color);
+    private readonly List<EdgeRun> _edgeRuns = new();
+    private bool _edgeRunsValid;
+    private float _edgeW, _edgeH, _edgeVinylX, _edgeVinylY, _edgeVinylR;
+    private Rect _edgeHalo;
+    private bool _edgeLight;
+    private Color _edgeA, _edgeB, _edgeVivid;
+
     private void DrawEdgeBlend(ref Ui ui, float w, float h, float vinylX, float vinylY, float vinylR, in Rect halo, bool light)
     {
-        const float Step = 8f;       
+        if (!_edgeRunsValid || _edgeW != w || _edgeH != h || _edgeVinylX != vinylX || _edgeVinylY != vinylY
+            || _edgeVinylR != vinylR || _edgeLight != light || _edgeA != _detailA || _edgeB != _detailB
+            || _edgeVivid != _detailVivid || !SameRect(_edgeHalo, halo))
+        {
+            BuildEdgeRuns(w, h, vinylX, vinylY, vinylR, halo, light);
+            _edgeW = w; _edgeH = h; _edgeVinylX = vinylX; _edgeVinylY = vinylY; _edgeVinylR = vinylR;
+            _edgeHalo = halo; _edgeLight = light;
+            _edgeA = _detailA; _edgeB = _detailB; _edgeVivid = _detailVivid;
+            _edgeRunsValid = true;
+        }
+        for (int i = 0; i < _edgeRuns.Count; i++)
+        {
+            var run = _edgeRuns[i];
+            ui.Fill(run.Rect, run.Color);
+        }
+    }
+
+    private void BuildEdgeRuns(float w, float h, float vinylX, float vinylY, float vinylR, in Rect halo, bool light)
+    {
+        _edgeRuns.Clear();
+        const float Step = 8f;
         float labelR = vinylR * VinylLabelRatio, labelSq = labelR * labelR;
         for (float x = 0f; x < w; x += Step)
         {
             float seg = MathF.Min(Step, w - x), mid = x + seg * 0.5f;
             if (!InsideCircle(mid, 0.5f, vinylX, vinylY, labelSq))
-                ui.Fill(new Rect(x, 0f, seg, 1f), EdgeColor(DetailBackdrop(mid, 0.5f, w, h, vinylX, vinylY, vinylR, halo, light)));
+                AddEdgeRun(new Rect(x, 0f, seg, 1f), EdgeColor(DetailBackdrop(mid, 0.5f, w, h, vinylX, vinylY, vinylR, halo, light)));
             if (!InsideCircle(mid, h - 0.5f, vinylX, vinylY, labelSq))
-                ui.Fill(new Rect(x, h - 1f, seg, 1f), EdgeColor(DetailBackdrop(mid, h - 0.5f, w, h, vinylX, vinylY, vinylR, halo, light)));
+                AddEdgeRun(new Rect(x, h - 1f, seg, 1f), EdgeColor(DetailBackdrop(mid, h - 0.5f, w, h, vinylX, vinylY, vinylR, halo, light)));
         }
         for (float y = 1f; y < h - 1f; y += Step)
         {
             float seg = MathF.Min(Step, h - 1f - y), mid = y + seg * 0.5f;
             if (!InsideCircle(0.5f, mid, vinylX, vinylY, labelSq))
-                ui.Fill(new Rect(0f, y, 1f, seg), EdgeColor(DetailBackdrop(0.5f, mid, w, h, vinylX, vinylY, vinylR, halo, light)));
+                AddEdgeRun(new Rect(0f, y, 1f, seg), EdgeColor(DetailBackdrop(0.5f, mid, w, h, vinylX, vinylY, vinylR, halo, light)));
             if (!InsideCircle(w - 0.5f, mid, vinylX, vinylY, labelSq))
-                ui.Fill(new Rect(w - 1f, y, 1f, seg), EdgeColor(DetailBackdrop(w - 0.5f, mid, w, h, vinylX, vinylY, vinylR, halo, light)));
+                AddEdgeRun(new Rect(w - 1f, y, 1f, seg), EdgeColor(DetailBackdrop(w - 0.5f, mid, w, h, vinylX, vinylY, vinylR, halo, light)));
         }
     }
+
+    private void AddEdgeRun(in Rect rect, in Color color)
+    {
+        if (rect.W <= 0f || rect.H <= 0f) return;
+        if (_edgeRuns.Count > 0)
+        {
+            var last = _edgeRuns[^1];
+            if (last.Color == color)
+            {
+                if (last.Rect.Y == rect.Y && last.Rect.H == rect.H && MathF.Abs(last.Rect.Right - rect.X) < 0.001f)
+                {
+                    _edgeRuns[^1] = new EdgeRun(new Rect(last.Rect.X, last.Rect.Y, last.Rect.W + rect.W, last.Rect.H), color);
+                    return;
+                }
+                if (last.Rect.X == rect.X && last.Rect.W == rect.W && MathF.Abs(last.Rect.Bottom - rect.Y) < 0.001f)
+                {
+                    _edgeRuns[^1] = new EdgeRun(new Rect(last.Rect.X, last.Rect.Y, last.Rect.W, last.Rect.H + rect.H), color);
+                    return;
+                }
+            }
+        }
+        _edgeRuns.Add(new EdgeRun(rect, color));
+    }
+
+    private static bool SameRect(in Rect a, in Rect b) => a.X == b.X && a.Y == b.Y && a.W == b.W && a.H == b.H;
 
     private static bool InsideCircle(float x, float y, float cx, float cy, float radiusSq)
     {
@@ -2832,7 +2897,7 @@ internal sealed partial class SpicaKgView
         return dx * dx + dy * dy < radiusSq;
     }
 
-    
+
     private static Color EdgeColor(in Color page)
     {
         const float EdgeRim = 0.2f;
@@ -2843,8 +2908,8 @@ internal sealed partial class SpicaKgView
             (byte)Math.Clamp((page.B - 255f * EdgeRim) * k + 0.5f, 0f, 255f));
     }
 
-    
-    
+
+
     private Color DetailBackdrop(float x, float y, float w, float h, float vinylX, float vinylY, float vinylR, in Rect halo, bool light)
     {
         Color c = Gradient.Diagonal(_detailA, _detailB).At(x / w, y / h);
@@ -2869,7 +2934,7 @@ internal sealed partial class SpicaKgView
         return c;
     }
 
-    
+
     private static Color BlendGlow(in Color dst, float x, float y, in Rect r, in Color glow)
     {
         float dx = (x - r.X) / r.W * 2f - 1f, dy = (y - r.Y) / r.H * 2f - 1f;
@@ -2882,10 +2947,10 @@ internal sealed partial class SpicaKgView
             (byte)(dst.B * k + glow.B * a + 0.5f));
     }
 
-    
+
     private static float Feathered(float alpha) => 1f - (1f - 0.25f * alpha) * (1f - 0.667f * alpha) * (1f - alpha);
 
-    
+
     private WidgetState DetailIcon(ref Ui ui, int id, IconId icon, in Rect r, in Color color, float iconSize = 20f)
     {
         float radius = r.H * 0.5f;
@@ -2895,7 +2960,7 @@ internal sealed partial class SpicaKgView
         return ui.IconButton(id, icon, r, style, iconSize, color);
     }
 
-    
+
     private WidgetState DetailExitButton(ref Ui ui, in Rect r, in Color color)
     {
         float radius = r.H * 0.5f;
@@ -2907,7 +2972,7 @@ internal sealed partial class SpicaKgView
         return st;
     }
 
-    
+
     private static void DrawExitGlyph(ref Ui ui, in Rect box, in Color color)
     {
         float k = box.W / 24f, x = box.X, y = box.Y, stroke = 2f * k;
@@ -2924,8 +2989,8 @@ internal sealed partial class SpicaKgView
         ui.FillCircle(x + 8.5f * k, y + 20.5f * k, cap, color);
     }
 
-    
-    
+
+
     private void DrawVinyl(ref Ui ui, float cx, float cy, float radius, in Rect halo, in Color vivid, bool light)
     {
         var s = _state;
@@ -2938,7 +3003,7 @@ internal sealed partial class SpicaKgView
         if (ui.Context.AnimationsEnabled)
         {
             float speed = ui.AnimValue(AnimIdBase + 234, s.IsPlaying ? 1f : 0f, 0.3f);
-            
+
             _vinylAngle += speed * (MathF.Tau / 20f) * dt;
             if (_vinylAngle > MathF.Tau) _vinylAngle -= MathF.Tau;
         }
@@ -2956,15 +3021,15 @@ internal sealed partial class SpicaKgView
             Color.Lerp(vivid, Color.Black, 0.25f).WithAlpha(0.5f), RingSegments);
         ui.StrokeArc(cx, cy, radius - 1f, 0f, MathF.Tau, 2f, Color.White.WithAlpha(0.5f), RingSegments);
 
-        
-        
+
+
         float sheen = radius * 0.35f, offset = radius * 0.45f;
         ui.Glow(new Rect(cx - offset - sheen, cy - offset - sheen, sheen * 2f, sheen * 2f),
             Color.White.WithAlpha(light ? 0.55f : 0.3f));
         ui.Glow(new Rect(cx + offset - sheen, cy + offset - sheen, sheen * 2f, sheen * 2f),
             Color.White.WithAlpha(light ? 0.4f : 0.2f));
 
-        
+
         float label = radius * VinylLabelRatio;
         ui.FillCircle(cx, cy, label + 4f, Color.Lerp(vivid, Color.Black, 0.3f));
         float fade = TrackCover(ref ui, s.Current.Cover);
@@ -2989,7 +3054,7 @@ internal sealed partial class SpicaKgView
         ui.FillCircle(cx, cy, 4f, Color.Lerp(vivid, Color.Black, 0.55f));
     }
 
-    
+
     private static void DrawVinylLabel(ref Ui ui, in AtlasRect img, float cx, float cy, float half, float angle, in Color tint)
     {
         float c = MathF.Cos(angle), sn = MathF.Sin(angle);
@@ -3001,7 +3066,7 @@ internal sealed partial class SpicaKgView
             tint);
     }
 
-    
+
     private void FadeCover(ref Ui ui, in Rect rect, string cover, CoverRole role, in Color placeholder, float radius)
     {
         float t = TrackCover(ref ui, cover);
@@ -3010,7 +3075,7 @@ internal sealed partial class SpicaKgView
         else ui.Box(rect, Fill(placeholder.WithAlpha(_coverFading ? t : 1f), radius));
     }
 
-    
+
     private float TrackCover(ref Ui ui, string cover)
     {
         if (!string.Equals(cover, _coverKey, StringComparison.Ordinal))
@@ -3024,10 +3089,10 @@ internal sealed partial class SpicaKgView
         return t;
     }
 
-    
+
     private static Color Dim(Color c, float amount) => Color.Lerp(c, Color.Black, amount);
 
-    
+
     private static Color BoostChroma(in Color c, float amount)
     {
         float l = c.R * 0.299f + c.G * 0.587f + c.B * 0.114f;
@@ -3040,8 +3105,8 @@ internal sealed partial class SpicaKgView
     private static int Chroma(in Color c)
         => Math.Max(c.R, Math.Max(c.G, c.B)) - Math.Min(c.R, Math.Min(c.G, c.B));
 
-    
-    
+
+
     private static Color ControlAccent(in Color c, bool light)
     {
         float r = c.R, g = c.G, b = c.B;
@@ -3057,26 +3122,18 @@ internal sealed partial class SpicaKgView
             (byte)(floor + (b - min) * gain + 0.5f));
     }
 
-    
+
     private static float Luminance(in Color c)
         => 0.2126f * MathF.Pow(c.R / 255f, 2.2f) + 0.7152f * MathF.Pow(c.G / 255f, 2.2f) + 0.0722f * MathF.Pow(c.B / 255f, 2.2f);
 
     private static float Mix(float a, float b, float t) => a + (b - a) * t;
 
-    
+
     // 侧边栏展开/收起时图标只从折叠态槽位移到展开态槽位，不能跟随动画中的行宽重新居中，
     // 否则行宽变大时图标会先向右漂移，压到正在展开的文字上。
     private static Rect IconSlot(in Rect row, float size, float pad, float t)
         => new(Mix(SidebarMinW * 0.5f - size * 0.5f, row.X + pad, t),
             row.CenterY - size * 0.5f, size, size);
-
-    private static IconId ModeIcon(PlayMode mode) => mode switch
-    {
-        PlayMode.Shuffle => IconId.Shuffle,
-        PlayMode.Single => IconId.RepeatOne,
-        PlayMode.Sequential => IconId.List,
-        _ => IconId.Repeat,
-    };
 
     private static string ModeLabel(PlayMode mode) => mode switch
     {
@@ -3088,9 +3145,9 @@ internal sealed partial class SpicaKgView
 
     private void CyclePlayMode() => _store.CycleMode();
 
-    
 
-    
+
+
     private static readonly string[] IndexLabels = MakeIndexLabels();
 
     private static string[] MakeIndexLabels()
@@ -3106,6 +3163,6 @@ internal sealed partial class SpicaKgView
     private static string IndexLabel(int index)
         => (uint)index < (uint)IndexLabels.Length ? IndexLabels[index] : (index + 1).ToString();
 
-    
+
     private static string CountLabel(int count) => count <= 0 ? "0" : IndexLabel(count - 1);
 }

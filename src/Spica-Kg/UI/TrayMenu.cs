@@ -254,24 +254,23 @@ internal sealed class TrayMenu : ISatelliteApp
         bool lyricsOn, bool windowVisible, AtlasRect? cover)
     {
         bool light = SpicaKgTheme.IsLight;
-        var accent = SpicaKgTheme.Accent;
+        var tok = ui.Theme.ResolvedTokens;
+        var accent = tok.Player.Accent;
         var accentTo = SpicaKgTheme.GradTo;
         var like = SpicaKgTheme.Like;
-        var primaryText = light ? new Color(24, 26, 32) : new Color(246, 247, 250);
-        var secondaryText = light ? new Color(104, 110, 124) : new Color(166, 170, 184);
-        var line = light ? new Color(0, 0, 0, 16) : new Color(255, 255, 255, 18);
-        var border = light ? new Color(0, 0, 0, 24) : new Color(255, 255, 255, 30);
-        var hoverFill = light ? new Color(0, 0, 0, 15) : new Color(255, 255, 255, 20);
-        var track = light ? new Color(0, 0, 0, 22) : new Color(255, 255, 255, 32);
+        var primaryText = tok.Table.RowText;
+        var secondaryText = tok.Table.SecondaryText;
+        var line = tok.Divider;
+        var border = tok.Card.Border;
+        var hoverFill = tok.Nav.HoverBackground;
+        var track = tok.Player.ProgressTrack;
         var danger = ui.Theme.Palette.Danger;
 
         var card = CardBounds;
-        ui.Shadow(card, CardRadius, new Color(0, 0, 0, light ? (byte)52 : (byte)150), 10f, 3f);
+        ui.Shadow(card, CardRadius, tok.Card.Shadow, 10f, 3f);
         ui.Box(card, new BoxStyle
         {
-            Gradient = Gradient.Vertical(
-                light ? new Color(252, 253, 255) : new Color(39, 41, 50),
-                light ? new Color(242, 244, 249) : new Color(26, 27, 34)),
+            Gradient = Gradient.Vertical(tok.Card.Background, SpicaKgTheme.Panel),
             Border = Color.Transparent,
             BorderWidth = 0f,
             Radius = CardRadius,
@@ -349,8 +348,9 @@ internal sealed class TrayMenu : ISatelliteApp
     private static void DrawHeader(ref Ui ui, in Rect header, PlayerState? player, bool hasTrack,
         bool playing, AtlasRect? cover, bool light, Color accent, Color primaryText, Color secondaryText)
     {
+        var tok = ui.Theme.ResolvedTokens;
         var art = new Rect(header.X, header.Y, header.H, header.H);
-        ui.Shadow(art, CoverRadius, new Color(0, 0, 0, light ? (byte)32 : (byte)96), 8f, 3f);
+        ui.Shadow(art, CoverRadius, tok.Card.Shadow, 8f, 3f);
         if (cover is { } artCover)
         {
             ui.ImageCoverRounded(artCover, art, CoverRadius);
@@ -359,9 +359,7 @@ internal sealed class TrayMenu : ISatelliteApp
         {
             ui.Box(art, new BoxStyle
             {
-                Gradient = Gradient.Diagonal(
-                    light ? new Color(232, 236, 244) : new Color(58, 61, 74),
-                    light ? new Color(214, 220, 232) : new Color(39, 41, 52)),
+                Gradient = Gradient.Diagonal(tok.Card.Background, tok.Table.HoverRow),
                 Border = Color.Transparent,
                 BorderWidth = 0f,
                 Radius = CoverRadius,
@@ -372,7 +370,7 @@ internal sealed class TrayMenu : ISatelliteApp
         ui.Box(art, new BoxStyle
         {
             Fill = Color.Transparent,
-            Border = light ? new Color(0, 0, 0, 28) : new Color(255, 255, 255, 36),
+            Border = tok.Card.Border,
             BorderWidth = 1f,
             Radius = CoverRadius,
             Padding = 0f,
@@ -517,7 +515,7 @@ internal sealed class TrayMenu : ISatelliteApp
             : Color.Lerp(secondaryText, primaryText, modeSt.HoverT);
         if (modeSt.HoverT > 0.01f && modeActive)
             modeInk = Color.Lerp(modeInk, accentTo, 0.35f * modeSt.HoverT);
-        ui.Icon(ModeIcon(mode), modeRect.Center(18f, 18f).Offset(0f, modeSt.PressT),
+        ui.Icon(Kit.ModeIcon(mode), modeRect.Center(18f, 18f).Offset(0f, modeSt.PressT),
             modeInk);
         if (modeSt.Clicked || modeSt.Activated) _store.CycleMode();
 
@@ -544,8 +542,8 @@ internal sealed class TrayMenu : ISatelliteApp
         }
         else
         {
-            ui.Box(playRect, Kit.Fill(light ? new Color(0, 0, 0, 12) : new Color(255, 255, 255, 14),
-                playRect.W * 0.5f));
+            var tok = ui.Theme.ResolvedTokens;
+            ui.Box(playRect, Kit.Fill(hoverFill, playRect.W * 0.5f));
             ui.Icon(IconId.Play, playRect.Center(22f, 22f), secondaryText.WithAlpha(0.38f));
         }
         var nextSt = DrawGhostButton(ref ui, IdNext, nextRect, IconId.Next, hasTrack,
@@ -649,14 +647,15 @@ internal sealed class TrayMenu : ISatelliteApp
             Kit.Txt(primaryText, 13f));
 
         float onT = ui.AnimValue(IdRowLyrics ^ 0x5EED, on ? 1f : 0f, 0.08f);
-        Color offTrack = light ? new Color(0, 0, 0, 36) : new Color(255, 255, 255, 38);
+        var tok = ui.Theme.ResolvedTokens;
+        Color offTrack = tok.Player.ProgressTrack;
         ui.Box(sw, Kit.Fill(Color.Lerp(offTrack, accent, onT), switchH * 0.5f));
         float knobR = 7f;
         float travel = switchW - knobR * 2f - 4f;
         float knobX = sw.X + 2f + travel * onT + knobR;
         var knob = new Rect(knobX - knobR, sw.CenterY - knobR, knobR * 2f, knobR * 2f);
-        ui.Shadow(knob, knobR, new Color(0, 0, 0, light ? (byte)38 : (byte)64), 3f, 1f);
-        ui.FillCircle(knobX, sw.CenterY, knobR, Color.White);
+        ui.Shadow(knob, knobR, tok.Card.Shadow, 3f, 1f);
+        ui.FillCircle(knobX, sw.CenterY, knobR, SpicaKgTheme.Surface);
         return st;
     }
 
@@ -666,18 +665,11 @@ internal sealed class TrayMenu : ISatelliteApp
         var lines = player.LyricsOf(player.Playing);
         int index = player.LyricIndex();
         if ((uint)index >= (uint)lines.Length) return "";
-        string text = (lines[index].Text ?? "").Replace('\r', ' ').Replace('\n', ' ').Trim();
+        string text = Kit.SingleLine(lines[index].Text).Trim();
         if (text.Length == 0 || text == "♪" || text.Contains("暂无歌词", StringComparison.Ordinal)
             || text == player.Current.Title.Trim())
             return "";
         return text;
     }
 
-    private static IconId ModeIcon(PlayMode mode) => mode switch
-    {
-        PlayMode.Shuffle => IconId.Shuffle,
-        PlayMode.Single => IconId.RepeatOne,
-        PlayMode.Sequential => IconId.List,
-        _ => IconId.Repeat,
-    };
 }

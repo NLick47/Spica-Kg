@@ -268,4 +268,115 @@ public sealed partial class AppStore
         }, cancel.Token);
     }
 
+    private const int RecommendedTagLimit = 12;
+    private Playlist[] _recommendedVisible = [];
+    private string[] _recommendedTags = [];
+    private Playlist[]? _recommendedSource;
+    private int _recommendedRevision = -1;
+    private string _recommendedFilter = "\0";
+    private string _recommendedTag = "\0";
+    private int _recommendedSort = -1;
+    private Playlist[]? _recommendedTagSource;
+    private int _recommendedTagRevision = -1;
+
+    public Playlist[] RecommendedPlaylists(PlayerState s)
+    {
+        if (s.RecommendedTag.Length > 0 && Array.IndexOf(RecommendedTags(s), s.RecommendedTag) < 0)
+            s.RecommendedTag = "";
+        if (ReferenceEquals(_recommendedSource, s.Playlists)
+            && _recommendedRevision == s.PlaylistsRevision
+            && _recommendedSort == s.RecommendedSort
+            && string.Equals(_recommendedFilter, s.RecommendedFilter, StringComparison.Ordinal)
+            && string.Equals(_recommendedTag, s.RecommendedTag, StringComparison.Ordinal))
+            return _recommendedVisible;
+
+        _recommendedSource = s.Playlists;
+        _recommendedRevision = s.PlaylistsRevision;
+        _recommendedSort = s.RecommendedSort;
+        _recommendedFilter = s.RecommendedFilter;
+        _recommendedTag = s.RecommendedTag;
+
+        string keyword = s.RecommendedFilter.Trim();
+        string tag = s.RecommendedTag;
+        var items = new List<(Playlist Playlist, int Index)>(s.Playlists.Length);
+        for (int i = 0; i < s.Playlists.Length; i++)
+        {
+            var p = s.Playlists[i];
+            if (tag.Length > 0 && !HasPlaylistTag(p.Tags, tag)) continue;
+            if (keyword.Length > 0 && !PlaylistMatches(p, keyword)) continue;
+            items.Add((p, i));
+        }
+        if (s.RecommendedSort != 0 && items.Count > 1)
+        {
+            int sort = s.RecommendedSort;
+            items.Sort((a, b) =>
+            {
+                int primary = sort switch
+                {
+                    1 => b.Playlist.Plays.CompareTo(a.Playlist.Plays),
+                    2 => b.Playlist.Favorites.CompareTo(a.Playlist.Favorites),
+                    _ => 0,
+                };
+                return primary != 0 ? primary : a.Index.CompareTo(b.Index);
+            });
+        }
+        var next = new Playlist[items.Count];
+        for (int i = 0; i < next.Length; i++) next[i] = items[i].Playlist;
+        _recommendedVisible = next;
+        return next;
+    }
+
+    public string[] RecommendedTags(PlayerState s)
+    {
+        if (ReferenceEquals(_recommendedTagSource, s.Playlists)
+            && _recommendedTagRevision == s.PlaylistsRevision)
+            return _recommendedTags;
+        _recommendedTagSource = s.Playlists;
+        _recommendedTagRevision = s.PlaylistsRevision;
+        if (s.Playlists.Length == 0)
+        {
+            _recommendedTags = [];
+            return _recommendedTags;
+        }
+        var counts = new Dictionary<string, int>(StringComparer.Ordinal);
+        for (int i = 0; i < s.Playlists.Length; i++)
+        {
+            var tags = s.Playlists[i].Tags;
+            for (int j = 0; j < tags.Length; j++)
+            {
+                string tag = tags[j];
+                if (tag.Length == 0) continue;
+                counts.TryGetValue(tag, out int n);
+                counts[tag] = n + 1;
+            }
+        }
+        var ranked = new List<KeyValuePair<string, int>>(counts);
+        ranked.Sort(static (a, b) =>
+        {
+            int byCount = b.Value.CompareTo(a.Value);
+            return byCount != 0 ? byCount : string.CompareOrdinal(a.Key, b.Key);
+        });
+        int take = Math.Min(RecommendedTagLimit, ranked.Count);
+        var result = new string[take];
+        for (int i = 0; i < take; i++) result[i] = ranked[i].Key;
+        _recommendedTags = result;
+        return result;
+    }
+
+    private static bool HasPlaylistTag(string[] tags, string tag)
+    {
+        for (int i = 0; i < tags.Length; i++)
+            if (string.Equals(tags[i], tag, StringComparison.Ordinal)) return true;
+        return false;
+    }
+
+    private static bool PlaylistMatches(Playlist p, string keyword)
+    {
+        if (p.Name.Contains(keyword, StringComparison.OrdinalIgnoreCase)) return true;
+        if (p.Owner.Contains(keyword, StringComparison.OrdinalIgnoreCase)) return true;
+        for (int i = 0; i < p.Tags.Length; i++)
+            if (p.Tags[i].Contains(keyword, StringComparison.OrdinalIgnoreCase)) return true;
+        return false;
+    }
+
 }

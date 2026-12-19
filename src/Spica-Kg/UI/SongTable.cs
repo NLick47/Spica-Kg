@@ -111,34 +111,33 @@ internal sealed class SongTable
         OnRowClicked = OnRowClicked,
     };
 
-    internal void Configure(PlayerState state, SongList rows, bool playlistManage = false, HashSet<int>? batchSelected = null)
+    internal Rect Draw(ref Ui ui, TableView view, in Rect r, PlayerState state, SongList rows, int count, int active, int selected,
+        string emptyText, bool allowAlbum, bool playlistManage, HashSet<int>? batchSelected,
+        bool playTime = false, float bandHeight = 0f)
     {
+        if (r.H <= 60f) return r;
         _state = state;
         _rows = rows;
         _playlistManage = playlistManage;
         _batchSelected = batchSelected;
-    }
-
-    
-    internal Rect Draw(ref Ui ui, TableView view, in Rect r, PlayerState state, SongList rows, int count, int active, int selected,
-        string emptyText, bool allowAlbum, bool playlistManage, HashSet<int>? batchSelected)
-    {
-        if (r.H <= 60f) return r;
-        Configure(state, rows, playlistManage, batchSelected);
         var tok = ui.Theme.ResolvedTokens;
         view.HeaderTextStyle = Txt(tok.Table.HeaderText, 11f);
         view.RowCount = count;
         view.ActiveRow = active;
         view.SelectedRow = selected;
-        
-        LayoutColumns(view, r.W, allowAlbum);
-        
-        view.ScrollBarOutset = 21f;
+
+        var table = bandHeight > 0f
+            ? new Rect(r.X, r.Y + bandHeight, r.W, r.H - bandHeight)
+            : r;
+        LayoutColumns(view, table.W, allowAlbum, playTime);
+
+        view.ScrollBarOutset = SpicaKgView.ScrollBarOutset;
         _activateRow = -1;
-        ui.Table(view, r);
+        ui.Table(view, table);
         rows.Selected = view.SelectedRow;
-        if (count == 0) ui.Text(emptyText, r.Slice(40f, 24f), Txt(tok.Nav.SectionText, 13f, alignX: 0.5f));
-        return r;
+        if (count == 0)
+            ui.Text(emptyText, table.Slice(40f, 24f), Txt(tok.Nav.SectionText, 13f, alignX: 0.5f));
+        return table;
     }
 
     
@@ -177,7 +176,7 @@ internal sealed class SongTable
             int at = s.PlaylistSongs.IndexOf(track);
             if (at >= 0)
             {
-                _store.PlayFrom(s.PlaylistSongs.Tracks, at, SourceName(s.OpenPlaylist?.Name, "歌单"));
+                _store.PlayFrom(s.PlaylistSongs.Tracks, at, s.PlaylistSourceLabel);
                 return;
             }
         }
@@ -198,17 +197,16 @@ internal sealed class SongTable
         }
 
         string source = ReferenceEquals(_rows, s.SearchResults)
-            ? (s.SearchKeyword.Length > 0 ? $"搜索 · {s.SearchKeyword}" : "搜索结果")
-            : ReferenceEquals(_rows, s.AlbumSongs)
-                ? SourceName(s.OpenAlbum?.Name, "专辑")
-                : ReferenceEquals(_rows, s.ArtistSongs)
-                    ? SourceName(s.OpenArtist?.Name, "歌手")
-                    : ReferenceEquals(_rows, s.FmSongs) ? "私人 FM" : "";
+            ? s.SearchSourceLabel
+            : ReferenceEquals(_rows, s.PlaylistView)
+                ? s.PlaylistSourceLabel
+                : ReferenceEquals(_rows, s.AlbumSongs)
+                    ? s.AlbumSourceLabel
+                    : ReferenceEquals(_rows, s.ArtistSongs)
+                        ? s.ArtistSourceLabel
+                        : ReferenceEquals(_rows, s.FmSongs) ? s.FmSourceLabel : "";
         _store.PlayFrom(_rows.Tracks, row, source);
     }
-
-    private static string SourceName(string? name, string fallback)
-        => string.IsNullOrWhiteSpace(name) ? fallback : name;
 
     private static int IndexOf(ReadOnlySpan<int> tracks, int track)
     {
@@ -311,26 +309,29 @@ internal sealed class SongTable
         float tx = titleCol.X;
         float room = titleCol.W - 20f;
         float limit = tx + room;
-        float badgesW = BadgeWidth(ref ui, song.Quality);
-        if (song.Vip) badgesW += 6f + BadgeWidth(ref ui, "VIP");
+        float qualityBadgeW = BadgeWidth(ref ui, song.Quality);
+        float vipBadgeW = song.Vip ? BadgeWidth(ref ui, "VIP") : 0f;
+        float badgesW = qualityBadgeW;
+        if (song.Vip) badgesW += 6f + vipBadgeW;
         float titleMax = MathF.Max(room * 0.6f, room - badgesW - 8f);
         float titleW = ui.MeasureText(song.Title, SpicaKgTheme.ScaleFor(13f));
-        
+
         float titleY = artistPage ? (h - 21f) * 0.5f : 8f;
         float badgeY = artistPage ? (h - 18f) * 0.5f : 10f;
         ui.TextFit(song.Title, titleCol.Slice(titleY, 21f).Take(titleMax, 21f),
             Txt(playing ? tok.Nav.ActiveIndicator : rowSkin.Title.Normal.Color, 13f, bold: playing));
         float bx = tx + MathF.Min(titleW, titleMax) + 8f;
         bool hiRes = string.Equals(song.Quality, "Hi-Res", StringComparison.OrdinalIgnoreCase);
-        if (bx + BadgeWidth(ref ui, song.Quality) <= limit)
+        if (bx + qualityBadgeW <= limit)
         {
             bx += DrawBadge(ref ui, song.Quality, bx, y + badgeY,
                 hiRes ? SpicaKgTheme.CyanFill : tok.Chip.Background,
                 hiRes ? SpicaKgTheme.CyanRim : Color.Transparent,
-                hiRes ? SpicaKgTheme.Cyan : tok.Chip.Text) + 6f;
+                hiRes ? SpicaKgTheme.Cyan : tok.Chip.Text, qualityBadgeW) + 6f;
         }
-        if (song.Vip && bx + BadgeWidth(ref ui, "VIP") <= limit)
-            DrawBadge(ref ui, "VIP", bx, y + badgeY, SpicaKgTheme.GoldFill, SpicaKgTheme.GoldRim, SpicaKgTheme.Gold);
+        if (song.Vip && bx + vipBadgeW <= limit)
+            DrawBadge(ref ui, "VIP", bx, y + badgeY, SpicaKgTheme.GoldFill, SpicaKgTheme.GoldRim,
+                SpicaKgTheme.Gold, vipBadgeW);
 
         
         if (!artistPage)
