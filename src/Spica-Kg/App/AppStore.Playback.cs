@@ -744,6 +744,13 @@ public sealed partial class AppStore
         _localDirty = true;
     }
 
+    public void SetTrayLyrics(bool on)
+    {
+        if (_prefs.TrayLyrics == on) return;
+        _prefs = _prefs with { TrayLyrics = on };
+        _localDirty = true;
+    }
+
     
     public void SetDesktopLyricsLocked(bool locked)
     {

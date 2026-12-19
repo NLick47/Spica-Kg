@@ -21,6 +21,7 @@ public sealed record LocalState(HistoryEntry[] History, string[] LikedIds, PlayM
     public bool? ThemeLight { get; init; }
     public PlaybackSnapshot? Playback { get; init; }
     public bool DesktopLyrics { get; init; }
+    public bool TrayLyrics { get; init; } = true;
     public bool DesktopLyricsLocked { get; init; }
     public int DesktopLyricsX { get; init; } = -1;
     public int DesktopLyricsY { get; init; } = -1;
@@ -298,6 +299,7 @@ public sealed class FileLocalStateStore : ILocalStateStore
                 LyricsPanel = state.LyricsPanel,
                 LyricsTranslation = state.LyricsTranslation,
                 DesktopLyrics = state.DesktopLyrics,
+                TrayLyrics = state.TrayLyrics,
                 DesktopLyricsLocked = state.DesktopLyricsLocked,
                 DesktopLyricsX = state.DesktopLyricsX,
                 DesktopLyricsY = state.DesktopLyricsY,
@@ -468,6 +470,7 @@ public sealed class FileLocalStateStore : ILocalStateStore
             ThemeLight = prefs.ThemeLight,
             Playback = playback,
             DesktopLyrics = prefs.DesktopLyrics,
+            TrayLyrics = prefs.TrayLyrics,
             DesktopLyricsLocked = prefs.DesktopLyricsLocked,
             DesktopLyricsX = prefs.DesktopLyricsX,
             DesktopLyricsY = prefs.DesktopLyricsY,
@@ -523,6 +526,7 @@ internal sealed class StoredPrefs
     public bool LyricsPanel { get; set; } = true;
     public bool LyricsTranslation { get; set; } = true;
     public bool DesktopLyrics { get; set; }
+    public bool TrayLyrics { get; set; } = true;
     public bool DesktopLyricsLocked { get; set; }
     public int DesktopLyricsX { get; set; } = -1;
     public int DesktopLyricsY { get; set; } = -1;

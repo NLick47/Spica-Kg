@@ -84,6 +84,7 @@ public sealed partial class AppStore
     public bool LyricsPanel => _prefs.LyricsPanel;
     public bool LyricsTranslation => _prefs.LyricsTranslation;
     public bool DesktopLyrics => _prefs.DesktopLyrics;
+    public bool TrayLyrics => _prefs.TrayLyrics;
     public bool DesktopLyricsLocked => _prefs.DesktopLyricsLocked;
     public int DesktopLyricsX => _prefs.DesktopLyricsX;
     public int DesktopLyricsY => _prefs.DesktopLyricsY;

@@ -73,6 +73,7 @@ internal static partial class Program
         PlaybackSnapshotWriteAmplification();
         SearchHistoryRules();
         DesktopLyricsPrefs();
+        TrayLyricsPreference();
         QualityFallbackByAuth();
         AutoCheckInOncePerDay();
         AudioPlayerSelection();

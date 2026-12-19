@@ -299,4 +299,41 @@ internal static partial class Program
         Check(MathF.Abs(persisted.DesktopLyricsFontSize - 34f) < 0.01f && persisted.DesktopLyricsTranslation,
             "字号与翻译开关落盘");
     }
+
+    private static void TrayLyricsPreference()
+    {
+        Check(LocalState.Empty.TrayLyrics, "菜单栏歌词默认显示");
+
+        var local = new MemoryLocalStateStore();
+        var store = new AppStore(new FakeBackend(), new NullSessions(), local, new ScriptedAudioPlayer());
+        store.Start();
+        WaitFor(store, () => store.Content == LoadState.Ready, "content ready");
+        store.SetTrayLyrics(false);
+        Check(!store.TrayLyrics, "菜单栏歌词开关立即生效");
+        store.Flush(force: true);
+        Check(!local.Load().TrayLyrics, "隐藏菜单栏歌词随本机状态落盘");
+
+        var restored = new AppStore(new FakeBackend(), new NullSessions(), local, new ScriptedAudioPlayer());
+        restored.Start();
+        WaitFor(restored, () => restored.Content == LoadState.Ready, "restored content ready");
+        Check(!restored.TrayLyrics, "重启后保留隐藏菜单栏歌词设置");
+
+        string path = Path.Combine(Path.GetTempPath(), $"spica-tray-lyrics-{Environment.ProcessId}.json");
+        string songsPath = Path.ChangeExtension(path, ".songs.json");
+        try
+        {
+            var file = new FileLocalStateStore(path);
+            file.Save(new LocalState([], [], PlayMode.Loop, 0.72f) { TrayLyrics = false });
+            file.Flush();
+            Check(!new FileLocalStateStore(path).Load().TrayLyrics, "状态文件保存并恢复隐藏菜单栏歌词设置");
+
+            File.WriteAllText(path, """{"Version":6,"Prefs":{}}""");
+            Check(new FileLocalStateStore(path).Load().TrayLyrics, "旧状态文件缺少菜单栏歌词字段时默认显示");
+        }
+        finally
+        {
+            try { File.Delete(path); } catch { }
+            try { File.Delete(songsPath); } catch { }
+        }
+    }
 }

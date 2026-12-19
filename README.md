@@ -2,6 +2,15 @@
 
 Spica-Kg 是一个基于 [SpicaUI](https://github.com/NLick47/SpicaUI) 的酷狗概念版桌面客户端，支持 macOS 和 Windows
 
+## 功能
+
+- 自动签到：每天自动领取酷狗概念版听歌 VIP
+- 桌面歌词：独立歌词悬浮窗，支持拖动、调节字号、开关翻译，锁定后鼠标穿透
+- macOS 菜单栏歌词：显示当前歌词和逐字进度，长句自动滚动，悬停切换为播放控制，可隐藏为纯图标
+- macOS 系统集成：接入系统「正在播放」，支持控制中心、锁屏和媒体键
+- Windows 系统集成：关闭窗口后驻留托盘，自绘托盘面板支持进度拖动、播放控制、桌面歌词开关，并接入系统媒体控制（SMTC）
+- 主题切换：浅色 / 深色主题之间切换
+
 ## 截图
 
 ![](docs/screenshots/home.webp)
@@ -17,7 +26,7 @@ Spica-Kg 是一个基于 [SpicaUI](https://github.com/NLick47/SpicaUI) 的酷狗
 
 文件夹里的内容：
 
-- `state.json`：播放历史、喜欢 / 收藏、搜索历史、播放队列与续播状态、播放模式、音量、主题、歌词和桌面歌词设置、签到记录等
+- `state.json`：播放历史、喜欢 / 收藏、搜索历史、播放队列与续播状态、播放模式、音量、主题、歌词、桌面歌词、macOS 菜单栏歌词设置、签到记录等
 - `session.json`：登录会话
 - `config.json`：可选的配置文件，用来调整封面缓存策略
 - `covers/`：封面缓存图片
@@ -54,59 +63,13 @@ Spica-Kg 是一个基于 [SpicaUI](https://github.com/NLick47/SpicaUI) 的酷狗
 
 ## 运行
 
-需要 .NET 10 SDK，以及仓库里的 SpicaUI 子模块：
+需要 .NET 10 SDK：
 
 ```bash
-git clone --recursive https://github.com/NLick47/Spica-Kg.git
-cd Spica-Kg
 dotnet run --project src/Spica-Kg -c Release
-```
-
-如果克隆时没有带子模块，先补一下：
-
-```bash
-git submodule update --init --recursive
 ```
 
 首次启动会显示登录二维码，用酷狗概念版 App 扫码即可
-
-## 离线运行与测试
-
-不登录也可以使用录制的接口快照（fixture）跑界面和交互，适合调试和回归：
-
-```bash
-SPICA_KG_BACKEND=fixture SPICA_HEADLESS=1 \
-SPICA_SHOT=/tmp/kg.bmp \
-dotnet run --project src/Spica-Kg -c Release
-```
-
-交互场景在 `tests/scenarios/`，会对比命中区域、滚动和文本 dump：
-
-```bash
-dotnet build src/Spica-Kg/Spica-Kg.csproj -c Debug
-tools/spica-scenarios.sh
-```
-
-加 `--record` 可以重新记录本地基线；响应式布局检查：
-
-```bash
-dotnet build src/Spica-Kg/Spica-Kg.csproj -c Release
-tools/spica-responsive.sh
-```
-
-协议、播放和封面缓存的测试：
-
-```bash
-dotnet run --project tests/WireTests/SpicaKg.WireTests.csproj
-dotnet run --project tests/PlaybackTests/SpicaKg.PlaybackTests.csproj
-dotnet run --project tests/CacheTests/SpicaKg.CacheTests.csproj
-```
-
-Windows 自包含发布（默认输出到 `dist/Spica-Kg-win-x64`）：
-
-```bash
-tools/publish-windows.sh
-```
 
 ## 许可证
 
