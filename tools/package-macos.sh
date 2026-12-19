@@ -88,6 +88,13 @@ cat >"$APP/Contents/Info.plist" <<PLIST
     <string>12.0</string>
     <key>NSHighResolutionCapable</key>
     <true/>
+    <!-- 酷狗返回的音频直链是 HTTP，AVPlayer 在打包后的 .app 里会被 ATS 拦截（-1022）。
+         仅对媒体加载放开，不影响其他网络请求的 ATS 校验。 -->
+    <key>NSAppTransportSecurity</key>
+    <dict>
+        <key>NSAllowsArbitraryLoadsForMedia</key>
+        <true/>
+    </dict>
     <key>NSPrincipalClass</key>
     <string>NSApplication</string>
 </dict>

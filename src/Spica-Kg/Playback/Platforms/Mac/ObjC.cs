@@ -48,6 +48,7 @@ internal static partial class ObjC
     public static readonly IntPtr Duration;
     public static readonly IntPtr Error;
     public static readonly IntPtr LocalizedDescription;
+    public static readonly IntPtr LocalizedFailureReason;
 
     private static readonly IntPtr DefaultMode;
 
@@ -87,6 +88,7 @@ internal static partial class ObjC
         Duration = Selector("duration");
         Error = Selector("error");
         LocalizedDescription = Selector("localizedDescription");
+        LocalizedFailureReason = Selector("localizedFailureReason");
     }
 
     internal static IntPtr Class(string name)

@@ -355,7 +355,14 @@ public sealed unsafe class MacAudioPlayer : IAudioPlayer
     }
 
     private string DescribeError()
-        => ObjC.StringFrom(ObjC.Send(ObjC.Send(_item, ObjC.Error), ObjC.LocalizedDescription));
+    {
+        IntPtr error = ObjC.Send(_item, ObjC.Error);
+        if (error == IntPtr.Zero) return "播放失败";
+        string description = ObjC.StringFrom(ObjC.Send(error, ObjC.LocalizedDescription));
+        string reason = ObjC.StringFrom(ObjC.Send(error, ObjC.LocalizedFailureReason));
+        if (description.Length == 0) return reason.Length > 0 ? reason : "播放失败";
+        return reason.Length > 0 && reason != description ? $"{description}（{reason}）" : description;
+    }
 
     private void OnSeekDone(int token, bool finished)
     {
