@@ -219,7 +219,9 @@ internal sealed class DesktopLyrics : ISatelliteApp
             }
         }
 
-        bool wantClickThrough = !interactive;
+        // 隐藏时不要设置鼠标穿透：Windows 上给从未显示过的隐藏窗口加 WS_EX_LAYERED +
+        // SetLayeredWindowAttributes 会让系统持续给它发 WM_PAINT，拖慢整个事件泵。
+        bool wantClickThrough = show && !interactive;
         if (_clickThrough != wantClickThrough)
         {
             _clickThrough = wantClickThrough;
