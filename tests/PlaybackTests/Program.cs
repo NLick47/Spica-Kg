@@ -46,8 +46,11 @@ internal static partial class Program
         PlaybackErrorTests();
         TemporaryPlaybackTests();
         QualitySwitchTransactionTests();
+        DegradedSourceQualityRecoveryReportsActualQuality();
+        OverlappingQualitySwitchRestoresConfirmedSource();
         QualitySwitchKeepsLyricProgress();
         SourceSwapTimelineNeverRegresses();
+        FreezeAndPreparingStateTransitions();
         SourceOffsetMapsCanonicalTimeline();
         SourceMisalignmentIsReconciled();
         UnpositionableSourceFailsExplicitly();

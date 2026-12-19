@@ -24,13 +24,13 @@ internal static partial class Program
         var store = new AppStore(backend, new NullSessions(), local, new ScriptedAudioPlayer());
         store.Start();
         WaitFor(store, () => store.Content == LoadState.Ready, "未登录内容就绪");
-        Check(store.Player!.Quality == "128", "未登录时显示并播放标准音质");
+        Check(store.Quality == "128", "未登录时显示并播放标准音质");
         store.Play(0);
         WaitFor(store, () => backend.LastQuality is not null, "未登录获取播放地址");
         Check(backend.LastQuality == "128", "未登录请求标准音质");
 
         store.SetQuality("flac");
-        Check(store.Player.Quality == "128" && store.TakeNotice() is { } locked && locked.Contains("登录"),
+        Check(store.Quality == "128" && store.TakeNotice() is { } locked && locked.Contains("登录"),
             "未登录切换高音质被拦截并提示登录");
         store.Flush(force: true);
         Check(local.Load().Quality == "flac", "未登录保留已保存的高音质偏好");
@@ -41,18 +41,18 @@ internal static partial class Program
         var signed = new AppStore(signedBackend, new StaticSessions(session), local, new ScriptedAudioPlayer());
         signed.Start();
         WaitFor(signed, () => signed.Content == LoadState.Ready, "登录后内容就绪");
-        Check(signed.Player!.Quality == "flac", "登录后恢复高音质偏好");
+        Check(signed.Quality == "flac", "登录后恢复高音质偏好");
         signed.Play(0);
         WaitFor(signed, () => signedBackend.LastQuality is not null, "登录后获取播放地址");
         Check(signedBackend.LastQuality == "flac", "登录后请求无损音质");
 
         signed.SetQuality("320");
-        Check(signed.Player.Quality == "320", "登录后可切换音质");
+        Check(signed.Quality == "320", "登录后可切换音质");
         signed.Flush(force: true);
         Check(local.Load().Quality == "320", "登录后音质偏好落盘");
 
         signed.SignOut();
-        WaitFor(signed, () => signed.Content == LoadState.Ready && signed.Player is { Quality: "128" },
+        WaitFor(signed, () => signed.Content == LoadState.Ready && signed.Quality == "128",
             "退出登录降回标准音质");
         signed.Flush(force: true);
         Check(local.Load().Quality == "320", "退出登录不覆盖高音质偏好");

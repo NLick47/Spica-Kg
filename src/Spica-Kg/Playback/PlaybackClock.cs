@@ -4,7 +4,7 @@ namespace SpicaKg.Playback;
 
 public sealed class PlaybackClock
 {
-    private enum Phase { Idle, Restored, Preparing, Live, Failed }
+    private enum Phase { Idle, Preparing, Starting, Live, Failed }
 
     private const double PositionEpsilon = 0.0005;
     private const double SeekSettleTolerance = 0.05;
@@ -17,7 +17,6 @@ public sealed class PlaybackClock
     private double _sourceOffset;
     private double _lastLivePosition;
     private bool _wantPlaying;
-    private bool _attached;
     private bool _seeking;
     private int _mismatchTicks;
     private int _reconcileAttempts;
@@ -28,8 +27,8 @@ public sealed class PlaybackClock
     public string? Error => _failureError ?? _audio.Error;
 
     public bool IsLive => _phase == Phase.Live;
-    public bool IsPreparing => _phase == Phase.Preparing;
-    public bool HasSource => _attached && (_phase == Phase.Preparing || _phase == Phase.Live);
+    public bool IsPreparing => _phase is Phase.Preparing or Phase.Starting;
+    public bool HasSource => _phase is Phase.Starting or Phase.Live;
     public bool WantsPlaying => _wantPlaying;
     public bool Ended => _phase == Phase.Live && _audio.State == PlaybackState.Ended;
     public bool Failed => _phase == Phase.Failed;
@@ -44,68 +43,26 @@ public sealed class PlaybackClock
         }
     }
 
-    public bool Loading => _phase == Phase.Preparing
+    public bool Loading => _phase is Phase.Preparing or Phase.Starting
         || (_phase == Phase.Live && _audio.State == PlaybackState.Loading);
 
     public bool IsPlaying => _phase switch
     {
-        Phase.Preparing => _wantPlaying,
+        Phase.Preparing or Phase.Starting => _wantPlaying,
         Phase.Live => _wantPlaying && _audio.State is not (PlaybackState.Ended or PlaybackState.Failed),
         _ => false,
     };
 
-    public void Hold(double position)
+    public void Freeze(double position)
     {
         _audio.Stop();
-        _phase = Phase.Restored;
-        _anchor = Math.Max(0, position);
-        _sourceOffset = 0;
-        _wantPlaying = false;
-        _attached = false;
-        _lastLivePosition = _anchor;
-        _failureError = null;
-        ResetSeek();
-        ResetReconcile();
-    }
-
-    public void Reset()
-    {
-        _phase = Phase.Idle;
-        _anchor = 0;
-        _sourceOffset = 0;
-        _wantPlaying = false;
-        _attached = false;
-        _lastLivePosition = 0;
-        _failureError = null;
-        ResetSeek();
-        ResetReconcile();
-    }
-
-    public void Restore(double position)
-    {
-        _phase = Phase.Restored;
-        _anchor = Math.Max(0, position);
-        _sourceOffset = 0;
-        _wantPlaying = false;
-        _attached = false;
-        _lastLivePosition = _anchor;
-        _failureError = null;
-        ResetSeek();
-        ResetReconcile();
+        ResetTo(Phase.Idle, position, 0, false);
     }
 
     public void Begin(double startAt, bool play)
     {
         _audio.Stop();
-        _phase = Phase.Preparing;
-        _anchor = Math.Max(0, startAt);
-        _sourceOffset = 0;
-        _wantPlaying = play;
-        _attached = false;
-        _lastLivePosition = _anchor;
-        _failureError = null;
-        ResetSeek();
-        ResetReconcile();
+        ResetTo(Phase.Preparing, startAt, 0, play);
     }
 
     public void Attach(string url, double durationHint, double sourceOffset = 0)
@@ -114,46 +71,27 @@ public sealed class PlaybackClock
     public void ReplaceSource(string url, double durationHint, double sourceOffset = 0, bool? play = null)
         => LoadSource(url, durationHint, sourceOffset, play);
 
-    public void CancelPrepare()
-    {
-        _audio.Stop();
-        _phase = Phase.Restored;
-        _sourceOffset = 0;
-        _wantPlaying = false;
-        _attached = false;
-        _lastLivePosition = _anchor;
-        _failureError = null;
-        ResetSeek();
-        ResetReconcile();
-    }
-
     public void Play()
     {
         _wantPlaying = true;
-        if (_attached) _audio.Play();
+        if (HasSource) _audio.Play();
     }
 
     public void Pause()
     {
         _wantPlaying = false;
-        if (_attached) _audio.Pause();
+        if (HasSource) _audio.Pause();
     }
 
     public void Seek(double seconds)
     {
         seconds = ClampCanonical(seconds);
-        bool live = _phase == Phase.Live;
-        bool attachedPreparing = _phase == Phase.Preparing && _attached;
-        if (live)
+        bool attached = HasSource;
+        if (attached)
         {
-            _phase = Phase.Preparing;
-            _attached = true;
+            _phase = Phase.Starting;
             _seeking = true;
             _failureError = null;
-        }
-        else if (attachedPreparing)
-        {
-            _seeking = true;
         }
         else
         {
@@ -163,7 +101,7 @@ public sealed class PlaybackClock
         _anchor = seconds;
         _lastLivePosition = seconds;
         ResetReconcile();
-        if (live || attachedPreparing)
+        if (attached)
             _audio.Seek(SourceFromCanonical(seconds, _sourceOffset));
     }
 
@@ -172,8 +110,7 @@ public sealed class PlaybackClock
         _audio.Pump();
         switch (_phase)
         {
-            case Phase.Preparing:
-                if (!_attached) break;
+            case Phase.Starting:
                 double clamped = ClampCanonical(_anchor);
                 if (clamped < _anchor)
                 {
@@ -202,12 +139,7 @@ public sealed class PlaybackClock
             case Phase.Live:
                 if (_audio.State == PlaybackState.Failed)
                 {
-                    _anchor = _lastLivePosition;
-                    _sourceOffset = 0;
-                    _attached = false;
-                    _phase = Phase.Failed;
-                    _failureError = _audio.Error ?? "播放失败";
-                    ResetReconcile();
+                    Fail(_audio.Error ?? "播放失败");
                 }
                 else
                 {
@@ -222,16 +154,20 @@ public sealed class PlaybackClock
     {
         double position = _phase == Phase.Live ? CurrentCanonical() : _anchor;
         bool wantPlay = play ?? (_phase == Phase.Live ? IsPlaying : _wantPlaying);
-        _phase = Phase.Preparing;
+        ResetTo(Phase.Starting, position, sourceOffset, wantPlay);
+        _audio.Load(url, durationHint, SourceFromCanonical(_anchor, _sourceOffset), wantPlay);
+    }
+
+    private void ResetTo(Phase phase, double position, double sourceOffset, bool wantPlaying)
+    {
+        _phase = phase;
         _anchor = Math.Max(0, position);
         _sourceOffset = sourceOffset;
-        _wantPlaying = wantPlay;
-        _attached = true;
+        _wantPlaying = wantPlaying;
         _lastLivePosition = _anchor;
         _failureError = null;
         ResetSeek();
         ResetReconcile();
-        _audio.Load(url, durationHint, SourceFromCanonical(_anchor, _sourceOffset), wantPlay);
     }
 
     private bool TargetReached()
@@ -277,24 +213,21 @@ public sealed class PlaybackClock
         _audio.Seek(target);
     }
 
-    private void FailPreparing()
+    private void FailPreparing() => Fail(_audio.Error ?? "无法定位到目标播放进度");
+
+    private void Fail(string message)
     {
-        _phase = Phase.Failed;
-        _sourceOffset = 0;
-        _attached = false;
-        _lastLivePosition = _anchor;
-        _failureError = _audio.Error ?? "无法定位到目标播放进度";
-        ResetSeek();
-        ResetReconcile();
+        double position = _phase == Phase.Live ? _lastLivePosition : _anchor;
+        ResetTo(Phase.Failed, position, 0, _wantPlaying);
+        _failureError = message;
     }
 
     private void BecomeLive(bool playing)
     {
         _phase = Phase.Live;
         _wantPlaying = playing;
-        _attached = true;
         double position = CanonicalFromSource(_audio.Position, _anchor);
-        _anchor = double.IsFinite(position) && position >= 0 ? position : _anchor;
+        if (double.IsFinite(position) && position >= 0) _anchor = position;
         _lastLivePosition = _anchor;
         ResetSeek();
         ResetReconcile();
@@ -313,7 +246,7 @@ public sealed class PlaybackClock
     private double ClampCanonical(double position)
     {
         if (double.IsNaN(position) || position < 0) position = 0;
-        if (!_attached) return position;
+        if (!HasSource) return position;
         double duration = _audio.Duration;
         if (!double.IsFinite(duration) || duration <= 0) return position;
         double max = duration + _sourceOffset;

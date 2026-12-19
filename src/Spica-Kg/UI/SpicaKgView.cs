@@ -1600,12 +1600,13 @@ internal sealed partial class SpicaKgView
             if (queueSt.Clicked || queueSt.Activated) ToggleQueue(ref ui);
 
             
-            string tierLabel = QualityTier.Label(s.Quality);
+            string quality = _store.Quality;
+            string tierLabel = QualityTier.Label(quality);
             float tierW = MathF.Max(48f, ui.MeasureText(tierLabel, SpicaKgTheme.ScaleFor(12f)) + 22f);
             var tier = new Rect(queueBtn.X - QualityGap - tierW, cy - 14f, tierW, 28f);
             ui.Anchor("player-quality", tier);
             ui.Fill(new Rect(queueBtn.X - QualityGap * 0.5f, cy - 9f, 1f, 18f), tok.Nav.SectionText.WithAlpha(0.28f));
-            bool tierOn = s.Quality != QualityTier.Standard;
+            bool tierOn = quality != QualityTier.Standard;
             var tierSt = ui.Action(PlayerIdBase + 32, tier, focusRadius: 9f);
             Color tierInk = tierOn ? tok.Nav.ActiveIndicator : tok.Nav.NormalIcon;
             if (tierOn)
@@ -2276,10 +2277,9 @@ internal sealed partial class SpicaKgView
 
     private void DrawQualityPopoverContent(ref Ui ui, in Rect pop)
     {
-        var s = _state;
         var tok = ui.Theme.ResolvedTokens;
         bool signedIn = _store.IsSignedIn;
-        string active = signedIn ? s.Quality : QualityTier.Standard;
+        string active = _store.Quality;
         const float RowH = 30f, PadY = 5f, HintH = 26f;
         for (int i = 0; i < QualityTier.Ordered.Length; i++)
         {
@@ -2736,12 +2736,13 @@ internal sealed partial class SpicaKgView
             groupX = trans.X;
         }
 
-        string tierLabel = QualityTier.Label(s.Quality);
+        string detailQuality = _store.Quality;
+        string tierLabel = QualityTier.Label(detailQuality);
         float tierW = MathF.Max(48f, ui.MeasureText(tierLabel, SpicaKgTheme.ScaleFor(12f)) + 22f);
         var tier = new Rect(groupX - QualityGap - tierW, rowY - 14f, tierW, 28f);
         ui.Anchor("detail-quality", tier);
         ui.Fill(new Rect(groupX - QualityGap * 0.5f, rowY - 9f, 1f, 18f), inkFaint.MultiplyAlpha(0.6f));
-        bool tierOn = s.Quality != QualityTier.Standard;
+        bool tierOn = detailQuality != QualityTier.Standard;
         var tierSt = ui.Action(DetailIdBase + 2, tier, focusRadius: 9f);
         DrawDetailToggleBox(ref ui, tier, tierSt, tierOn, accent, inkDim, inkFaint, show, 9f);
         Color tierInk = tierOn ? accent : Color.Lerp(inkFaint, inkDim, tierSt.HoverT);

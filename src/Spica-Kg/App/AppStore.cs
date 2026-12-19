@@ -90,7 +90,7 @@ public sealed partial class AppStore
     public float DesktopLyricsFontSize => _prefs.DesktopLyricsFontSize;
     public bool DesktopLyricsTranslation => _prefs.DesktopLyricsTranslation;
     public bool? ThemeLight => _prefs.ThemeLight;
-    private string _stableQuality = QualityTier.Lossless;
+    public string Quality => IsSignedIn ? _prefs.Quality : QualityTier.Standard;
 
     
     private LoadState _mineState = LoadState.Idle;

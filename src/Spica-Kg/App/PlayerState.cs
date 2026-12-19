@@ -83,7 +83,6 @@ public sealed partial class PlayerState
     public int RecommendedSort;         
     public string RecommendedTag = "";  
     public string RecommendedFilter = ""; 
-    public string Quality = QualityTier.Lossless;   
     public string Search = "";          
 
     public float LyricBias;             
@@ -213,7 +212,6 @@ public sealed partial class PlayerState
         {
             _queue.Mode = local.Mode;
             Volume = local.Volume;
-            Quality = QualityTier.Normalize(local.Quality);
             PlaylistSort = local.PlaylistSort;
             foreach (string id in local.LikedIds) _liked.Add(id);
             for (int i = local.History.Length - 1; i >= 0; i--)

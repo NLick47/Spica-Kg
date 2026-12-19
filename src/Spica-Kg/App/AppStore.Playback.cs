@@ -11,13 +11,17 @@ namespace SpicaKg.App;
 public sealed partial class AppStore
 {
     private sealed record ActiveSource(
-        string TrackId, int Track, string Quality, string Url, double Duration, double SourceOffset);
+        string TrackId, int Track, string ActualQuality, string Url, double Duration, double SourceOffset);
 
-    private sealed record PendingSourceSwap(
-        ActiveSource? Previous, ActiveSource Target, string PreviousQuality);
+    private sealed record PendingQualitySwitch(
+        ActiveSource? PreviousSource,
+        int Track,
+        string TrackId,
+        string PreviousQuality,
+        string RequestedQuality);
 
     private ActiveSource? _activeSource;
-    private PendingSourceSwap? _pendingSourceSwap;
+    private PendingQualitySwitch? _pendingQualitySwitch;
 
     
     public void Update()
@@ -35,24 +39,16 @@ public sealed partial class AppStore
                 StartDiscoverRest(player, _generation);
         }
 
-        if (_pendingSourceSwap is { } swap)
+        if (_pendingQualitySwitch is { } pending)
         {
-            if (_clock.IsLive)
-            {
-                _pendingSourceSwap = null;
-            }
-            else if (_clock.Failed)
-            {
-                _pendingSourceSwap = null;
-                RecoverFailedSwitch(player, swap.Target.Track, swap.Target.TrackId,
-                    swap.PreviousQuality, swap.Target.Quality, swap.Previous, null);
-            }
+            if (_clock.IsLive) _pendingQualitySwitch = null;
+            else if (_clock.Failed) RecoverFailedSwitch(player, pending, null);
         }
 
         if (_clock.Failed)
         {
             Notice = _clock.Error ?? "播放失败";
-            _clock.Hold(_clock.Position);
+            _clock.Freeze(_clock.Position);
         }
         else if (_clock.Ended)
         {
@@ -100,14 +96,6 @@ public sealed partial class AppStore
     }
 
     
-    private string EffectiveQuality => IsSignedIn ? _prefs.Quality : QualityTier.Standard;
-
-    private void SyncPlayerQuality(PlayerState player)
-    {
-        player.Quality = EffectiveQuality;
-        _stableQuality = player.Quality;
-    }
-
     public void SetQuality(string quality)
     {
         var player = Player;
@@ -117,18 +105,14 @@ public sealed partial class AppStore
             if (tier != QualityTier.Standard) Notice = "登录后可切换音质";
             return;
         }
-        if (player.Quality == tier) return;
+        if (Quality == tier) return;
 
-        string previous = _stableQuality;
-        CommitQuality(player, tier);
-        if (player.Playing < 0)
+        string previousQuality = _pendingQualitySwitch?.PreviousQuality ?? _prefs.Quality;
+        ActiveSource? previousSource = _pendingQualitySwitch?.PreviousSource ?? _activeSource;
+        CommitQuality(tier);
+        if (player.Playing < 0 || (!_clock.IsLive && !_clock.IsPreparing))
         {
-            _stableQuality = tier;
-            return;
-        }
-        if (!_clock.IsLive && !_clock.IsPreparing)
-        {
-            _stableQuality = tier;
+            AbandonPendingQualitySwitch();
             return;
         }
 
@@ -142,6 +126,8 @@ public sealed partial class AppStore
 
         int track = player.Playing;
         var song = player[track];
+        var pending = new PendingQualitySwitch(previousSource, track, song.Id, previousQuality, tier);
+        _pendingQualitySwitch = pending;
         int request = ++_qualityRequest;
         var cancel = ReplaceCancel(ref _qualityCancel);
         var token = cancel.Token;
@@ -154,23 +140,18 @@ public sealed partial class AppStore
                 Post(() =>
                 {
                     if (!IsCurrent(player, request, _qualityRequest)) return;
+                    if (!ReferenceEquals(_pendingQualitySwitch, pending)) return;
                     if (player.Playing != track || !string.Equals(player.Current.Id, song.Id, StringComparison.Ordinal)) return;
                     if (result is not { Url.Length: > 0 } resolved)
                     {
-                        RecoverFailedSwitch(player, track, song.Id, previous, tier, _activeSource,
+                        RecoverFailedSwitch(player, pending,
                             $"「{song.Title}」无法切换到{QualityTier.Label(tier)}");
                         return;
                     }
-                    if (!string.Equals(resolved.ActualQuality, tier, StringComparison.OrdinalIgnoreCase))
-                    {
-                        string actualLabel = QualityTier.IsKnown(resolved.ActualQuality)
-                            ? QualityTier.Label(resolved.ActualQuality)
-                            : QualityTier.Label(tier);
-                        if (!string.Equals(actualLabel, QualityTier.Label(tier), StringComparison.Ordinal))
-                            Notice = $"「{song.Title}」暂无{QualityTier.Label(tier)}音质，已使用{actualLabel}";
-                    }
-                    _stableQuality = tier;
-                    ApplyQualitySource(player, track, song, resolved, tier, previous);
+                    string actualQuality = SourceQuality(resolved, tier);
+                    if (!string.Equals(actualQuality, tier, StringComparison.Ordinal))
+                        Notice = $"「{song.Title}」暂无{QualityTier.Label(tier)}音质，已使用{QualityTier.Label(actualQuality)}";
+                    ApplyQualitySource(player, track, song, resolved, tier);
                 });
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested)
@@ -181,22 +162,31 @@ public sealed partial class AppStore
                 Post(() =>
                 {
                     if (!IsCurrent(player, request, _qualityRequest)) return;
+                    if (!ReferenceEquals(_pendingQualitySwitch, pending)) return;
                     if (player.Playing != track || !string.Equals(player.Current.Id, song.Id, StringComparison.Ordinal)) return;
-                    RecoverFailedSwitch(player, track, song.Id, previous, tier, _activeSource, Describe(ex));
+                    RecoverFailedSwitch(player, pending, Describe(ex));
                 });
             }
         });
     }
 
-    private void CommitQuality(PlayerState player, string tier)
+    private void CommitQuality(string tier)
     {
         _prefs = _prefs with { Quality = tier };
-        player.Quality = tier;
         _localDirty = true;
     }
 
+    private void AbandonPendingQualitySwitch()
+    {
+        if (_pendingQualitySwitch is null) return;
+        _pendingQualitySwitch = null;
+        _qualityCancel?.Cancel();
+        _qualityCancel = null;
+        ++_qualityRequest;
+    }
+
     private void ApplyQualitySource(PlayerState player, int track, Song song, PlayUrlResult resolved,
-        string tier, string previousQuality)
+        string requestedQuality)
     {
         _unplayable = 0;
         _qualityCancel?.Cancel();
@@ -208,73 +198,67 @@ public sealed partial class AppStore
         var cancel = ReplaceCancel(ref _trackCancel);
         var token = cancel.Token;
 
-        ApplySource(song, track, tier, resolved, qualitySwitch: true, previousQuality);
+        ApplySource(song, track, requestedQuality, resolved);
         _localDirty = true;
 
         if (needLyrics && IsCurrent(player, request, _trackRequest))
             FetchLyrics(player, song, track, request, token);
     }
 
-    private void ApplySource(Song song, int track, string quality, PlayUrlResult resolved,
-        bool qualitySwitch, string previousQuality = "")
-    {
-        var source = new ActiveSource(
-            song.Id, track, quality, resolved.Url, song.Duration, resolved.SourceOffsetSeconds);
-        ApplySource(source, qualitySwitch, previousQuality);
-    }
+    private static string SourceQuality(PlayUrlResult resolved, string requestedQuality)
+        => QualityTier.IsKnown(resolved.ActualQuality)
+            ? QualityTier.Normalize(resolved.ActualQuality)
+            : QualityTier.Normalize(requestedQuality);
 
-    private void ApplySource(ActiveSource source, bool qualitySwitch, string previousQuality = "")
+    private void ApplySource(Song song, int track, string requestedQuality, PlayUrlResult resolved)
+        => ApplySource(new ActiveSource(
+            song.Id, track, SourceQuality(resolved, requestedQuality),
+            resolved.Url, song.Duration, resolved.SourceOffsetSeconds));
+
+    private void ApplySource(ActiveSource source)
     {
-        var previousSource = qualitySwitch && _activeSource is { } active
-            && active.TrackId == source.TrackId && active.Track == source.Track ? active : null;
         _activeSource = source;
-        _pendingSourceSwap = qualitySwitch
-            ? new PendingSourceSwap(previousSource, source, previousQuality)
-            : null;
         _clock.Attach(source.Url, source.Duration, source.SourceOffset);
     }
 
-    private void RecoverFailedSwitch(PlayerState player, int track, string trackId,
-        string previousQuality, string attemptedQuality, ActiveSource? fallback, string? forcedNotice)
+    private void RecoverFailedSwitch(PlayerState player, PendingQualitySwitch pending, string? forcedNotice)
     {
-        RevertQuality(player, previousQuality, attemptedQuality);
+        if (ReferenceEquals(_pendingQualitySwitch, pending)) _pendingQualitySwitch = null;
+        RevertQuality(pending.PreviousQuality, pending.RequestedQuality);
         if (!IsCurrent(player))
         {
             if (forcedNotice is not null) Notice = forcedNotice;
             return;
         }
-        if (player.Playing != track || !string.Equals(player.Current.Id, trackId, StringComparison.Ordinal))
+        if (player.Playing != pending.Track || !string.Equals(player.Current.Id, pending.TrackId, StringComparison.Ordinal))
         {
             if (forcedNotice is not null) Notice = forcedNotice;
             return;
         }
 
-        _pendingSourceSwap = null;
-        if (fallback is { } source && source.TrackId == trackId && source.Track == track)
+        if (pending.PreviousSource is { } source
+            && source.TrackId == pending.TrackId && source.Track == pending.Track)
         {
-            ApplySource(source, qualitySwitch: false);
-            Notice = forcedNotice ?? $"「{player.Current.Title}」{QualityTier.Label(attemptedQuality)}加载失败，"
-                + $"已恢复{QualityTier.Label(source.Quality)}";
+            ApplySource(source);
+            Notice = forcedNotice ?? $"「{player.Current.Title}」{QualityTier.Label(pending.RequestedQuality)}加载失败，"
+                + $"已恢复{QualityTier.Label(source.ActualQuality)}";
             return;
         }
 
-        Notice = forcedNotice ?? $"「{player.Current.Title}」{QualityTier.Label(attemptedQuality)}加载失败";
-        int currentTrack = player.Playing;
-        if (currentTrack >= 0)
+        Notice = forcedNotice ?? $"「{player.Current.Title}」{QualityTier.Label(pending.RequestedQuality)}加载失败";
+        if (player.Playing >= 0)
         {
-            StartTrack(currentTrack, keepPosition: true, play: _clock.WantsPlaying, keepHistory: false);
+            StartTrack(player.Playing, keepPosition: true, play: _clock.WantsPlaying, keepHistory: false);
             return;
         }
         _activeSource = null;
-        _clock.Hold(_clock.Position);
+        _clock.Freeze(_clock.Position);
     }
 
-    private void RevertQuality(PlayerState player, string previous, string attempted)
+    private void RevertQuality(string previousQuality, string attemptedQuality)
     {
-        if (player.Quality != attempted) return;
-        _prefs = _prefs with { Quality = previous };
-        player.Quality = previous;
-        _stableQuality = previous;
+        if (!string.Equals(_prefs.Quality, attemptedQuality, StringComparison.Ordinal)) return;
+        _prefs = _prefs with { Quality = previousQuality };
         _localDirty = true;
     }
 
@@ -338,7 +322,7 @@ public sealed partial class AppStore
             if (_clock.Ended)
             {
                 
-                _clock.Hold(0f);
+                _clock.Freeze(0f);
                 StartTrack(player.Playing, keepPosition: false, play: true);
             }
             else if (_clock.IsPlaying)
@@ -354,7 +338,7 @@ public sealed partial class AppStore
         }
         
         if (player.Current.Duration > 0 && _clock.Position >= player.Current.Duration - 0.5f)
-            _clock.Hold(0f);
+            _clock.Freeze(0f);
         StartTrack(player.Playing, keepPosition: _clock.Position > 0f, play: true);
         _localDirty = true;
     }
@@ -373,7 +357,7 @@ public sealed partial class AppStore
         int track = player.TakeNext(manual);
         if (track < 0)
         {
-            if (!manual) _clock.Hold(player.Current.Duration);
+            if (!manual) _clock.Freeze(player.Current.Duration);
             else Notice = player.QueueCleared ? "播放队列已清空" : "已经是最后一首";
             return;
         }
@@ -812,11 +796,10 @@ public sealed partial class AppStore
         if ((uint)track >= (uint)player.SongCount) return;
 
         float position = keepPosition ? _clock.Position : 0f;
-        _stableQuality = player.Quality;
         player.SetPlaying(track, recordHistory);
         _clock.Begin(position, play);
         _activeSource = null;
-        _pendingSourceSwap = null;
+        _pendingQualitySwitch = null;
         _localDirty = true;
 
         int request = ++_trackRequest;
@@ -827,14 +810,14 @@ public sealed partial class AppStore
         _qualityCancel = null;
 
         var song = player[track];
-        string quality = player.Quality;
+        string quality = Quality;
         bool needLyrics = !player.HasLyrics(track);
 
         void ApplyUrl(PlayUrlResult resolved)
         {
             if (!IsCurrent(player, request, _trackRequest)) return;
             _unplayable = 0;
-            ApplySource(song, track, quality, resolved, qualitySwitch: false);
+            ApplySource(song, track, quality, resolved);
             if (!keepHistory)
             {
                 player.AddHistory(song, DateTimeOffset.Now);
@@ -863,7 +846,7 @@ public sealed partial class AppStore
                     if (!IsCurrent(player, request, _trackRequest)) return;
                     if (result is not { Url.Length: > 0 } resolved)
                     {
-                        _clock.CancelPrepare();
+                        _clock.Freeze(_clock.Position);
                         Notice = $"「{song.Title}」暂时无法播放"
                             + (allowSkip && SkipUnplayable() ? "，已跳到下一首" : "");
                         return;
@@ -882,7 +865,7 @@ public sealed partial class AppStore
                 Post(() =>
                 {
                     if (!IsCurrent(player, request, _trackRequest)) return;
-                    _clock.CancelPrepare();
+                    _clock.Freeze(_clock.Position);
                     Notice = Describe(ex) + (allowSkip && SkipUnplayable() ? "，已跳到下一首" : "");
                 });
             }

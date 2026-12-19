@@ -28,7 +28,7 @@ public sealed partial class AppStore
         _discoverRestStarted = false;
         Content = LoadState.Loading;
         ContentError = null;
-        _clock.Hold(_clock.Position);
+        _clock.Freeze(_clock.Position);
         _historyUploadTrack = -1;
         _historyUploadSent = false;
         
@@ -52,11 +52,10 @@ public sealed partial class AppStore
                 _qualityCancel = null;
                 ++_qualityRequest;
                 _activeSource = null;
-                _pendingSourceSwap = null;
+                _pendingQualitySwitch = null;
                 _historyUploadTrack = -1;
                 _historyUploadSent = false;
-                _clock.Hold(Player.RestoredPosition);
-                SyncPlayerQuality(Player);
+                _clock.Freeze(Player.RestoredPosition);
                 _audio.Volume = Player.Volume;
                 Content = LoadState.Ready;
                 

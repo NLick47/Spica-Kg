@@ -859,14 +859,14 @@ internal static partial class Program
             backend.HoldUrl = true;
             float frozenAt = player.Position;
             store.SetQuality("320");
-            Check(player.Quality == "320", "音质切换先乐观提交显示");
+            Check(store.Quality == "320", "音质切换先乐观提交显示");
             WaitFor(store, () => backend.LastQuality == "320", "音质切换请求发出");
             Check(player.Loading && audio.LoadCount == loadsBefore
                 && audio.State != PlaybackState.Playing
                 && MathF.Abs(player.Position - frozenAt) < 0.001f,
                 "音质切换取地址期间停止旧音源并冻结规范时间");
             backend.ReleaseUrlFailure();
-            WaitFor(store, () => player.Quality == "flac", "音质切换失败回滚偏好");
+            WaitFor(store, () => store.Quality == "flac", "音质切换失败回滚偏好");
             WaitStep(store, () => audio.State == PlaybackState.Playing && player.IsPlaying,
                 "音质切换失败恢复旧音源播放");
             Check(CurrentId(store) == "id1" && audio.LoadCount == loadsBefore + 1
@@ -888,7 +888,7 @@ internal static partial class Program
             WaitFor(store, () => audio.LoadCount == loadsAfterFailure + 1, "音质切换成功后重新加载");
             WaitStep(store, () => audio.State == PlaybackState.Playing && player.IsPlaying,
                 "标准音质开始播放");
-            Check(player.Quality == "128" && audio.LastStartAt is { } start128
+            Check(store.Quality == "128" && audio.LastStartAt is { } start128
                 && Math.Abs(start128 - before128) < 0.002,
                 "音质切换成功更新偏好并从冻结位置继续");
             store.Flush(force: true);
@@ -903,7 +903,7 @@ internal static partial class Program
             WaitFor(store, () => audio.LoadCount == loadsAfter128 + 1, "降级回退后重新加载");
             Check(audio.LastStartAt is { } startFlac && Math.Abs(startFlac - beforeFlac) < 0.002,
                 "降级回退也从同一冻结位置加载");
-            Check(player.Quality == "flac" && store.TakeNotice() is { } degraded
+            Check(store.Quality == "flac" && store.TakeNotice() is { } degraded
                 && degraded.Contains("无损") && degraded.Contains("高品"),
                 "后端音质降级保留偏好并提示实际音质");
             WaitStep(store, () => audio.State == PlaybackState.Playing && player.IsPlaying,
@@ -913,10 +913,10 @@ internal static partial class Program
             backend.HoldUrl = true;
             float beforeHigh = player.Position;
             store.SetQuality("high");
-            Check(player.Quality == "high", "音质异常测试前置：乐观提交 Hi-Res");
+            Check(store.Quality == "high", "音质异常测试前置：乐观提交 Hi-Res");
             WaitFor(store, () => backend.LastQuality == "high", "Hi-Res 请求发出");
             backend.ReleaseUrlException("timeout");
-            WaitFor(store, () => player.Quality == "flac", "音质请求异常回滚偏好");
+            WaitFor(store, () => store.Quality == "flac", "音质请求异常回滚偏好");
             WaitStep(store, () => audio.State == PlaybackState.Playing && player.IsPlaying,
                 "音质请求异常恢复旧音源");
             Check(audio.LoadCount == loadsBeforeError + 1 && CurrentId(store) == "id1"
@@ -925,5 +925,88 @@ internal static partial class Program
                 && store.TakeNotice() is { } errorNotice && errorNotice.Contains("网络异常"),
                 "音质请求异常回滚偏好并从冻结位置恢复并提示网络异常");
         }
+    }
+
+    private static void DegradedSourceQualityRecoveryReportsActualQuality()
+    {
+        var session = new AuthSession("42", "tok", "", DateTimeOffset.MaxValue,
+            new UserProfile("42", "测试", "测"), "state");
+        var backend = new FakeBackend
+        {
+            RestoreSession = session,
+            UrlForQuality = q => q == "128" ? "bad" : "good-" + q,
+            HoldUrl = true,
+        };
+        var local = new MemoryLocalStateStore();
+        local.Save(new LocalState([], [], PlayMode.Loop, 0.72f) { Quality = "flac" });
+        var audio = new ScriptedAudioPlayer { ReadyFrames = 2, SeekFrames = 1, FailUrl = "bad" };
+        var store = new AppStore(backend, new StaticSessions(session), local, audio);
+        store.Start();
+        WaitFor(store, () => store.Content == LoadState.Ready, "降级音源回滚测试内容就绪");
+        var player = store.Player!;
+        store.Play(0);
+        WaitFor(store, () => backend.LastQuality == "flac", "降级音源初始取流请求发出");
+        backend.ReleaseUrl(actualQuality: "320");
+        WaitStep(store, () => audio.State == PlaybackState.Playing && audio.LastUrl == "good-flac",
+            "降级音源按实际音质开始播放");
+        Step(store, 2);
+        int loads = audio.LoadCount;
+        float frozenAt = player.Position;
+
+        backend.HoldUrl = true;
+        store.SetQuality("128");
+        WaitFor(store, () => backend.LastQuality == "128", "降级音源切换请求发出");
+        backend.ReleaseUrl();
+        WaitStep(store, () => audio.State == PlaybackState.Playing && audio.LastUrl == "good-flac"
+            && audio.LoadCount >= loads + 2, "降级音源加载失败恢复旧源播放");
+        Check(store.Quality == "flac" && store.TakeNotice() is { } notice
+            && notice.Contains("加载失败") && notice.Contains("已恢复高品"),
+            "回滚提示使用旧音源实际音质而不是偏好档位");
+        Check(CurrentId(store) == "id1" && audio.LastStartAt is { } start
+            && Math.Abs(start - frozenAt) < 0.002,
+            "降级音源回滚从冻结位置继续");
+    }
+
+    private static void OverlappingQualitySwitchRestoresConfirmedSource()
+    {
+        var session = new AuthSession("42", "tok", "", DateTimeOffset.MaxValue,
+            new UserProfile("42", "测试", "测"), "state");
+        var backend = new FakeBackend
+        {
+            RestoreSession = session,
+            UrlForQuality = q => q == "128" ? "bad" : "url-" + q,
+        };
+        var local = new MemoryLocalStateStore();
+        local.Save(new LocalState([], [], PlayMode.Loop, 0.72f) { Quality = "flac" });
+        var audio = new ScriptedAudioPlayer { ReadyFrames = 3, SeekFrames = 1, FailUrl = "bad" };
+        var store = new AppStore(backend, new StaticSessions(session), local, audio);
+        store.Start();
+        WaitFor(store, () => store.Content == LoadState.Ready, "连续切音质测试内容就绪");
+        var player = store.Player!;
+        store.Play(0);
+        WaitStep(store, () => audio.State == PlaybackState.Playing && audio.LastUrl == "url-flac",
+            "连续切音质测试初始无损播放");
+        int loads = audio.LoadCount;
+
+        backend.HoldUrl = true;
+        store.SetQuality("320");
+        WaitFor(store, () => backend.LastQuality == "320" && backend.PlayUrlCalls == 2,
+            "连续切音质第一次请求发出");
+        backend.ReleaseUrl();
+        WaitFor(store, () => audio.LoadCount == loads + 1 && audio.LastUrl == "url-320",
+            "第一次切换音源已挂接但尚未进入播放");
+        Check(store.Quality == "320" && player.Loading, "第一次切换挂在未确认的播放准备中");
+
+        backend.HoldUrl = true;
+        store.SetQuality("128");
+        WaitFor(store, () => backend.LastQuality == "128" && backend.PlayUrlCalls == 3,
+            "连续切音质第二次请求发出");
+        backend.ReleaseUrl();
+        WaitStep(store, () => audio.State == PlaybackState.Playing && audio.LastUrl == "url-flac"
+            && audio.LoadCount == loads + 3, "第二次切换加载失败回滚到最初的确认音源");
+        Check(store.Quality == "flac" && player.IsPlaying,
+            "连续切换失败恢复确认偏好与播放状态");
+        Check(store.TakeNotice() is { } notice && notice.Contains("标准加载失败") && notice.Contains("已恢复无损"),
+            "连续切换失败按确认音源提示恢复");
     }
 }

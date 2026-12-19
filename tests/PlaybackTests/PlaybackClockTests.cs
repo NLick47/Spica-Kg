@@ -213,6 +213,48 @@ internal static partial class Program
         Check(advanced && clock.IsPlaying, "新音源定位完成后时间继续前进");
     }
 
+    private static void FreezeAndPreparingStateTransitions()
+    {
+        var audio = new ScriptedAudioPlayer { ReadyFrames = 2, SeekFrames = 1 };
+        var clock = new PlaybackClock(audio);
+
+        clock.Freeze(42.5);
+        Check(MathF.Abs(clock.Position - 42.5f) < 0.001f && !clock.IsPlaying && !clock.Loading
+            && !clock.IsLive && !clock.IsPreparing && !clock.HasSource && !clock.Failed
+            && audio.StopCount == 1,
+            "Freeze 停止音频并冻结在指定位置且清除音源状态");
+
+        clock.Begin(10, true);
+        Check(clock.IsPreparing && clock.Loading && !clock.HasSource && clock.IsPlaying
+            && MathF.Abs(clock.Position - 10) < 0.001f,
+            "Begin 后在挂接音源前处于无源准备态");
+        clock.Seek(25);
+        Check(clock.IsPreparing && MathF.Abs(clock.Position - 25) < 0.001f
+            && audio.LoadCount == 0 && audio.SeekCount == 0,
+            "无源准备态拖动只更新目标位置不操作音频");
+        clock.Tick();
+        Check(!clock.IsLive && !clock.Failed && MathF.Abs(clock.Position - 25) < 0.001f,
+            "无源准备态 Tick 保持冻结");
+        clock.Attach("src", 240);
+        Check(clock.IsPreparing && clock.HasSource && clock.Loading && audio.LoadCount == 1
+            && audio.LastStartAt is { } start && Math.Abs(start - 25) < 0.001
+            && audio.LastAutoPlay == true,
+            "挂接音源后进入有源准备态并按最新目标加载");
+        for (int i = 0; i < 10 && !clock.IsLive; i++) clock.Tick();
+        Check(clock.IsLive && clock.HasSource && !clock.Loading && clock.IsPlaying,
+            "到达目标位置后进入 Live");
+        clock.Freeze(clock.Position);
+        Check(!clock.IsLive && !clock.IsPreparing && !clock.HasSource && !clock.IsPlaying
+            && !clock.Loading && MathF.Abs(clock.Position - 25f) < 0.05f,
+            "Live 状态下 Freeze 回到无源空闲态并清除播放意图");
+
+        clock.Begin(5, true);
+        clock.Freeze(clock.Position);
+        Check(!clock.IsPreparing && !clock.HasSource && !clock.IsPlaying
+            && MathF.Abs(clock.Position - 5f) < 0.001f,
+            "取流准备中 Freeze 取消准备并清除播放意图");
+    }
+
     private static void SourceOffsetMapsCanonicalTimeline()
     {
         var audio = new ScriptedAudioPlayer { ReadyFrames = 1, SeekFrames = 1 };
@@ -371,7 +413,7 @@ internal static partial class Program
             "新音源加载失败前置：切音质先冻结并停止旧源");
         WaitFor(store, () => backend.LastQuality == "128", "新音源加载失败测试请求发出");
         backend.ReleaseUrl();
-        WaitStep(store, () => player.Quality == "flac" && audio.LoadCount >= loads + 2,
+        WaitStep(store, () => store.Quality == "flac" && audio.LoadCount >= loads + 2,
             "新音源加载失败自动回滚偏好并重载旧音源");
         WaitStep(store, () => audio.State == PlaybackState.Playing && player.IsPlaying
             && audio.LastUrl == "good" && player.Position >= before,
@@ -425,7 +467,7 @@ internal static partial class Program
         backend.ReleaseUrl();
         WaitStep(store, () => audio.State == PlaybackState.Playing && player.IsPlaying,
             "初始取流切换后新音质开始播放");
-        Check(player.Quality == "320" && audio.LoadCount == 1 && audio.LastUrl == "url-320",
+        Check(store.Quality == "320" && audio.LoadCount == 1 && audio.LastUrl == "url-320",
             "旧的初始质量响应晚到或被取消，不会覆盖新音质");
         bool synced = true;
         for (int i = 0; i < 12; i++)
@@ -463,7 +505,7 @@ internal static partial class Program
         WaitFor(store, () => backend.PlayUrlCalls == 2 && backend.LastQuality == "128",
             "初始取流期间切换音质请求发出");
         backend.ReleaseUrl();
-        WaitStep(store, () => player.Quality == "flac" && audio.State == PlaybackState.Playing
+        WaitStep(store, () => store.Quality == "flac" && audio.State == PlaybackState.Playing
             && player.IsPlaying && audio.LastUrl == "good",
             "初始新音源加载失败后按旧音质重新加载并播放");
         Check(player.Position >= 0f && player.LyricIndex() == ExpectedLyric(audio.Position)
