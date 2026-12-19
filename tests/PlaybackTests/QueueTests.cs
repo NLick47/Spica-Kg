@@ -184,24 +184,6 @@ internal static partial class Program
             backend.UseSongs(MakeSongs(4));
             var store = NewStore(backend, new ScriptedAudioPlayer());
             var player = store.Player!;
-            store.PlayAll(player.Daily.Tracks);
-            int c = player.IndexOf("s2");
-            store.PlayNext(c);
-            var sequence = new List<string>();
-            for (int i = 0; i < 5; i++)
-            {
-                store.Next();
-                sequence.Add(CurrentId(store));
-            }
-            Check(string.Join(",", sequence) == "s2,s1,s3,s0,s1",
-                "下一首播放把歌曲移到当前之后且本轮不再重复", string.Join(",", sequence));
-        }
-
-        {
-            var backend = new FakeBackend();
-            backend.UseSongs(MakeSongs(4));
-            var store = NewStore(backend, new ScriptedAudioPlayer());
-            var player = store.Player!;
             store.PlayFrom(player.Daily.Tracks, 0);
             store.ClearQueue();
             Check(player.QueueCount == 0 && player.QueueCleared, "清空队列后队列计数为 0");

@@ -220,20 +220,16 @@ internal sealed class FakeBackend : IMusicBackend
     public FakeBackend(int duration = 240)
     {
         Song = new Song("id1", "Test Song", "Artist", "Album", duration, "", "320K", "", "", 0, false, "hash1");
-        CatalogSongs.Add(Song);
         DailySongs.Add(Song);
     }
 
     public Song Song { get; }
-    public List<Song> CatalogSongs { get; } = new();
     public List<Song> DailySongs { get; } = new();
     public HashSet<string> FailingSongIds { get; } = new();
 
     public void UseSongs(params Song[] songs)
     {
-        CatalogSongs.Clear();
         DailySongs.Clear();
-        CatalogSongs.AddRange(songs);
         DailySongs.AddRange(songs);
     }
 
@@ -279,7 +275,7 @@ internal sealed class FakeBackend : IMusicBackend
     }
 
     public Task<Catalog> GetCatalogAsync(CancellationToken ct = default) => Task.FromResult(new Catalog(
-        CatalogSongs.ToArray(), [], [], [], [], [], new Dictionary<string, LyricLine[]>()));
+        [], [], [], [], [], [], new Dictionary<string, LyricLine[]>()));
 
     public Task<DiscoverChannel[]> GetDiscoverChannelsAsync(CancellationToken ct = default)
         => Task.FromResult(Array.Empty<DiscoverChannel>());

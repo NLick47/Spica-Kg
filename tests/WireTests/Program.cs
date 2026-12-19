@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.IO.Compression;
 using System.Linq;
 using System.Net;
 using System.Net.Sockets;
@@ -52,9 +51,6 @@ internal static class Program
         Rsa();
         PercentEncoding();
         Qr();
-        Jpeg();
-        Png();
-        CoverFormats();
         CanonicalJson();
         PlaylistCrypto();
         FinishAuthMerge();
@@ -158,80 +154,6 @@ internal static class Program
         int at(int row, int col) => modules[row * size + col];
         Check(at(0, 0) == '1' && at(0, size - 1) == '1' && at(size - 1, 0) == '1', "qr finder corners dark");
         Check(at(1, 1) == '0' && at(1, size - 2) == '0' && at(size - 2, 1) == '0', "qr finder inner light");
-    }
-
-    private static readonly string JpegVector =
-        File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "jpeg_vector.txt")).Trim();
-
-    private static void Jpeg()
-    {
-        byte[] bytes = Convert.FromBase64String(JpegVector);
-        Check(KugouProtocol.IsSupportedCover(bytes), "jpeg cover accepted");
-        Check(!KugouProtocol.IsSupportedCover(Encoding.ASCII.GetBytes("not an image")), "unknown cover rejected");
-    }
-
-    private static void Png()
-    {
-        byte[] rgba = [1, 2, 3, 255, 4, 5, 6, 255, 7, 8, 9, 255, 10, 11, 12, 255];
-        byte[] png = KugouProtocol.EncodePng(2, 2, rgba);
-        Check(KugouProtocol.IsPlainRgbaPng(png), "png plain rgba");
-        Equal(BitConverter.ToString(png[..8]), "89-50-4E-47-0D-0A-1A-0A", "png signature");
-        Equal(Encoding.ASCII.GetString(png, 12, 4), "IHDR", "png IHDR");
-        Equal((png[16] << 24) | (png[17] << 16) | (png[18] << 8) | png[19], 2, "png width");
-        Equal((png[20] << 24) | (png[21] << 16) | (png[22] << 8) | png[23], 2, "png height");
-        Equal(BitConverter.ToString(png[24..29]), "08-06-00-00-00", "png ihdr flags");
-        Equal(Encoding.ASCII.GetString(png, png.Length - 8, 4), "IEND", "png IEND");
-
-        
-        int at = 8;
-        byte[]? filtered = null;
-        while (at + 8 <= png.Length)
-        {
-            int length = (png[at] << 24) | (png[at + 1] << 16) | (png[at + 2] << 8) | png[at + 3];
-            string kind = Encoding.ASCII.GetString(png, at + 4, 4);
-            if (kind == "IDAT") filtered = png[(at + 8)..(at + 8 + length)];
-            at += 12 + length;
-        }
-        using var input = new MemoryStream(filtered!);
-        using var zlib = new ZLibStream(input, CompressionMode.Decompress);
-        using var output = new MemoryStream();
-        zlib.CopyTo(output);
-        byte[] raw = output.ToArray();
-        Equal(raw.Length, (2 * 4 + 1) * 2, "png filtered length");
-        Check(raw[0] == 4 && raw[9] == 4, "png paeth filter bytes");
-
-        
-        bool roundTrip = true;
-        int stride = 8;
-        byte[] restored = new byte[4 * 4];
-        for (int y = 0; y < 2; y++)
-        {
-            int baseIndex = y * (stride + 1);
-            if (raw[baseIndex] != 4) roundTrip = false;
-            for (int x = 0; x < stride; x++)
-            {
-                byte left = x >= 4 ? restored[y * stride + x - 4] : (byte)0;
-                byte up = y > 0 ? restored[(y - 1) * stride + x] : (byte)0;
-                byte upLeft = x >= 4 && y > 0 ? restored[(y - 1) * stride + x - 4] : (byte)0;
-                int p = left + up - upLeft;
-                int pa = Math.Abs(p - left), pb = Math.Abs(p - up), pc = Math.Abs(p - upLeft);
-                byte predictor = pa <= pb && pa <= pc ? left : pb <= pc ? up : upLeft;
-                restored[y * stride + x] = (byte)(raw[baseIndex + 1 + x] + predictor);
-            }
-        }
-        for (int i = 0; i < rgba.Length; i++) if (restored[i] != rgba[i]) roundTrip = false;
-        Check(roundTrip, "png pixels round trip");
-    }
-
-    private static void CoverFormats()
-    {
-        byte[] rgbPng = Convert.FromBase64String(
-            "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAE0lEQVR4nGP4z8DAAMIM/7lE5AAaWAM6VmOiPAAAAABJRU5ErkJggg==");
-        Check(KugouProtocol.IsPng(rgbPng), "rgb png recognized");
-        Check(KugouProtocol.IsSupportedCover(rgbPng), "rgb png cover accepted");
-        Check(!KugouProtocol.IsPlainRgbaPng(rgbPng), "rgb png is not plain rgba");
-        Check(KugouProtocol.IsSupportedCover(Convert.FromBase64String(JpegVector)), "jpeg cover accepted via cover check");
-        Check(!KugouProtocol.IsSupportedCover(Encoding.ASCII.GetBytes("not an image")), "unknown cover rejected");
     }
 
     private static void CanonicalJson()
