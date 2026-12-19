@@ -134,6 +134,7 @@ internal sealed class SongTable
         
         view.ScrollBarOutset = 21f;
         ui.Table(view, r);
+        rows.Selected = view.SelectedRow;
         if (count == 0) ui.Text(emptyText, r.Slice(40f, 24f), Txt(tok.Nav.SectionText, 13f, alignX: 0.5f));
         return r;
     }
@@ -144,10 +145,15 @@ internal sealed class SongTable
 
     private void OnRowClicked(int row)
     {
+        if ((uint)row >= (uint)_rows.Count) return;
         _rows.Selected = row;
-        if (!_playlistManage || !ReferenceEquals(_rows, _state.PlaylistView)) return;
         int track = _rows[row];
-        if (!_batchSelected!.Add(track)) _batchSelected!.Remove(track);
+        if (_playlistManage && ReferenceEquals(_rows, _state.PlaylistView))
+        {
+            if (!_batchSelected!.Add(track)) _batchSelected!.Remove(track);
+            return;
+        }
+        if (track != _state.Playing) _store.PlayFrom(_rows.Tracks, row);
     }
 
         internal void DrawRow(ref Ui ui, TableView view, in TableRowInfo row)
@@ -173,7 +179,6 @@ internal sealed class SongTable
         if (row.Selected && !playing) ui.Box(rb, rowSkin.Body.Selected);
         if (batchSelected)
             ui.Box(rb, Outline(SpicaKgTheme.Soft, SpicaKgTheme.Accent.WithAlpha(0.45f), 16f));
-        if (row.DoubleClicked && !managing) _store.PlayFrom(_rows.Tracks, row.Index);
 
         
         TableLayout layout = view.Layout;
@@ -229,17 +234,11 @@ internal sealed class SongTable
                 if (playing && s.Loading) DrawSpinner(ref ui, coverRect.CenterX, coverRect.CenterY, 7f, Color.White);
                 else ui.Icon(playing && s.IsPlaying ? IconId.Pause : IconId.Play,
                     coverRect.Center(20f, 20f), Color.White);
-
-                if (playSt.Clicked || playSt.Activated)
-                {
-                    
-                    if (playSt.DoubleClicked)
-                    {
-                        if (playing && !s.IsPlaying) _store.TogglePlay();
-                    }
-                    else if (playing) _store.TogglePlay();
-                    else _store.PlayFrom(_rows.Tracks, row.Index);
-                }
+            }
+            if ((playSt.Clicked && !playSt.DoubleClicked) || playSt.Activated)
+            {
+                if (playing) _store.TogglePlay();
+                else _store.PlayFrom(_rows.Tracks, row.Index);
             }
         }
 

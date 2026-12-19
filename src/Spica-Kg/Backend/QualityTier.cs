@@ -12,6 +12,14 @@ internal static class QualityTier
 
     public static readonly string[] Ordered = [Standard, High, Lossless, HiRes];
 
+    public static bool IsKnown(string? tier)
+    {
+        foreach (string candidate in Ordered)
+            if (string.Equals(candidate, tier, StringComparison.OrdinalIgnoreCase))
+                return true;
+        return false;
+    }
+
     public static string Normalize(string? tier)
     {
         foreach (string candidate in Ordered)

@@ -21,12 +21,7 @@ public sealed record LocalState(HistoryEntry[] History, string[] LikedIds, PlayM
     
     public bool? ThemeLight { get; init; }
 
-    
-    public string LastSongId { get; init; } = "";
-    public Song? LastSong { get; init; }
-    public float LastPosition { get; init; }
-    
-    public Song[] QueueSongs { get; init; } = [];
+    public PlaybackSnapshot? Playback { get; init; }
 
     
     public bool DesktopLyrics { get; init; }
@@ -54,7 +49,7 @@ public sealed class FileLocalStateStore : ILocalStateStore
 {
     
     
-    private const int SchemaVersion = 3;
+    private const int SchemaVersion = 4;
     private readonly string _path;
     private readonly bool _forceEmpty;
 
@@ -70,12 +65,8 @@ public sealed class FileLocalStateStore : ILocalStateStore
             var stored = JsonSerializer.Deserialize(File.ReadAllText(_path),
                 StoredLocalStateJsonContext.Default.StoredLocalState);
             if (stored is null || stored.Version != SchemaVersion || stored.Data is null)
-            {
-                ArchiveLegacy();
                 return LocalState.Empty;
-            }
             var state = stored.Data;
-            
             return state with
             {
                 History = state.History ?? [],
@@ -83,7 +74,6 @@ public sealed class FileLocalStateStore : ILocalStateStore
                 FavoritePlaylists = state.FavoritePlaylists ?? [],
                 FavoriteAlbums = state.FavoriteAlbums ?? [],
                 SearchHistory = state.SearchHistory ?? [],
-                QueueSongs = state.QueueSongs ?? [],
             };
         }
         catch (Exception ex)
@@ -112,11 +102,6 @@ public sealed class FileLocalStateStore : ILocalStateStore
         }
     }
 
-    private void ArchiveLegacy()
-    {
-        try { File.Move(_path, _path + ".legacy-v1", overwrite: true); }
-        catch (Exception ex) { Console.Error.WriteLine($"[State] archive legacy failed: {ex.Message}"); }
-    }
 }
 
 

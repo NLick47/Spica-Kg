@@ -7,6 +7,8 @@ namespace SpicaKg.Backend;
 
 
 
+public readonly record struct PlayUrlResult(string Url, string ActualQuality);
+
 public interface IMusicBackend
 {
     string Name { get; }
@@ -66,7 +68,7 @@ public interface IMusicBackend
 
     
     
-    Task<string?> GetPlayUrlAsync(Song song, string quality, CancellationToken ct = default);
+    Task<PlayUrlResult?> GetPlayUrlAsync(Song song, string quality, CancellationToken ct = default);
 
     
     Task<LyricLine[]> GetLyricsAsync(Song song, CancellationToken ct = default);

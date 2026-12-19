@@ -38,6 +38,7 @@ internal static class Program
         SeekWhilePlayingNeverBacktracks();
         RestoredNearEndStartsFromZero();
         NavigationBugs();
+        PlaybackRefinementTests();
         SearchHistoryRules();
         DesktopLyricsPrefs();
         QualityFallbackByAuth();
@@ -274,6 +275,371 @@ internal static class Program
         }
     }
 
+    private static void PlaybackRefinementTests()
+    {
+        // 上一曲永远直接切歌：即使当前位置超过 3 秒，也不能先回开头
+        {
+            var backend = new FakeBackend();
+            backend.UseSongs(MakeSongs(3));
+            var store = NewStore(backend, new ScriptedAudioPlayer());
+            var player = store.Player!;
+            store.PlayFrom(player.Daily.Tracks, 0);
+            store.Seek(5f);
+            Check(player.Position > 3f, "上一曲测试前置：当前位置超过 3 秒", player.Position.ToString());
+            store.Prev();
+            Check(CurrentId(store) == "s2", "超过 3 秒点上一曲也直接切歌");
+        }
+
+        // 上一曲后下一首优先走前进历史
+        {
+            var backend = new FakeBackend();
+            backend.UseSongs(MakeSongs(4));
+            var store = NewStore(backend, new ScriptedAudioPlayer());
+            var player = store.Player!;
+            store.PlayFrom(player.Daily.Tracks, 0);
+            store.Next();
+            store.Prev();
+            Check(CurrentId(store) == "s0", "上一曲回到上一首");
+            store.Next();
+            Check(CurrentId(store) == "s1", "上一曲后再下一首回到原曲而不是跳过");
+        }
+
+        // 首曲按上一曲回绕末尾后，下一首继续按循环顺序走
+        {
+            var backend = new FakeBackend();
+            backend.UseSongs(MakeSongs(3));
+            var store = NewStore(backend, new ScriptedAudioPlayer());
+            var player = store.Player!;
+            store.PlayFrom(player.Daily.Tracks, 0);
+            store.Prev();
+            Check(CurrentId(store) == "s2", "首曲上一曲回绕到列表末尾");
+            store.Next();
+            Check(CurrentId(store) == "s0", "回绕后下一首回到列表开头");
+            store.Next();
+            Check(CurrentId(store) == "s1", "回绕后继续按循环顺序前进");
+            store.Next();
+            Check(CurrentId(store) == "s2", "回绕后再次走完一轮");
+        }
+
+        // 跨轮次边界按上一曲后，下一首继续按循环顺序且不重复/遗漏
+        {
+            var backend = new FakeBackend();
+            backend.UseSongs(MakeSongs(3));
+            var store = NewStore(backend, new ScriptedAudioPlayer());
+            var player = store.Player!;
+            store.PlayFrom(player.Daily.Tracks, 0);
+            store.Next(); // s1
+            store.Next(); // s2
+            store.Next(); // s0（进入下一轮）
+            store.Prev();
+            Check(CurrentId(store) == "s2", "跨轮次边界上一曲回到上一首");
+            store.Next();
+            Check(CurrentId(store) == "s0", "跨轮次回退后下一首回到轮次起点");
+            store.Next();
+            Check(CurrentId(store) == "s1", "跨轮次回退后继续下一首");
+            store.Next();
+            Check(CurrentId(store) == "s2", "跨轮次回退后顺序完整不重复");
+        }
+
+        // 新上下文清空历史，上一曲回到新列表的上一首
+        {
+            var backend = new FakeBackend();
+            backend.UseSongs(MakeSongs(4));
+            var store = NewStore(backend, new ScriptedAudioPlayer());
+            var player = store.Player!;
+            store.PlayFrom(player.Daily.Tracks, 0);
+            store.Next();
+            store.PlayFrom(player.Daily.Tracks, 2);
+            store.Prev();
+            Check(CurrentId(store) == "s1", "新上下文上一曲回到新列表上一首");
+        }
+
+        // ClearQueue 必须真正停止自动续播和手动下一首
+        {
+            var backend = new FakeBackend();
+            backend.UseSongs(MakeSongs(4));
+            var store = NewStore(backend, new ScriptedAudioPlayer());
+            var player = store.Player!;
+            store.PlayFrom(player.Daily.Tracks, 0);
+            store.ClearQueue();
+            Check(player.QueueCount == 0 && player.QueueCleared, "清空队列后队列计数为 0");
+            Check(player.TakeNext(false) == -1 && player.TakeNext(true) == -1,
+                "清空队列后不再从旧上下文续播");
+            store.Next();
+            Check(CurrentId(store) == "s0" && store.TakeNotice() is { } notice && notice.Contains("队列已清空"),
+                "清空队列后点下一首给出提示且不切歌");
+        }
+
+        // 从队列中间点播：前面条目被丢弃且之后不再重复出现
+        {
+            var backend = new FakeBackend();
+            backend.UseSongs(MakeSongs(4));
+            var store = NewStore(backend, new ScriptedAudioPlayer());
+            var player = store.Player!;
+            store.PlayFrom(player.Daily.Tracks, 0);
+            store.PlayQueueAt(1); // 点播 s2，丢弃 s1
+            Check(CurrentId(store) == "s2" && player.QueueCount == 1 && player.QueueAt(0) == player.IndexOf("s3"),
+                "队列点播从选中曲目开始并丢弃前面项");
+            store.Next();
+            Check(CurrentId(store) == "s3", "队列点播后继续后续项");
+            store.Next();
+            Check(CurrentId(store) == "s0", "队列点播后回绕到上下文开头");
+            store.Next();
+            Check(CurrentId(store) == "s2", "被跳过的队列项后续不再出现");
+        }
+
+        // 队列移动本轮生效，下一轮恢复上下文顺序
+        {
+            var backend = new FakeBackend();
+            backend.UseSongs(MakeSongs(4));
+            var store = NewStore(backend, new ScriptedAudioPlayer());
+            var player = store.Player!;
+            store.PlayFrom(player.Daily.Tracks, 0);
+            store.MoveQueue(2, 0); // [s3, s1, s2]
+            store.Next();
+            Check(CurrentId(store) == "s3", "移动队列后首先播放移动项");
+            store.Next();
+            Check(CurrentId(store) == "s1", "继续按移动后的顺序播放");
+            store.Next();
+            Check(CurrentId(store) == "s2", "移动队列本轮顺序保持");
+            store.Next();
+            Check(CurrentId(store) == "s0", "移动队列后下一轮回到第一首");
+            store.Next();
+            Check(CurrentId(store) == "s3", "移动队列后的顺序保留到下一轮");
+        }
+
+        // 移动队列后按上一曲再下一曲能回到原曲
+        {
+            var backend = new FakeBackend();
+            backend.UseSongs(MakeSongs(4));
+            var store = NewStore(backend, new ScriptedAudioPlayer());
+            var player = store.Player!;
+            store.PlayFrom(player.Daily.Tracks, 0);
+            store.MoveQueue(2, 0); // [s3, s1, s2]
+            store.Next(); // s3
+            store.Next(); // s1
+            store.Prev();
+            Check(CurrentId(store) == "s3", "移动队列后上一曲回到上一首");
+            store.Next();
+            Check(CurrentId(store) == "s1", "移动队列后上一曲再下一曲回到原曲");
+        }
+
+        // 大列表不再被 256 上限截断
+        {
+            var backend = new FakeBackend();
+            backend.UseSongs(MakeSongs(300));
+            var store = NewStore(backend, new ScriptedAudioPlayer());
+            var player = store.Player!;
+            player.PlayAll(player.Daily.Tracks);
+            Check(player.QueueCount == 299, "300 首列表队列完整入队", player.QueueCount.ToString());
+            bool ordered = true;
+            for (int i = 1; i < 300; i++)
+            {
+                int next = player.TakeNext();
+                if (next != i) { ordered = false; break; }
+            }
+            Check(ordered, "300 首列表按顺序完整走完一轮");
+            Check(player.TakeNext() == 0, "大列表一轮结束后回绕到起始曲");
+        }
+
+        // AddToQueue 支持上下文外的曲目，并拒绝重复/上下文内曲目
+        {
+            var backend = new FakeBackend();
+            backend.UseSongs(MakeSongs(3));
+            var store = NewStore(backend, new ScriptedAudioPlayer());
+            var player = store.Player!;
+            int extra = player.AddSong(MakeSong("x", "Extra"));
+            store.PlayFrom(player.Daily.Tracks, 0);
+            store.AddToQueue(extra);
+            Check(player.QueueCount == 3 && player.QueueAt(2) == extra && player.QueueOriginAt(2) == QueueOrigin.ManualTail,
+                "添加上下文外曲目到队尾");
+            store.AddToQueue(extra);
+            Check(store.TakeNotice() is { } dup && dup.Contains("已在播放队列中"), "重复添加队列给出提示");
+            store.AddToQueue(player.IndexOf("s1"));
+            Check(store.TakeNotice() is { } inContext && inContext.Contains("已在播放队列中"),
+                "上下文内曲目不能再重复手动入队");
+            store.Next(); // s1
+            store.Next(); // s2
+            store.Next(); // extra
+            Check(CurrentId(store) == "x", "手动追加曲目在队尾播放");
+            store.Next();
+            Check(CurrentId(store) == "s0", "手动追加曲目之后回到循环上下文");
+        }
+
+        // 模式切换保留手动队列，并正确增删回绕项
+        {
+            var backend = new FakeBackend();
+            backend.UseSongs(MakeSongs(4));
+            var store = NewStore(backend, new ScriptedAudioPlayer());
+            var player = store.Player!;
+            int front = player.AddSong(MakeSong("front", "Front"));
+            int tail = player.AddSong(MakeSong("tail", "Tail"));
+            store.PlayFrom(player.Daily.Tracks, 0);
+            store.PlayNext(front);
+            store.AddToQueue(tail);
+            store.CycleMode(); // Loop -> Single
+            Check(player.QueueAt(0) == front && player.QueueAt(player.QueueCount - 1) == tail
+                && player.QueueOriginAt(0) == QueueOrigin.ManualFront
+                && player.QueueOriginAt(player.QueueCount - 1) == QueueOrigin.ManualTail,
+                "切换单曲循环保留手动队首/队尾");
+            store.CycleMode(); // Single -> Shuffle
+            Check(player.QueueAt(0) == front && player.QueueAt(player.QueueCount - 1) == tail,
+                "切到随机播放保留手动队首/队尾");
+
+            var sequential = new LocalState([], [], PlayMode.Sequential, 0.72f);
+            var seqStore = NewStore(backend, new ScriptedAudioPlayer(), sequential);
+            var seqPlayer = seqStore.Player!;
+            seqStore.PlayFrom(seqPlayer.Daily.Tracks, 2); // s2, upcoming [s3]
+            seqPlayer.SetMode(PlayMode.Loop);
+            Check(seqPlayer.QueueCount == 3, "顺序切换列表循环后补齐回绕项", seqPlayer.QueueCount.ToString());
+            seqStore.Next();
+            Check(CurrentId(seqStore) == "s3", "切换循环后下一首仍按顺序");
+            seqStore.Next();
+            Check(CurrentId(seqStore) == "s0", "切换循环后补齐列表开头回绕");
+        }
+
+        // 快照恢复：当前曲、进度、正向/反向历史、待播队列一致
+        {
+            var backend = new FakeBackend();
+            backend.UseSongs(MakeSongs(4));
+            var local = new MemoryLocalStateStore();
+            var store = new AppStore(backend, new NullSessions(), local, new ScriptedAudioPlayer());
+            store.Start();
+            WaitFor(store, () => store.Content == LoadState.Ready, "快照测试内容就绪");
+            var player = store.Player!;
+            store.PlayFrom(player.Daily.Tracks, 0);
+            store.Next(); // s1
+            store.Next(); // s2
+            store.Prev(); // s1，后续队列按上下文重建为 [s2, s3, s0]
+            store.Flush(force: true);
+            var snapshot = local.Load().Playback;
+            Check(snapshot is not null && snapshot.Upcoming.Length == 3 && snapshot.Songs.Length >= 1,
+                "播放快照写入状态");
+            var restored = new AppStore(backend, new NullSessions(), local, new ScriptedAudioPlayer());
+            restored.Start();
+            WaitFor(restored, () => restored.Content == LoadState.Ready, "快照恢复内容就绪");
+            Check(CurrentId(restored) == "s1", "快照恢复当前曲目");
+            Check(restored.Player!.QueueCount == 3, "快照恢复待播队列");
+            restored.Next();
+            Check(CurrentId(restored) == "s2", "快照恢复后继续队列");
+            restored.Next();
+            Check(CurrentId(restored) == "s3", "快照恢复后继续后续项");
+            restored.Next();
+            Check(CurrentId(restored) == "s0", "快照恢复后循环回绕");
+            restored.Next();
+            Check(CurrentId(restored) == "s1", "快照恢复后继续循环");
+
+            string path = Path.Combine(Path.GetTempPath(), $"spica-playback-snapshot-{Environment.ProcessId}.json");
+            try
+            {
+                var fileStore = new FileLocalStateStore(path);
+                fileStore.Save(local.Load());
+                var loaded = fileStore.Load();
+                Check(loaded.Playback is not null
+                    && loaded.Playback.Upcoming.Length == 3
+                    && loaded.Playback.Playing >= 0
+                    && loaded.Playback.Songs.Length >= 1,
+                    "播放快照可写入文件并读回");
+            }
+            finally
+            {
+                try { File.Delete(path); } catch { }
+            }
+        }
+
+        // 快照恢复：非上下文曲目的前进/后退历史
+        {
+            var backend = new FakeBackend();
+            backend.UseSongs(MakeSongs(3));
+            var local = new MemoryLocalStateStore();
+            var store = new AppStore(backend, new NullSessions(), local, new ScriptedAudioPlayer());
+            store.Start();
+            WaitFor(store, () => store.Content == LoadState.Ready, "前进历史快照内容就绪");
+            var player = store.Player!;
+            int extra = player.AddSong(MakeSong("x", "Extra"));
+            store.PlayFrom(player.Daily.Tracks, 0);
+            store.PlayNext(extra);
+            store.Next(); // extra（手动曲目）
+            store.Next(); // s1
+            store.Prev(); // 回到 extra，s1 进入前进历史
+            Check(CurrentId(store) == "x", "手动曲目上一曲回到手动曲目");
+            store.Flush(force: true);
+            var restored = new AppStore(backend, new NullSessions(), local, new ScriptedAudioPlayer());
+            restored.Start();
+            WaitFor(restored, () => restored.Content == LoadState.Ready, "前进历史快照恢复就绪");
+            Check(CurrentId(restored) == "x", "快照恢复手动当前曲目");
+            restored.Next();
+            Check(CurrentId(restored) == "s1", "快照恢复前进历史到上下文曲目");
+            restored.Next();
+            Check(CurrentId(restored) == "s2", "快照恢复后继续上下文队列");
+            restored.Next();
+            Check(CurrentId(restored) == "s0", "快照恢复后上下文循环");
+        }
+
+        // 音质切换事务化：失败保持原播放与原偏好，不跳歌
+        {
+            var session = new AuthSession("42", "tok", "", DateTimeOffset.MaxValue,
+                new UserProfile("42", "测试", "测"), "state");
+            var backend = new FakeBackend { RestoreSession = session };
+            var local = new MemoryLocalStateStore();
+            local.Save(new LocalState([], [], PlayMode.Loop, 0.72f) { Quality = "flac" });
+            var audio = new ScriptedAudioPlayer();
+            var store = new AppStore(backend, new StaticSessions(session), local, audio);
+            store.Start();
+            WaitFor(store, () => store.Content == LoadState.Ready, "音质测试内容就绪");
+            var player = store.Player!;
+            store.Play(0);
+            WaitStep(store, () => audio.LoadCount == 1 && audio.State == PlaybackState.Playing
+                && backend.LastQuality == "flac", "初始无损加载播放");
+            int loadsBefore = audio.LoadCount;
+
+            backend.HoldUrl = true;
+            store.SetQuality("320");
+            Check(player.Quality == "320", "音质切换先乐观提交显示");
+            WaitFor(store, () => backend.LastQuality == "320", "音质切换请求发出");
+            Check(audio.LoadCount == loadsBefore && audio.State == PlaybackState.Playing,
+                "音质切换取地址期间保持原播放不动");
+            backend.ReleaseUrlFailure();
+            WaitFor(store, () => player.Quality == "flac", "音质切换失败回滚偏好");
+            Check(CurrentId(store) == "id1" && audio.LoadCount == loadsBefore,
+                "音质切换失败不切歌且不重新加载");
+            Check(store.TakeNotice() is { } failed && failed.Contains("无法切换"), "音质切换失败给出提示");
+            store.Flush(force: true);
+            Check(local.Load().Quality == "flac", "音质切换失败恢复持久化偏好");
+
+            backend.HoldUrl = true;
+            store.SetQuality("128");
+            WaitFor(store, () => backend.LastQuality == "128", "切换标准音质请求");
+            backend.ReleaseUrl();
+            WaitFor(store, () => audio.LoadCount == loadsBefore + 1, "音质切换成功后重新加载");
+            Check(player.Quality == "128", "音质切换成功更新偏好");
+            store.Flush(force: true);
+            Check(local.Load().Quality == "128", "音质切换成功落盘");
+
+            // 后端回退到低音质：保留用户偏好，提示实际降级
+            backend.HoldUrl = true;
+            store.SetQuality("flac");
+            WaitFor(store, () => backend.LastQuality == "flac", "切换无损请求");
+            backend.ReleaseUrl(actualQuality: "320");
+            WaitFor(store, () => audio.LoadCount == loadsBefore + 2, "降级回退后重新加载");
+            Check(player.Quality == "flac" && store.TakeNotice() is { } degraded
+                && degraded.Contains("无损") && degraded.Contains("高品"),
+                "后端音质降级保留偏好并提示实际音质");
+
+            // 音质解析抛异常时同样回滚，不破坏当前播放
+            backend.HoldUrl = true;
+            store.SetQuality("high");
+            Check(player.Quality == "high", "音质异常测试前置：乐观提交 Hi-Res");
+            WaitFor(store, () => backend.LastQuality == "high", "Hi-Res 请求发出");
+            int loadsBeforeError = audio.LoadCount;
+            backend.ReleaseUrlException("timeout");
+            WaitFor(store, () => player.Quality == "flac", "音质请求异常回滚偏好");
+            Check(audio.LoadCount == loadsBeforeError && CurrentId(store) == "id1"
+                && store.TakeNotice() is { } errorNotice && errorNotice.Contains("网络异常"),
+                "音质请求异常不切歌不重载并提示网络异常");
+        }
+    }
+
     private static LyricLine[] MakeLyrics() =>
     [
         new LyricLine(0, "line0"),
@@ -334,9 +700,7 @@ internal static class Program
         var song = MakeSong();
         var saved = new LocalState([], [], PlayMode.Loop, 0.72f)
         {
-            LastSongId = song.Id,
-            LastSong = song,
-            LastPosition = 134.6f,
+            Playback = new PlaybackSnapshot([song], [0], [0], [], [], [], 0, PlayMode.Loop, 134.6f, true),
         };
         var audio = new ScriptedAudioPlayer();
         var store = NewStore(backend, audio, saved);
@@ -444,9 +808,7 @@ internal static class Program
         var song = backend.Song;
         var saved = new LocalState([], [], PlayMode.Loop, 0.72f)
         {
-            LastSongId = song.Id,
-            LastSong = song,
-            LastPosition = 59.8f,
+            Playback = new PlaybackSnapshot([song], [0], [0], [], [], [], 0, PlayMode.Loop, 59.8f, true),
         };
         var audio = new ScriptedAudioPlayer();
         var store = NewStore(backend, audio, saved);
@@ -1122,13 +1484,13 @@ internal sealed class ScriptedAudioPlayer : IAudioPlayer
 
 internal sealed class FakeBackend : IMusicBackend
 {
-    private TaskCompletionSource<string?>? _urlGate;
+    private TaskCompletionSource<PlayUrlResult?>? _urlGate;
     public bool HoldUrl
     {
         get => _urlGate is not null;
         set
         {
-            if (value) _urlGate = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+            if (value) _urlGate = new TaskCompletionSource<PlayUrlResult?>(TaskCreationOptions.RunContinuationsAsynchronously);
             else _urlGate = null;
         }
     }
@@ -1155,11 +1517,25 @@ internal sealed class FakeBackend : IMusicBackend
         DailySongs.AddRange(songs);
     }
 
-    public void ReleaseUrl()
+    public void ReleaseUrl(string? actualQuality = null)
     {
         var gate = _urlGate;
         _urlGate = null;
-        gate?.TrySetResult("http://fake/audio");
+        gate?.TrySetResult(new PlayUrlResult("http://fake/audio", actualQuality ?? LastQuality ?? "128"));
+    }
+
+    public void ReleaseUrlFailure()
+    {
+        var gate = _urlGate;
+        _urlGate = null;
+        gate?.TrySetResult(null);
+    }
+
+    public void ReleaseUrlException(string message = "network failed")
+    {
+        var gate = _urlGate;
+        _urlGate = null;
+        gate?.TrySetException(new InvalidOperationException(message));
     }
 
     public Task<QrLoginTicket> CreateQrLoginAsync(CancellationToken ct = default) => throw new NotImplementedException();
@@ -1207,14 +1583,17 @@ internal sealed class FakeBackend : IMusicBackend
         => throw new NotImplementedException();
 
     private string? _lastQuality;
+    private int _playUrlCalls;
     public string? LastQuality => Volatile.Read(ref _lastQuality);
+    public int PlayUrlCalls => Volatile.Read(ref _playUrlCalls);
 
-    public async Task<string?> GetPlayUrlAsync(Song song, string quality, CancellationToken ct = default)
+    public async Task<PlayUrlResult?> GetPlayUrlAsync(Song song, string quality, CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
+        Interlocked.Increment(ref _playUrlCalls);
         Volatile.Write(ref _lastQuality, quality);
         if (FailingSongIds.Contains(song.Id)) return null;
-        if (_urlGate is not { } gate) return "http://fake/audio";
+        if (_urlGate is not { } gate) return new PlayUrlResult("http://fake/audio", quality);
         var canceled = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         using var registration = ct.Register(static state =>
             ((TaskCompletionSource<bool>)state!).TrySetResult(true), canceled);

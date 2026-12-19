@@ -47,6 +47,8 @@ public sealed partial class AppStore
 
     
     private int _trackRequest;               
+    private int _qualityRequest;
+    private CancellationTokenSource? _qualityCancel;
     private int _unplayable;                 
     private int _searchRequest;
     private int _suggestRequest;
@@ -88,6 +90,7 @@ public sealed partial class AppStore
     public bool? ThemeLight { get; private set; }
     private LocalState _prefs = LocalState.Empty;
     private string _preferredQuality = QualityTier.Lossless;
+    private string _stableQuality = QualityTier.Lossless;
 
     
     private LoadState _mineState = LoadState.Idle;
@@ -212,6 +215,8 @@ public sealed partial class AppStore
         _contentCancel = null;
         _trackCancel?.Cancel();
         _trackCancel = null;
+        _qualityCancel?.Cancel();
+        _qualityCancel = null;
         _searchCancel?.Cancel();
         _searchCancel = null;
         _albumCancel?.Cancel();
@@ -231,6 +236,7 @@ public sealed partial class AppStore
         _fmRequest++;
         _suggestRequest++;
         _trackRequest++;
+        _qualityRequest++;
         SearchTipsLoading = false;
     }
 

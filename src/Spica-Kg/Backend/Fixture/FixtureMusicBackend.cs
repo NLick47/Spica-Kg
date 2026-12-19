@@ -181,10 +181,11 @@ public sealed class FixtureMusicBackend : IMusicBackend, IDisposable
         return Task.FromResult<string?>(null);
     }
 
-    public async Task<string?> GetPlayUrlAsync(Song song, string quality, CancellationToken ct = default)
+    public async Task<PlayUrlResult?> GetPlayUrlAsync(Song song, string quality, CancellationToken ct = default)
     {
         await Delay(ct).ConfigureAwait(false);
-        if (_data.PlayUrls.TryGetValue(song.Id, out string? url)) return url;
+        if (_data.PlayUrls.TryGetValue(song.Id, out string? url) && url.Length > 0)
+            return new PlayUrlResult(url, QualityTier.Normalize(quality));
         return null;
     }
 
