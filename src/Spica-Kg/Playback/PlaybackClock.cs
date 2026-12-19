@@ -141,7 +141,7 @@ public sealed class PlaybackClock
 
     public void Seek(double seconds)
     {
-        seconds = Math.Max(0, seconds);
+        seconds = ClampCanonical(seconds);
         bool live = _phase == Phase.Live;
         bool attachedPreparing = _phase == Phase.Preparing && _attached;
         if (live)
@@ -174,6 +174,12 @@ public sealed class PlaybackClock
         {
             case Phase.Preparing:
                 if (!_attached) break;
+                double clamped = ClampCanonical(_anchor);
+                if (clamped < _anchor)
+                {
+                    _anchor = clamped;
+                    _lastLivePosition = clamped;
+                }
                 switch (_audio.State)
                 {
                     case PlaybackState.Playing:
@@ -302,6 +308,17 @@ public sealed class PlaybackClock
         return double.IsFinite(source)
             ? CanonicalFromSource(source, _lastLivePosition)
             : _lastLivePosition;
+    }
+
+    private double ClampCanonical(double position)
+    {
+        if (double.IsNaN(position) || position < 0) position = 0;
+        if (!_attached) return position;
+        double duration = _audio.Duration;
+        if (!double.IsFinite(duration) || duration <= 0) return position;
+        double max = duration + _sourceOffset;
+        if (max < 0) max = 0;
+        return position > max ? max : position;
     }
 
     private static double SourceFromCanonical(double canonical, double sourceOffset)

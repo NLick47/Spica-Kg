@@ -646,6 +646,50 @@ internal static partial class Program
             "连续向后定位完成后才按最终目标 60 恢复播放");
     }
 
+    private static void PausedSeekClampsToActualDuration()
+    {
+        var audio = new ClampedDurationAudioPlayer { ActualDuration = 30 };
+        var clock = new PlaybackClock(audio);
+        clock.Begin(0, true);
+        clock.Attach("first", 31);
+        for (int i = 0; i < 10 && !clock.IsLive; i++) clock.Tick();
+        Check(clock.IsLive && Math.Abs(audio.Duration - 30) < 0.001, "元数据时长大于真实时长前置：进入播放");
+
+        clock.Pause();
+        clock.Tick();
+        clock.Seek(30.5f);
+        Check(MathF.Abs(clock.Position - 30f) < 0.002f,
+            "暂停时定位到真实时长之后会夹到真实时长");
+        for (int i = 0; i < 20 && !clock.IsLive && !clock.Failed; i++) clock.Tick();
+        Check(clock.IsLive && !clock.Failed && MathF.Abs(clock.Position - 30f) < 0.002f,
+            "暂停定位超过真实时长不会因反复校准失败");
+
+        var pausedAudio = new ClampedDurationAudioPlayer { ActualDuration = 30 };
+        var pausedClock = new PlaybackClock(pausedAudio);
+        pausedClock.Begin(30.5, false);
+        pausedClock.Attach("first", 31);
+        for (int i = 0; i < 20 && !pausedClock.IsLive && !pausedClock.Failed; i++) pausedClock.Tick();
+        Check(pausedClock.IsLive && !pausedClock.Failed
+            && MathF.Abs(pausedClock.Position - 30f) < 0.002f && !pausedClock.IsPlaying,
+            "暂停加载元数据末段位置会夹到真实时长且保持暂停");
+
+        var swapAudio = new ClampedDurationAudioPlayer { ActualDuration = 30 };
+        var swapClock = new PlaybackClock(swapAudio);
+        swapClock.Begin(0, true);
+        swapClock.Attach("first", 31);
+        for (int i = 0; i < 10 && !swapClock.IsLive; i++) swapClock.Tick();
+        swapClock.Pause();
+        for (int i = 0; i < 10 && swapClock.IsPlaying; i++) swapClock.Tick();
+        swapClock.Seek(29.98f);
+        for (int i = 0; i < 10 && !swapClock.IsLive; i++) swapClock.Tick();
+        swapAudio.ActualDuration = 29.95;
+        swapClock.ReplaceSource("second", 31);
+        for (int i = 0; i < 20 && !swapClock.IsLive && !swapClock.Failed; i++) swapClock.Tick();
+        Check(swapClock.IsLive && !swapClock.Failed && !swapClock.IsPlaying
+            && MathF.Abs(swapClock.Position - 29.95f) < 0.002f,
+            "暂停换源到更短音源时同样按真实时长校准目标");
+    }
+
     private static void LiveBufferingFreezesConfirmedTime()
     {
         var audio = new DelayedSeekAudioPlayer { LoadFrames = 1, SeekFrames = 2 };

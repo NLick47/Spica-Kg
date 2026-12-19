@@ -143,6 +143,79 @@ internal sealed class ScriptedAudioPlayer : IAudioPlayer
     public void Dispose() => Stop();
 }
 
+internal sealed class ClampedDurationAudioPlayer : IAudioPlayer
+{
+    public double ActualDuration { get; set; } = 30;
+    public PlaybackState State { get; private set; } = PlaybackState.Idle;
+    public string? Error => null;
+    public double Position { get; private set; }
+    public double Duration { get; private set; }
+    public float Volume { get; set; } = 0.72f;
+
+    private bool _wantPlaying;
+    private double _target;
+    private bool _loaded;
+
+    public void Load(string url, double durationHint, double startAt, bool autoPlay)
+    {
+        Duration = durationHint;
+        _target = startAt;
+        Position = startAt;
+        _wantPlaying = autoPlay;
+        _loaded = false;
+        State = PlaybackState.Loading;
+    }
+
+    public void Play()
+    {
+        _wantPlaying = true;
+        if (State == PlaybackState.Paused) State = PlaybackState.Playing;
+    }
+
+    public void Pause()
+    {
+        _wantPlaying = false;
+        if (State == PlaybackState.Playing) State = PlaybackState.Paused;
+    }
+
+    public void Seek(double seconds)
+    {
+        _target = Duration > 0 ? Math.Min(seconds, Duration) : seconds;
+        Position = _target;
+        if (State == PlaybackState.Ended) State = _wantPlaying ? PlaybackState.Playing : PlaybackState.Paused;
+    }
+
+    public void Stop()
+    {
+        State = PlaybackState.Idle;
+        Position = 0;
+        _wantPlaying = false;
+        _loaded = false;
+    }
+
+    public void Pump()
+    {
+        if (State == PlaybackState.Idle || State == PlaybackState.Ended || State == PlaybackState.Failed) return;
+        if (State == PlaybackState.Loading)
+        {
+            if (!_loaded)
+            {
+                _loaded = true;
+                Duration = ActualDuration;
+                _target = Math.Min(_target, Duration);
+                Position = _target;
+            }
+            State = _wantPlaying ? PlaybackState.Playing : PlaybackState.Paused;
+            return;
+        }
+        if (State != PlaybackState.Playing) return;
+        Position = Math.Min(Position + 0.016, Duration);
+        if (Duration > 0 && Position >= Duration) State = PlaybackState.Ended;
+    }
+
+    public void Dispose() => Stop();
+}
+
 internal sealed class MispositionedAudioPlayer : IAudioPlayer
 {
     private bool _wantPlaying;

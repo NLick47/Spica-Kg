@@ -60,6 +60,7 @@ internal static partial class Program
         RepeatedAndPausedSeeksUseLatestTarget();
         SeekRetriesAndFailsExplicitly();
         StaleIntermediateSeekIsRejected();
+        PausedSeekClampsToActualDuration();
         LiveBufferingFreezesConfirmedTime();
         SongMetadataRefresh();
         LocalStorageLayout();
@@ -73,6 +74,7 @@ internal static partial class Program
         if (OperatingSystem.IsMacOS()) MacClockSeekStaysSynced();
         if (OperatingSystem.IsMacOS()) MacNowPlayingUpdates();
         if (OperatingSystem.IsWindows()) WindowsPlayerSeeksBeforePlaying();
+        if (OperatingSystem.IsWindows()) WindowsClockSeeksStaySynced();
         Console.WriteLine(_failures == 0 ? "all playback tests passed" : $"{_failures} failure(s)");
         return _failures == 0 ? 0 : 1;
     }

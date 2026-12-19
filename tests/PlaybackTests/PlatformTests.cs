@@ -387,6 +387,94 @@ internal static partial class Program
         }
     }
 
+    private static void WindowsClockSeeksStaySynced()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"spica-clock-seek-{Environment.ProcessId}.wav");
+        try
+        {
+            WriteSilentWav(path, seconds: 3, sampleRate: 44100);
+            using var player = new WindowsAudioPlayer();
+            var clock = new PlaybackClock(player);
+            clock.Begin(0, true);
+            clock.Attach(new Uri(path).AbsoluteUri, 4.0);
+            var sw = Stopwatch.StartNew();
+            while (sw.ElapsedMilliseconds < 3000 && (!clock.IsLive || clock.Position < 0.25f))
+            {
+                clock.Tick();
+                Thread.Sleep(8);
+            }
+            Check(clock.IsLive && MathF.Abs(clock.Position - (float)player.Position) < 0.02f,
+                "win 真实播放器起播后时钟与播放器位置一致");
+
+            clock.Seek(1.2f);
+            Check(clock.IsPreparing && MathF.Abs(clock.Position - 1.2f) < 0.001f,
+                "win 真实播放器定位期间时钟冻结在目标");
+            sw.Restart();
+            bool settled = false;
+            while (sw.ElapsedMilliseconds < 2000)
+            {
+                clock.Tick();
+                if (clock.IsLive && MathF.Abs(clock.Position - 1.2f) < 0.2f)
+                {
+                    settled = true;
+                    break;
+                }
+                Thread.Sleep(8);
+            }
+            Check(settled && MathF.Abs(clock.Position - (float)player.Position) < 0.02f,
+                "win 真实播放器定位完成后时钟与播放器位置一致",
+                $"state={clock.IsLive} pos={clock.Position:F3} audio={player.Position:F3} audioState={player.State}");
+
+            clock.Pause();
+            sw.Restart();
+            while (sw.ElapsedMilliseconds < 1000 && player.State != PlaybackState.Paused)
+            {
+                clock.Tick();
+                Thread.Sleep(8);
+            }
+            clock.Seek(3.5f);
+            bool endSettled = false;
+            sw.Restart();
+            while (sw.ElapsedMilliseconds < 2000)
+            {
+                clock.Tick();
+                if (clock.IsLive || clock.Failed) { endSettled = true; break; }
+                Thread.Sleep(8);
+            }
+            Check(endSettled && clock.IsLive && !clock.Failed
+                && MathF.Abs(clock.Position - (float)player.Position) < 0.02f
+                && clock.Position <= 3.01f && clock.Position >= 2.9f,
+                "win 暂停定位到元数据末尾之后按真实时长收敛而不失败",
+                $"state={clock.IsLive} failed={clock.Failed} pos={clock.Position:F3} audio={player.Position:F3} err={clock.Error}");
+
+            using var pausedPlayer = new WindowsAudioPlayer();
+            var paused = new PlaybackClock(pausedPlayer);
+            paused.Begin(3.5, false);
+            paused.Attach(new Uri(path).AbsoluteUri, 4.0);
+            sw.Restart();
+            bool loadSettled = false;
+            while (sw.ElapsedMilliseconds < 2000)
+            {
+                paused.Tick();
+                if (paused.IsLive || paused.Failed) { loadSettled = true; break; }
+                Thread.Sleep(8);
+            }
+            Check(loadSettled && paused.IsLive && !paused.Failed && !paused.IsPlaying
+                && paused.Position <= 3.01f && paused.Position >= 2.9f,
+                "win 暂停加载元数据末段位置按真实时长收敛",
+                $"state={paused.IsLive} failed={paused.Failed} pos={paused.Position:F3} err={paused.Error}");
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine("FAIL win clock seek test: " + ex.Message);
+            _failures++;
+        }
+        finally
+        {
+            try { File.Delete(path); } catch { }
+        }
+    }
+
     private static void WriteSilentWav(string path, int seconds, int sampleRate)
     {
         int dataBytes = seconds * sampleRate * 2;
