@@ -19,7 +19,7 @@ public sealed partial class AppStore
         if (player is null || name.Length == 0) return;
         var song = (uint)track < (uint)player.SongCount ? player[track] : null;
         int generation = _generation;
-        _ = Task.Run(async () =>
+        RunDetached("create playlist", async () =>
         {
             try
             {
@@ -68,7 +68,7 @@ public sealed partial class AppStore
         if (player is null || (uint)track >= (uint)player.SongCount) return;
         var song = player[track];
         int generation = _generation;
-        _ = Task.Run(async () =>
+        RunDetached("add to playlist", async () =>
         {
             try
             {
@@ -109,7 +109,7 @@ public sealed partial class AppStore
             if ((uint)track < (uint)player.SongCount) songs.Add(player[track]);
         if (songs.Count == 0) return;
         int generation = _generation;
-        _ = Task.Run(async () =>
+        RunDetached("remove songs from playlist", async () =>
         {
             var removed = new List<Song>();
             string? firstError = null;
@@ -147,7 +147,7 @@ public sealed partial class AppStore
         if (player is null || (uint)track >= (uint)player.SongCount) return;
         var song = player[track];
         int generation = _generation;
-        _ = Task.Run(async () =>
+        RunDetached("remove from playlist", async () =>
         {
             try
             {
@@ -187,7 +187,7 @@ public sealed partial class AppStore
         var player = Player;
         if (player is null || playlist.Id.Length == 0) return;
         int generation = _generation;
-        _ = Task.Run(async () =>
+        RunDetached("delete playlist", async () =>
         {
             try
             {
@@ -223,7 +223,7 @@ public sealed partial class AppStore
         _localDirty = true;
         if (!IsSignedIn) return;
         int generation = _generation;
-        _ = Task.Run(async () =>
+        RunDetached("favorite album", async () =>
         {
             try
             {
@@ -256,7 +256,7 @@ public sealed partial class AppStore
         if (!IsSignedIn) return;
 
         int generation = _generation;
-        _ = Task.Run(async () =>
+        RunDetached("favorite playlist", async () =>
         {
             try
             {

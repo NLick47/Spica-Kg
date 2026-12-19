@@ -72,7 +72,7 @@ public sealed partial class AppStore
     {
         _mineState = LoadState.Loading;
         Interlocked.Increment(ref _pendingRequests);
-        _ = Task.Run(async () =>
+        RunDetached("account basics", async () =>
         {
             try
             {
@@ -118,7 +118,7 @@ public sealed partial class AppStore
             finally
             {
                 Interlocked.Decrement(ref _pendingRequests);
-                Wake?.Invoke();
+                NotifyWake();
             }
         });
     }
@@ -208,7 +208,7 @@ public sealed partial class AppStore
         _discoverRestStarted = true;
         Interlocked.Increment(ref _pendingRequests);
         var ct = _contentCancel?.Token ?? default;
-        _ = Task.Run(async () =>
+        RunDetached("discover rest", async () =>
         {
             try
             {
@@ -263,7 +263,7 @@ public sealed partial class AppStore
             finally
             {
                 Interlocked.Decrement(ref _pendingRequests);
-                Wake?.Invoke();
+                NotifyWake();
             }
         });
     }
@@ -346,7 +346,7 @@ public sealed partial class AppStore
         if (!_playlistCoverRequests.Add(playlist.Id)) return;
         int generation = _generation;
         Interlocked.Increment(ref _pendingRequests);
-        _ = Task.Run(async () =>
+        RunDetached("playlist cover", async () =>
         {
             string? cover = null;
             try
@@ -361,7 +361,7 @@ public sealed partial class AppStore
             {
                 Post(() => CompletePlaylistCoverRequest(player, generation, playlist.Id, cover));
                 Interlocked.Decrement(ref _pendingRequests);
-                Wake?.Invoke();
+                NotifyWake();
             }
         });
     }
@@ -400,7 +400,7 @@ public sealed partial class AppStore
             _ => 400,
         };
         Interlocked.Increment(ref _pendingRequests);
-        _ = Task.Run(async () =>
+        RunDetached("cover", async () =>
         {
             string? path = null;
             try
@@ -415,7 +415,7 @@ public sealed partial class AppStore
             {
                 Post(() => CompleteCoverRequest(key, cover, path, slot));
                 Interlocked.Decrement(ref _pendingRequests);
-                Wake?.Invoke();
+                NotifyWake();
             }
         });
     }

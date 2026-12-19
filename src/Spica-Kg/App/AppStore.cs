@@ -126,17 +126,47 @@ public sealed partial class AppStore
 
     public void Pump()
     {
-        while (_pending.TryDequeue(out var apply)) apply();
+        while (_pending.TryDequeue(out var apply))
+        {
+            try
+            {
+                apply();
+            }
+            catch (Exception ex)
+            {
+                // UI 线程边界：后台结果应用失败只记录日志，不允许拖垮渲染循环
+                Console.Error.WriteLine($"[Store] pending update failed: {ex.Message}");
+            }
+        }
     }
 
 
     
 
+    private static async Task GuardAsync(string label, Func<Task> work)
+    {
+        try
+        {
+            await work().ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"[Store] {label} failed: {ex.Message}");
+        }
+    }
+
+    // 所有后台任务统一走这里，确保异常被观察，不会变成未处理异常导致进程退出
+    private void RunDetached(string label, Func<Task> work)
+        => _ = Task.Run(() => GuardAsync(label, work));
+
     private void Run(Func<CancellationToken, Task<Action>> work, Action<Exception> onError,
         CancellationToken ct = default)
     {
         Interlocked.Increment(ref _pendingRequests);
-        _ = Task.Run(() => RunCore(work, onError, ct));
+        RunDetached("request", () => RunCore(work, onError, ct));
     }
 
     private async Task RunCore(Func<CancellationToken, Task<Action>> work, Action<Exception> onError,
@@ -164,7 +194,7 @@ public sealed partial class AppStore
         finally
         {
             Interlocked.Decrement(ref _pendingRequests);
-            Wake?.Invoke();
+            NotifyWake();
         }
     }
 
@@ -222,7 +252,19 @@ public sealed partial class AppStore
     private void Post(Action apply)
     {
         _pending.Enqueue(apply);
-        Wake?.Invoke();
+        NotifyWake();
+    }
+
+    private void NotifyWake()
+    {
+        try
+        {
+            Wake?.Invoke();
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"[Store] wake failed: {ex.Message}");
+        }
     }
 
     private static string Describe(Exception ex)

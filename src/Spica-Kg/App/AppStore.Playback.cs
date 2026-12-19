@@ -53,7 +53,7 @@ public sealed partial class AppStore
                 {
                     _historyUploadSent = true;
                     var at = DateTimeOffset.Now;
-                    _ = Task.Run(async () =>
+                    RunDetached("report played", async () =>
                     {
                         try
                         {
@@ -327,7 +327,7 @@ public sealed partial class AppStore
         var token = cancel.Token;
         player.FmLoading = true;
         player.FmError = null;
-        _ = Task.Run(async () =>
+        RunDetached("dislike fm", async () =>
         {
             try
             {
@@ -444,7 +444,7 @@ public sealed partial class AppStore
 
         var song = player[track];
         int generation = _generation;
-        _ = Task.Run(async () =>
+        RunDetached("toggle like", async () =>
         {
             try
             {
@@ -605,7 +605,7 @@ public sealed partial class AppStore
         string quality = player.Quality;
         bool needLyrics = !player.HasLyrics(track);
 
-        _ = Task.Run(async () =>
+        RunDetached("start track", async () =>
         {
             try
             {
@@ -665,7 +665,7 @@ public sealed partial class AppStore
 
     private void FetchLyrics(PlayerState player, Song song, int track, int request, CancellationToken ct)
     {
-        _ = Task.Run(async () =>
+        RunDetached("lyrics", async () =>
         {
             try
             {

@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Threading.Tasks;
 using Spica.Hosting;
 using SpicaKg.UI.WindowChrome;
 
@@ -21,6 +22,12 @@ internal static class Program
 
     private static void Main(string[] args)
     {
+        // 兜底：任何遗漏的后台任务异常只记录日志，不让进程因未观察异常退出
+        TaskScheduler.UnobservedTaskException += (_, e) =>
+        {
+            Console.Error.WriteLine("[task] unobserved exception: " + e.Exception.GetBaseException().Message);
+            e.SetObserved();
+        };
         try
         {
             

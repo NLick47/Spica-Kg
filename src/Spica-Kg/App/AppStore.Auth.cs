@@ -63,7 +63,7 @@ public sealed partial class AppStore
         QrMessage = null;
         QrState = QrLoginState.WaitingScan;
 
-        _ = Task.Run(async () =>
+        RunDetached("qr login", async () =>
         {
             try
             {
@@ -129,7 +129,7 @@ public sealed partial class AppStore
         StopQrLogin();
         Auth = null;
         _checkInAttemptKey = "";
-        var leaving = Task.Run(async () =>
+        var leaving = GuardAsync("sign out", async () =>
         {
             try
             {
@@ -168,7 +168,7 @@ public sealed partial class AppStore
         QrMessage = null;
         Auth = session;
         RequestAvatar(session);
-        _ = _sessions.SaveAsync(session);
+        _ = GuardAsync("session save", () => _sessions.SaveAsync(session));
         TryStartDailyCheckIn();
         LoadContent();
     }

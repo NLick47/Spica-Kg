@@ -47,6 +47,7 @@ internal sealed partial class SpicaKgApp : IHostedApp
     private RiftThemeTransition? _pendingTransition;
     private int _wakeFlag;
     private bool _startupApplied;
+    private bool _updateErrorLogged;
 
     public SpicaKgApp()
     {
@@ -208,7 +209,20 @@ internal sealed partial class SpicaKgApp : IHostedApp
                 _store.OpenPlaylist(player.Playlists[_startupPlaylist]);
         }
 
-        _store.Update();
+        try
+        {
+            _store.Update();
+            _updateErrorLogged = false;
+        }
+        catch (Exception ex)
+        {
+            // 单帧状态更新失败只记录一次，避免输入/网络异常直接终止主循环
+            if (!_updateErrorLogged)
+            {
+                _updateErrorLogged = true;
+                Console.Error.WriteLine("[app] update failed: " + ex.Message);
+            }
+        }
         EnsureDesktopLyricsWindow();
         UpdateHiddenReclaim();
         UpdateMediaSessionState();

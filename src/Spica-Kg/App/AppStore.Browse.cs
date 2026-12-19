@@ -78,7 +78,7 @@ public sealed partial class AppStore
         var cancel = ReplaceCancel(ref _suggestCancel);
         var ct = cancel.Token;
         SearchTipsLoading = true;
-        _ = Task.Run(async () =>
+        RunDetached("search tips", async () =>
         {
             try
             {
@@ -111,7 +111,7 @@ public sealed partial class AppStore
     {
         if (Volatile.Read(ref _hotRequested)) return;
         _hotRequested = true;
-        _ = Task.Run(async () =>
+        RunDetached("hot search", async () =>
         {
             try
             {
