@@ -30,6 +30,7 @@ internal sealed class ScriptedAudioPlayer : IAudioPlayer
     public string? LastUrl;
     public string? FailUrl;
     public int SeekCount;
+    public int StopCount;
 
     private bool _wantPlaying;
     private bool _positioned;
@@ -94,6 +95,7 @@ internal sealed class ScriptedAudioPlayer : IAudioPlayer
 
     public void Stop()
     {
+        StopCount++;
         State = PlaybackState.Idle;
         Position = 0;
         _wantPlaying = false;
@@ -627,8 +629,30 @@ internal sealed class FakeBackend : IMusicBackend
     public Task<HistoryEntry[]> GetPlayHistoryAsync(CancellationToken ct = default) => Task.FromResult(Array.Empty<HistoryEntry>());
     public Task<string[]> GetLikedSongIdsAsync(CancellationToken ct = default) => Task.FromResult(Array.Empty<string>());
 
-    public Task<DailyRecommend> GetDailyRecommendAsync(CancellationToken ct = default)
-        => Task.FromResult(new DailyRecommend("date", "title", DailySongs.ToArray()));
+    private TaskCompletionSource<bool>? _dailyGate;
+
+    public bool HoldDaily
+    {
+        get => _dailyGate is not null;
+        set
+        {
+            if (value) _dailyGate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            else _dailyGate = null;
+        }
+    }
+
+    public void ReleaseDaily()
+    {
+        var gate = _dailyGate;
+        _dailyGate = null;
+        gate?.TrySetResult(true);
+    }
+
+    public async Task<DailyRecommend> GetDailyRecommendAsync(CancellationToken ct = default)
+    {
+        if (_dailyGate is { } gate) await gate.Task.WaitAsync(ct).ConfigureAwait(false);
+        return new DailyRecommend("date", "title", DailySongs.ToArray());
+    }
 
     public Task<PersonalFmResult> GetPersonalFmAsync(string mode = "normal", string action = "play", Song? current = null,
         int playtimeSeconds = 0, bool isOverplay = false, int remainCount = 0, CancellationToken ct = default)

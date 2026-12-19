@@ -88,6 +88,8 @@ public sealed partial class PlayerState
 
     public float LyricBias;             
 
+    public float RestoredPosition { get; private set; }
+
     
     private readonly PlaybackClock? _clock;
     public float Position => _clock?.Position ?? 0f;
@@ -228,18 +230,13 @@ public sealed partial class PlayerState
             if (Playing >= 0)
             {
                 float duration = _songs[Playing].Duration;
-                float restored = Math.Clamp(restoredPosition, 0f, duration > 0f ? duration : MathF.Max(0f, restoredPosition));
-                _clock?.Restore(restored);
-            }
-            else
-            {
-                _clock?.Reset();
+                RestoredPosition = Math.Clamp(restoredPosition, 0f,
+                    duration > 0f ? duration : MathF.Max(0f, restoredPosition));
             }
         }
         else
         {
             _queue.ResetPlayback();
-            _clock?.Reset();
         }
 
         if (Playing >= 0 && _songs[Playing].Id.Length > 0

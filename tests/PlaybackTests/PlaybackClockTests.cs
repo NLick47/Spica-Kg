@@ -670,4 +670,37 @@ internal static partial class Program
             && MathF.Abs(clock.Position - (confirmed + 0.3f)) < 0.002f,
             "缓冲结束恢复播放后规范时间跟随真实音频时间");
     }
+
+    private static void ContentReloadStopsPlaybackStartedDuringReload()
+    {
+        var backend = new FakeBackend();
+        var song = backend.Song;
+        var saved = new LocalState([], [], PlayMode.Loop, 0.72f)
+        {
+            Playback = new PlaybackSnapshot([song], [0], [0], [], [], [], [], 0, PlayMode.Loop, 30f, true),
+        };
+        var audio = new ScriptedAudioPlayer { ReadyFrames = 2, SeekFrames = 1 };
+        var store = NewStore(backend, audio, saved);
+        var previous = store.Player!;
+
+        store.TogglePlay();
+        WaitStep(store, () => audio.State == PlaybackState.Playing, "重载竞态测试开始播放");
+
+        backend.HoldDaily = true;
+        store.Reload();
+        Check(store.Content == LoadState.Loading, "重载竞态测试进入内容加载");
+        store.TogglePlay();
+        WaitStep(store, () => audio.State == PlaybackState.Playing, "重载期间重新开始播放");
+        int stops = audio.StopCount;
+
+        backend.ReleaseDaily();
+        WaitFor(store, () => store.Content == LoadState.Ready && !ReferenceEquals(store.Player, previous),
+            "重载竞态测试内容重新就绪");
+        var restored = store.Player!;
+
+        Check(audio.StopCount == stops + 1 && audio.State == PlaybackState.Idle,
+            "内容重载完成后停止重载期间启动的音频");
+        Check(restored.Playing == 0 && MathF.Abs(restored.Position - 30f) < 0.01f && !restored.IsPlaying,
+            "重载完成后停在快照恢复位置且保持暂停");
+    }
 }

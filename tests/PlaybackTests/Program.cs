@@ -54,6 +54,7 @@ internal static partial class Program
         QualitySwitchDuringPrepareAppliesSeekAndPause();
         QualityLoadFailureRollsBackSource();
         InitialSourceSwitchCancelsStaleRequest();
+        ContentReloadStopsPlaybackStartedDuringReload();
         InitialQualityFailureRetriesPreviousQuality();
         SeekIsTransactionalAndLyricsFollowTarget();
         RepeatedAndPausedSeeksUseLatestTarget();

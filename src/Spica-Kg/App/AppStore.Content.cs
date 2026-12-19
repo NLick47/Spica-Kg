@@ -45,6 +45,17 @@ public sealed partial class AppStore
                 if (generation != _generation) return;
                 var catalog = new Catalog([], [], [], [], [], [], new Dictionary<string, LyricLine[]>());
                 Player = new PlayerState(catalog, daily, _prefs, [], _clock);
+                _trackCancel?.Cancel();
+                _trackCancel = null;
+                ++_trackRequest;
+                _qualityCancel?.Cancel();
+                _qualityCancel = null;
+                ++_qualityRequest;
+                _activeSource = null;
+                _pendingSourceSwap = null;
+                _historyUploadTrack = -1;
+                _historyUploadSent = false;
+                _clock.Hold(Player.RestoredPosition);
                 SyncPlayerQuality(Player);
                 _audio.Volume = Player.Volume;
                 Content = LoadState.Ready;
