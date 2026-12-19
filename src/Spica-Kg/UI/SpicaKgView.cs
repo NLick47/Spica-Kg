@@ -1730,13 +1730,16 @@ internal sealed partial class SpicaKgView
             OverlayWidgets.TooltipPlacement.Auto);
         if (Pressed(volSt)) ToggleVolume(ref ui);
 
+        float shown = DisplayPosition(s, PlayerIdBase + 25);
+        float progress = cur.Duration > 0f ? Math.Clamp(shown / cur.Duration, 0f, 1f) : 0f;
+        var hitSt = DrawHitButton(ref ui, PlayerIdBase + 24, Around(cx, cy, 44f, 44f), progress);
+        if (hitSt.Clicked || hitSt.Activated) _store.TogglePlay();
+
         float sy = bar.Bottom - 13f;
         float pw = Math.Clamp(2f * colHalf - 2f * (TimeGap + TimeW), 60f, GroupHalf * 2f);
         var seekLine = Around(cx, sy, pw, 18f);
-        float progress = DrawSeek(ref ui, PlayerIdBase + 25, seekLine.X, sy, seekLine.W, 0f);
-        float shown = cur.Duration > 0f ? progress * cur.Duration : s.Position;
-        var hitSt = DrawHitButton(ref ui, PlayerIdBase + 24, Around(cx, cy, 44f, 44f), progress);
-        if (hitSt.Clicked || hitSt.Activated) _store.TogglePlay();
+        progress = DrawSeek(ref ui, PlayerIdBase + 25, seekLine.X, sy, seekLine.W, progress);
+        shown = cur.Duration > 0f ? progress * cur.Duration : s.Position;
         ui.TextTime(shown, seekLine.LeftOf(TimeW, TimeGap), Txt(tok.Player.SecondaryText, 11f, alignX: 1f));
         ui.TextTime(cur.Duration, seekLine.RightOf(TimeW, TimeGap), Txt(tok.Player.SecondaryText, 11f));
     }
