@@ -138,8 +138,7 @@ public sealed partial class AppStore
                             Notice = $"「{song.Title}」暂无{QualityTier.Label(tier)}音质，已使用{actualLabel}";
                     }
                     _stableQuality = tier;
-                    StartTrack(track, keepPosition: true, play: player.IsPlaying, keepHistory: true,
-                        recordHistory: false, allowSkip: false, prefetchedUrl: resolved.Url);
+                    ApplyQualitySource(player, track, song, resolved.Url);
                 });
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested)
@@ -166,6 +165,25 @@ public sealed partial class AppStore
         _localDirty = true;
     }
 
+    private void ApplyQualitySource(PlayerState player, int track, Song song, string url)
+    {
+        _unplayable = 0;
+        _qualityCancel?.Cancel();
+        _qualityCancel = null;
+        ++_qualityRequest;
+
+        bool needLyrics = !player.HasLyrics(track);
+        int request = ++_trackRequest;
+        var cancel = ReplaceCancel(ref _trackCancel);
+        var token = cancel.Token;
+
+        _clock.ReplaceSource(url, song.Duration);
+        _localDirty = true;
+
+        if (needLyrics && request == _trackRequest && ReferenceEquals(player, Player))
+            FetchLyrics(player, song, track, request, token);
+    }
+
     private void RevertQuality(PlayerState player, string previous, string attempted)
     {
         if (player.Quality != attempted) return;
@@ -176,23 +194,33 @@ public sealed partial class AppStore
     }
 
     
-    public void PlayAll(ReadOnlySpan<int> tracks)
+    public void PlayAll(ReadOnlySpan<int> tracks, string source = "")
     {
         var player = Player;
         if (player is null) return;
         _unplayable = 0;
-        int first = player.PlayAll(tracks);
+        int first = player.PlayAll(tracks, source);
         if (first >= 0) StartTrack(first);
     }
 
     
-    public void PlayFrom(ReadOnlySpan<int> tracks, int index)
+    public void PlayFrom(ReadOnlySpan<int> tracks, int index, string source = "")
     {
         var player = Player;
         if (player is null) return;
         _unplayable = 0;
-        int track = player.PlayFrom(tracks, index);
+        int track = player.PlayFrom(tracks, index, source);
         if (track >= 0) StartTrack(track);
+    }
+
+    public void PlayTemporary(int track)
+    {
+        var player = Player;
+        if (player is null || (uint)track >= (uint)player.SongCount) return;
+        if (track == player.Playing) return;
+        _unplayable = 0;
+        int first = player.PlayTemporary(track);
+        if (first >= 0) StartTrack(first);
     }
 
     public void TogglePlay()
@@ -201,8 +229,17 @@ public sealed partial class AppStore
         if (player is null) return;
         if (player.Playing < 0)
         {
-            
-            if (player.Daily.Count > 0) PlayFrom(player.Daily.Tracks, 0);
+            _unplayable = 0;
+            if (player.QueueCount > 0)
+            {
+                int queued = player.TakeQueueAt(0);
+                if (queued >= 0)
+                {
+                    StartTrack(queued);
+                    return;
+                }
+            }
+            if (player.Daily.Count > 0) PlayFrom(player.FullDailyTracks, 0, "每日推荐");
             return;
         }
 
@@ -250,6 +287,7 @@ public sealed partial class AppStore
     {
         var player = Player;
         if (player is null || player.Playing < 0) return;
+        bool wasTemporary = player.IsTemporary;
         int track = player.TakeNext(manual);
         if (track < 0)
         {
@@ -258,7 +296,7 @@ public sealed partial class AppStore
             return;
         }
         
-        if (track == player.Playing && _clock.IsLive)
+        if (track == player.Playing && _clock.IsLive && !wasTemporary)
         {
             _clock.Seek(0f);
             _clock.Play();
@@ -317,9 +355,31 @@ public sealed partial class AppStore
         }
         if (!player.Enqueue(track))
         {
-            Notice = "这首歌已在播放队列中";
+            Notice = "无法添加到播放队列";
             return;
         }
+        _localDirty = true;
+    }
+
+    public void AddAllToQueue(ReadOnlySpan<int> tracks)
+    {
+        if (Player is not { } player) return;
+        int added = 0;
+        for (int i = 0; i < tracks.Length; i++)
+            if (player.Enqueue(tracks[i])) added++;
+        if (added == 0)
+        {
+            Notice = "没有可添加的歌曲";
+            return;
+        }
+        _localDirty = true;
+        Notice = $"已添加 {added} 首到播放队列";
+    }
+
+    public void ClearManualQueue()
+    {
+        if (Player is not { } player || player.ManualQueueCount == 0) return;
+        player.ClearManualQueue();
         _localDirty = true;
     }
 
@@ -388,7 +448,7 @@ public sealed partial class AppStore
         if (player is null || !IsSignedIn) return;
         if (player.FmSongs.Count > 0)
         {
-            PlayAll(player.FmSongs.Tracks);
+            PlayAll(player.FmSongs.Tracks, "私人 FM");
             return;
         }
         if (!player.FmLoading) LoadPersonalFm(playWhenLoaded: true);
@@ -434,7 +494,7 @@ public sealed partial class AppStore
                     }
                     if (songs.Count == 0) songs.AddRange(fallback);
                     player.SetFmSongs(songs.ToArray());
-                    if (player.FmSongs.Count > 0) PlayAll(player.FmSongs.Tracks);
+                    if (player.FmSongs.Count > 0) PlayAll(player.FmSongs.Tracks, "私人 FM");
                     else Notice = "暂时没有新的私人 FM 推荐";
                 });
             }
@@ -476,7 +536,7 @@ public sealed partial class AppStore
                 player.SetFmSongs(result.Songs);
                 foreach (var song in result.Songs)
                     if (song.Cover.Length > 0) RequestCover(song.Cover, CoverSlot.Small);
-                if (playWhenLoaded && player.FmSongs.Count > 0) PlayAll(player.FmSongs.Tracks);
+                if (playWhenLoaded && player.FmSongs.Count > 0) PlayAll(player.FmSongs.Tracks, "私人 FM");
             };
         }, ex =>
         {
@@ -664,11 +724,12 @@ public sealed partial class AppStore
             ThemeLight = ThemeLight,
             Quality = _preferredQuality,
             PlaylistSort = player.PlaylistSort,
-            Playback = playing ? player.ExportPlaybackSnapshot(player.Position) : null,
+            Playback = player.ExportPlaybackSnapshot(playing ? player.Position : 0f),
             CheckInDay = _checkInDay,
             CheckInUserId = _checkInUserId,
             CheckInResult = _checkInResult,
         });
+        if (force) _local.Flush();
     }
 
     private void StartTrack(int track, bool keepPosition = false, bool play = true, bool keepHistory = false,
@@ -758,7 +819,9 @@ public sealed partial class AppStore
     private bool SkipUnplayable()
     {
         var player = Player;
-        if (player is null || ++_unplayable >= 4) return false;
+        if (player is null) return false;
+        if (player.Playing >= 0) player.DropUnplayable(player.Playing);
+        if (++_unplayable >= 4) return false;
         int track = player.TakeNext(manual: true, useForward: false);
         if (track < 0 || track == player.Playing) return false;
         StartTrack(track, recordHistory: false);

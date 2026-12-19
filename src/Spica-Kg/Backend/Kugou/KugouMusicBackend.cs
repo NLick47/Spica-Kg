@@ -2457,34 +2457,30 @@ public sealed class KugouMusicBackend : IMusicBackend, IDisposable
     }
 
     
-    private static Song MapPlaylistSong(JsonElement item)
+    internal static Song MapPlaylistSong(JsonElement item)
     {
         string hash = FirstNonEmpty(Text(item, "hash"), Text(item, "hash_128"));
         string id = Text(item, "mixsongid");
         if (id.Length == 0) id = Text(item, "add_mixsongid");
         if (id.Length == 0) id = hash;
 
-        string title = Text(item, "remark");
+        string title = Text(item, "songname");
         string artist = "";
         if (item.TryGetProperty("singerinfo", out var singers)
             && singers.ValueKind == JsonValueKind.Array && singers.GetArrayLength() > 0)
         {
             artist = Text(singers[0], "name");
         }
-        if (title.Length == 0 || artist.Length == 0)
-        {
-            string name = Text(item, "name");
-            int dash = name.IndexOf(" - ", StringComparison.Ordinal);
-            if (dash > 0)
-            {
-                if (artist.Length == 0) artist = name[..dash];
-                if (title.Length == 0) title = name[(dash + 3)..];
-            }
-            else if (title.Length == 0)
-            {
-                title = name;
-            }
-        }
+        if (artist.Length == 0) artist = Text(item, "author_name");
+
+        string rawName = FirstNonEmpty(Text(item, "name"), Text(item, "filename")).Trim();
+        if (rawName.EndsWith(".mp3", StringComparison.OrdinalIgnoreCase))
+            rawName = rawName[..^4].Trim();
+        int dash = rawName.IndexOf(" - ", StringComparison.Ordinal);
+        string parsedArtist = dash > 0 ? rawName[..dash].Trim() : "";
+        string parsedTitle = dash > 0 ? rawName[(dash + 3)..].Trim() : rawName;
+        if (title.Length == 0) title = parsedTitle;
+        if (artist.Length == 0) artist = parsedArtist;
 
         string album = item.TryGetProperty("albuminfo", out var info) ? Text(info, "name") : "";
         string cover = Text(item, "cover");
@@ -2510,7 +2506,7 @@ public sealed class KugouMusicBackend : IMusicBackend, IDisposable
         if (item.TryGetProperty("singerinfo", out var singerArr) && singerArr.ValueKind == JsonValueKind.Array
             && singerArr.GetArrayLength() > 0)
             playlistArtistId = Text(singerArr[0], "id");
-        return new Song(id, title, artist, album, Number(item, "timelen") / 1000, cover, quality, "", "", 0,
+        return new Song(id, title.Length > 0 ? title : "未知歌曲", artist, album, Number(item, "timelen") / 1000, cover, quality, "", "", 0,
             Number(item, "privilege") is 1 or 10, hash, albumId, mixId, playlistArtistId);
     }
 

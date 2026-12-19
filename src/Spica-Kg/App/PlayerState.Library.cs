@@ -155,4 +155,6 @@ public sealed partial class PlayerState
         HasGroups = anyGroup;
     }
 
+    public ReadOnlySpan<int> FullDailyTracks => _daily;
+
 }

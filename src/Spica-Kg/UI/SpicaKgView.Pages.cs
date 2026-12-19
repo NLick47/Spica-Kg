@@ -37,6 +37,27 @@ internal sealed partial class SpicaKgView
     
     
 
+    private static string SearchSourceLabel(PlayerState s)
+        => s.SearchKeyword.Length > 0 ? $"搜索 · {s.SearchKeyword}" : "搜索结果";
+
+    private static string PlaylistSourceLabel(PlayerState s)
+    {
+        string name = s.OpenPlaylist?.Name ?? "";
+        return name.Length > 0 ? name : "歌单";
+    }
+
+    private static string ArtistSourceLabel(PlayerState s)
+    {
+        string name = s.OpenArtist?.Name ?? "";
+        return name.Length > 0 ? name : "歌手";
+    }
+
+    private static string AlbumSourceLabel(PlayerState s)
+    {
+        string name = s.OpenAlbum?.Name ?? "";
+        return name.Length > 0 ? name : "专辑";
+    }
+
     private void DrawDaily(ref Ui ui, in Rect c)
     {
         var s = _state;
@@ -60,7 +81,7 @@ internal sealed partial class SpicaKgView
             {
                 if (Pressed(ui.PrimaryButton(PageIdBase + 4, "播放全部", IconId.Play)))
                 {
-                    if (s.Daily.Count > 0) _store.PlayAll(s.Daily.Tracks);
+                    if (s.FullDailyTracks.Length > 0) _store.PlayAll(s.FullDailyTracks, "每日推荐");
                     else ui.Notice("没有可播放的歌曲");
                 }
             }
@@ -315,7 +336,7 @@ internal sealed partial class SpicaKgView
             if (Pressed(st))
             {
                 int at = Array.IndexOf(rankTracks, track);
-                if (at >= 0) _store.PlayFrom(rankTracks, at);
+                if (at >= 0) _store.PlayFrom(rankTracks, at, rank.Name);
                 else _store.Play(track);
             }
             shown++;
@@ -427,11 +448,11 @@ internal sealed partial class SpicaKgView
                 ui.TextFit(song.Title, new Rect(titleX, row.Y, titleW, row.H), Txt(ink, 13f, bold: true));
                 if (artistW > 12f && titleW > 76f)
                     ui.TextFit(song.Artist, new Rect(artistX, row.Y, artistW, row.H), Txt(dim, 11.5f));
-                if (Pressed(rowSt)) _store.PlayFrom(channelTracks, k);
+                if (Pressed(rowSt)) _store.PlayFrom(channelTracks, k, ch.Title);
             }
         }
         if (channelTracks.Length > 0 && (Pressed(btnSt) || Pressed(coverSt)))
-            _store.PlayAll(channelTracks);
+            _store.PlayAll(channelTracks, ch.Title);
 
         ui.Box(hero, Outline(Color.Transparent, light ? new Color(30, 30, 34, 18) : Color.White.WithAlpha(0.11f), Radius));
     }
@@ -500,7 +521,7 @@ internal sealed partial class SpicaKgView
             ui.Text("播放全部", playRect, Txt(Color.Lerp(titleInk, tok.BodyStrong.Color, playSt.HoverT * 0.4f), 12f,
                 bold: true, alignX: 1f));
             if (Pressed(playSt) && s.ChannelTracks[channelIndex].Length > 0)
-                _store.PlayAll(s.ChannelTracks[channelIndex]);
+                _store.PlayAll(s.ChannelTracks[channelIndex], ch.Title);
         }
         if (Pressed(cardSt)) s.DiscoverChannel = channelIndex;
     }
@@ -698,7 +719,7 @@ internal sealed partial class SpicaKgView
             ui.Box(playRect, Outline(
                 Color.Lerp(SpicaKgTheme.Surface2, SpicaKgTheme.Surface3, playSt.HoverT), tok.Chip.Border, 12f));
             ui.Text("播放", playRect, Txt(Color.Lerp(tok.Chip.Text, tok.Table.RowText, playSt.HoverT), 11f, bold: true, alignX: 0.5f));
-            if (Pressed(playSt)) _store.PlayAll(s.TracksOf(rank.SongIds));
+            if (Pressed(playSt)) _store.PlayAll(s.TracksOf(rank.SongIds), rank.Name);
 
             const float RowH = 17f;
             const float RowGap = 4f;
@@ -721,12 +742,12 @@ internal sealed partial class SpicaKgView
                 {
                     int[] rankTracks = s.TracksOf(rank.SongIds);
                     int at = Array.IndexOf(rankTracks, track);
-                    if (at >= 0) _store.PlayFrom(rankTracks, at);
+                    if (at >= 0) _store.PlayFrom(rankTracks, at, rank.Name);
                     else _store.Play(track);
                 }
             }
         }
-        if (Pressed(cardSt)) _store.PlayAll(s.TracksOf(rank.SongIds));
+        if (Pressed(cardSt)) _store.PlayAll(s.TracksOf(rank.SongIds), rank.Name);
     }
 
     private void DrawHistory(ref Ui ui, in Rect c)
@@ -757,7 +778,7 @@ internal sealed partial class SpicaKgView
             {
                 if (Pressed(ui.PrimaryButton(PageIdBase + 3, "播放全部", IconId.Play)))
                 {
-                    if (s.History.Count > 0) _store.PlayAll(s.History.Tracks);
+                    if (s.HistoryTotal > 0) _store.PlayAll(s.FullHistoryTracks(), "播放历史");
                     else ui.Notice("没有可播放的歌曲");
                 }
                 if (Pressed(ui.SoftButton(PageIdBase + 1, armed ? "确认清空" : "清空",
@@ -1252,11 +1273,18 @@ internal sealed partial class SpicaKgView
                 }
                 int kind = ui.PillTabs("search-kind", SearchKindLabels, (int)s.SearchKind);
                 if (kind != (int)s.SearchKind) s.SearchKind = (SearchKind)kind;
-                if (s.SearchKind == SearchKind.Song
-                    && Pressed(ui.SoftButton(PageIdBase + 20, "播放全部", IconId.Play, height: SpicaKgTheme.Size.Inline)))
+                if (s.SearchKind == SearchKind.Song)
                 {
-                    if (s.SearchResults.Count > 0) _store.PlayAll(s.SearchResults.Tracks);
-                    else ui.Notice("没有可播放的歌曲");
+                    if (Pressed(ui.SoftButton(PageIdBase + 20, "播放全部", IconId.Play, height: SpicaKgTheme.Size.Inline)))
+                    {
+                        if (s.SearchResults.Count > 0) _store.PlayAll(s.SearchResults.Tracks, SearchSourceLabel(s));
+                        else ui.Notice("没有可播放的歌曲");
+                    }
+                    if (Pressed(ui.SoftButton(PageIdBase + 21, "加入队列", IconId.Queue, height: SpicaKgTheme.Size.Inline)))
+                    {
+                        if (s.SearchResults.Count > 0) _store.AddAllToQueue(s.SearchResults.Tracks);
+                        else ui.Notice("没有可添加的歌曲");
+                    }
                 }
             }
 
@@ -1434,7 +1462,7 @@ internal sealed partial class SpicaKgView
             {
                 if (Pressed(ui.PrimaryButton(PageIdBase + 30, "播放全部", IconId.Play)))
                 {
-                    if (s.PlaylistView.Count > 0) _store.PlayAll(s.PlaylistView.Tracks);
+                    if (s.PlaylistSongs.Count > 0) _store.PlayAll(s.PlaylistSongs.Tracks, PlaylistSourceLabel(s));
                     else ui.Notice("没有可播放的歌曲");
                 }
                 if (owned && p is not null)
@@ -1532,8 +1560,10 @@ internal sealed partial class SpicaKgView
         float x = bar.Right - 10f;
         var removeRect = new Rect(x - 88f, bar.Y + 5f, 88f, 28f);
         var removeSt = SmallBarButton(ref ui, PageIdBase + 34, removeRect, "移除所选", danger: true, enabled: selected > 0);
+        var queueRect = new Rect(removeRect.X - 6f - 80f, bar.Y + 5f, 80f, 28f);
+        var queueSt = SmallBarButton(ref ui, PageIdBase + 36, queueRect, "加入队列", enabled: selected > 0);
         float toggleW = all ? 88f : 64f;
-        var allRect = new Rect(removeRect.X - 6f - toggleW, bar.Y + 5f, toggleW, 28f);
+        var allRect = new Rect(queueRect.X - 6f - toggleW, bar.Y + 5f, toggleW, 28f);
         var allSt = SmallBarButton(ref ui, PageIdBase + 35, allRect, all ? "取消全选" : "全选", enabled: count > 0);
 
         if (count > 0 && (allSt.Clicked || allSt.Activated))
@@ -1547,6 +1577,14 @@ internal sealed partial class SpicaKgView
                 var tracks = s.PlaylistView.Tracks;
                 for (int i = 0; i < tracks.Length; i++) _batchSelected.Add(tracks[i]);
             }
+        }
+        if (selected > 0 && (queueSt.Clicked || queueSt.Activated))
+        {
+            var tracks = s.PlaylistView.Tracks;
+            var chosen = new List<int>(selected);
+            for (int i = 0; i < tracks.Length; i++)
+                if (_batchSelected.Contains(tracks[i])) chosen.Add(tracks[i]);
+            if (chosen.Count > 0) _store.AddAllToQueue(chosen.ToArray());
         }
         if (selected > 0 && (removeSt.Clicked || removeSt.Activated))
         {
@@ -2042,7 +2080,7 @@ internal sealed partial class SpicaKgView
     private void PlayContextTrack(SongList list, int track)
     {
         int at = list.IndexOf(track);
-        if (at >= 0) _store.PlayFrom(list.Tracks, at);
+        if (at >= 0) _store.PlayFrom(list.Tracks, at, ReferenceEquals(list, _state.FmSongs) ? "私人 FM" : "");
         else _store.Play(track);
     }
 
@@ -2274,7 +2312,7 @@ internal sealed partial class SpicaKgView
 
         if (DrawArtistPlayButton(ref ui, playRect, playH, playFont, light))
         {
-            if (s.ArtistSongs.Count > 0) _store.PlayAll(s.ArtistSongs.Tracks);
+            if (s.ArtistSongs.Count > 0) _store.PlayAll(s.ArtistSongs.Tracks, ArtistSourceLabel(s));
             else ui.Notice("没有可播放的歌曲");
         }
     }
@@ -2399,7 +2437,7 @@ internal sealed partial class SpicaKgView
             {
                 if (Pressed(ui.PrimaryButton(PageIdBase + 30, "播放全部", IconId.Play)))
                 {
-                    if (s.AlbumSongs.Count > 0) _store.PlayAll(s.AlbumSongs.Tracks);
+                    if (s.AlbumSongs.Count > 0) _store.PlayAll(s.AlbumSongs.Tracks, AlbumSourceLabel(s));
                     else ui.Notice("没有可播放的歌曲");
                 }
                 if (a is not null)

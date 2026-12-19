@@ -24,6 +24,7 @@ internal sealed class SongTable
     private SongList _rows = null!;
     private bool _playlistManage;
     private HashSet<int>? _batchSelected;
+    private int _activateRow = -1;
 
     internal SongList Rows => _rows;
 
@@ -133,6 +134,7 @@ internal sealed class SongTable
         LayoutColumns(view, r.W, allowAlbum);
         
         view.ScrollBarOutset = 21f;
+        _activateRow = -1;
         ui.Table(view, r);
         rows.Selected = view.SelectedRow;
         if (count == 0) ui.Text(emptyText, r.Slice(40f, 24f), Txt(tok.Nav.SectionText, 13f, alignX: 0.5f));
@@ -153,7 +155,66 @@ internal sealed class SongTable
             if (!_batchSelected!.Add(track)) _batchSelected!.Remove(track);
             return;
         }
-        if (track != _state.Playing) _store.PlayFrom(_rows.Tracks, row);
+        bool activate = _activateRow == row;
+        _activateRow = -1;
+        if (activate) PlayFromRow(row);
+    }
+
+    private void PlayFromRow(int row)
+    {
+        if ((uint)row >= (uint)_rows.Count) return;
+        int track = _rows[row];
+        var s = _state;
+        if (track == s.Playing) return;
+
+        if (ReferenceEquals(_rows, s.SearchResults))
+        {
+            _store.PlayTemporary(track);
+            return;
+        }
+        if (ReferenceEquals(_rows, s.PlaylistView))
+        {
+            int at = s.PlaylistSongs.IndexOf(track);
+            if (at >= 0)
+            {
+                _store.PlayFrom(s.PlaylistSongs.Tracks, at, SourceName(s.OpenPlaylist?.Name, "歌单"));
+                return;
+            }
+        }
+        else if (ReferenceEquals(_rows, s.Daily))
+        {
+            var tracks = s.FullDailyTracks;
+            int at = IndexOf(tracks, track);
+            if (at >= 0)
+            {
+                _store.PlayFrom(tracks, at, "每日推荐");
+                return;
+            }
+        }
+        else if (ReferenceEquals(_rows, s.History))
+        {
+            _store.PlayTemporary(track);
+            return;
+        }
+
+        string source = ReferenceEquals(_rows, s.SearchResults)
+            ? (s.SearchKeyword.Length > 0 ? $"搜索 · {s.SearchKeyword}" : "搜索结果")
+            : ReferenceEquals(_rows, s.AlbumSongs)
+                ? SourceName(s.OpenAlbum?.Name, "专辑")
+                : ReferenceEquals(_rows, s.ArtistSongs)
+                    ? SourceName(s.OpenArtist?.Name, "歌手")
+                    : ReferenceEquals(_rows, s.FmSongs) ? "私人 FM" : "";
+        _store.PlayFrom(_rows.Tracks, row, source);
+    }
+
+    private static string SourceName(string? name, string fallback)
+        => string.IsNullOrWhiteSpace(name) ? fallback : name;
+
+    private static int IndexOf(ReadOnlySpan<int> tracks, int track)
+    {
+        for (int i = 0; i < tracks.Length; i++)
+            if (tracks[i] == track) return i;
+        return -1;
     }
 
         internal void DrawRow(ref Ui ui, TableView view, in TableRowInfo row)
@@ -171,7 +232,10 @@ internal sealed class SongTable
 
         bool managing = _playlistManage && ReferenceEquals(_rows, s.PlaylistView);
         bool batchSelected = managing && _batchSelected!.Contains(track);
-        
+        if (!managing && (row.DoubleClicked
+            || (ui.Context.Input.EnterPressed && ui.Context.FocusedId == rowId)))
+            _activateRow = row.Index;
+
         var rb = row.Row.Inset(6f, 3f, 6f, 3f);
         if (playing) ui.Box(rb, Grad(SpicaKgTheme.Soft, SpicaKgTheme.SoftClear, 16f));
         else if (row.HoverT > 0.01f)
@@ -238,7 +302,7 @@ internal sealed class SongTable
             if ((playSt.Clicked && !playSt.DoubleClicked) || playSt.Activated)
             {
                 if (playing) _store.TogglePlay();
-                else _store.PlayFrom(_rows.Tracks, row.Index);
+                else PlayFromRow(row.Index);
             }
         }
 

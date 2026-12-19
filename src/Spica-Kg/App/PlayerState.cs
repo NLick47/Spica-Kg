@@ -73,9 +73,10 @@ public sealed partial class PlayerState
 
     public Page Page = Page.Daily;
 
-    public int Playing = -1;            
+    private readonly PlaybackQueueState _queue = new();
+    public int Playing => _queue.Playing;
     public float Volume = 0.72f;
-    public PlayMode Mode = PlayMode.Loop;
+    public PlayMode Mode => _queue.Mode;
 
     public int Filter;                  
     public int DiscoverChannel;         
@@ -208,7 +209,7 @@ public sealed partial class PlayerState
         for (int i = catalog.History.Length - 1; i >= 0; i--) InsertHistory(catalog.History[i].Song, catalog.History[i].PlayedAt);
         if (local is not null)
         {
-            Mode = local.Mode;
+            _queue.Mode = local.Mode;
             Volume = local.Volume;
             Quality = QualityTier.Normalize(local.Quality);
             PlaylistSort = local.PlaylistSort;
@@ -216,7 +217,7 @@ public sealed partial class PlayerState
             for (int i = local.History.Length - 1; i >= 0; i--)
             {
                 var entry = local.History[i];
-                if (entry?.Song is not null) InsertHistory(entry.Song, entry.PlayedAt);
+                if (entry?.Song is not null) InsertHistory(entry.Song, entry.PlayedAt, refresh: false);
             }
         }
         SyncHistory();
@@ -224,19 +225,20 @@ public sealed partial class PlayerState
         float restoredPosition = 0f;
         if (local?.Playback is { } snapshot && TryRestorePlayback(snapshot, out restoredPosition))
         {
-            float duration = _songs[Playing].Duration;
-            float restored = Math.Clamp(restoredPosition, 0f, duration > 0f ? duration : MathF.Max(0f, restoredPosition));
-            _clock?.Restore(restored);
+            if (Playing >= 0)
+            {
+                float duration = _songs[Playing].Duration;
+                float restored = Math.Clamp(restoredPosition, 0f, duration > 0f ? duration : MathF.Max(0f, restoredPosition));
+                _clock?.Restore(restored);
+            }
+            else
+            {
+                _clock?.Reset();
+            }
         }
         else
         {
-            Playing = -1;
-            _contextOriginal = [];
-            _cycle = [];
-            _queue.Clear();
-            _back.Clear();
-            _forward.Clear();
-            _refillEnabled = false;
+            _queue.ResetPlayback();
             _clock?.Reset();
         }
 
@@ -403,14 +405,55 @@ public sealed partial class PlayerState
     
 
     
-    public int AddSong(Song song)
+    public int AddSong(Song song, bool refresh = true)
     {
-        if (_index.TryGetValue(song.Id, out int existing)) return existing;
+        if (_index.TryGetValue(song.Id, out int existing))
+        {
+            if (refresh) RefreshSong(existing, song);
+            return existing;
+        }
         int index = _songs.Count;
         _songs.Add(song);
         _index[song.Id] = index;
         _topArtists = null;
         return index;
+    }
+
+    private void RefreshSong(int track, Song incoming)
+    {
+        var existing = _songs[track];
+        if (incoming == existing) return;
+        string title = incoming.Title.Length > 0 && incoming.Title != "未知歌曲"
+            ? incoming.Title
+            : existing.Title;
+        string Pick(string value, string fallback) => value.Length > 0 ? value : fallback;
+        var merged = new Song(
+            existing.Id,
+            title,
+            Pick(incoming.Artist, existing.Artist),
+            Pick(incoming.Album, existing.Album),
+            incoming.Duration > 0 ? incoming.Duration : existing.Duration,
+            Pick(incoming.Cover, existing.Cover),
+            Pick(incoming.Quality, existing.Quality),
+            Pick(incoming.Reason, existing.Reason),
+            Pick(incoming.Group, existing.Group),
+            incoming.Bpm != 0 ? incoming.Bpm : existing.Bpm,
+            incoming.Vip || existing.Vip,
+            Pick(incoming.Source, existing.Source),
+            Pick(incoming.AlbumId, existing.AlbumId),
+            Pick(incoming.MixSongId, existing.MixSongId),
+            Pick(incoming.ArtistId, existing.ArtistId));
+        if (merged == existing) return;
+        _songs[track] = merged;
+        for (int i = 0; i < _history.Count; i++)
+        {
+            var entry = _history[i];
+            if (string.Equals(entry.Song.Id, merged.Id, StringComparison.Ordinal))
+                _history[i] = new HistoryEntry(merged, entry.PlayedAt);
+        }
+        _topArtists = null;
+        _fallback = null;
+        _fallbackSong = -1;
     }
 
     public int SongCount => _songs.Count;

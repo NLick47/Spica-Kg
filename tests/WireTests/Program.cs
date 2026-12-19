@@ -64,6 +64,7 @@ internal static class Program
         CheckInSpecs();
         PlayUrlSpecs();
         Lyrics();
+        PlaylistSongFields();
         return _failures == 0 ? 0 : 1;
     }
 
@@ -515,6 +516,31 @@ internal static class Program
             Equal(root.GetProperty("guid").GetString(), "g123", "state with keeps guid");
             Equal(root.GetProperty("uuid").GetString(), "g123", "state with keeps uuid");
             Equal(root.GetProperty("dfid").GetString(), "-", "state with keeps dfid");
+        }
+    }
+
+    private static void PlaylistSongFields()
+    {
+        using (var doc = JsonDocument.Parse("""
+        {"hash":"H1","mixsongid":32100650,"name":"周杰伦 - 晴天","remark":"《左手上篮》动画ED",
+         "singerinfo":[{"name":"周杰伦","id":"3520"}],
+         "albuminfo":{"name":"叶惠美","id":"966846"},"timelen":269000,"privilege":10,"album_id":"966846"}
+        """))
+        {
+            var song = KugouMusicBackend.MapPlaylistSong(doc.RootElement);
+            Equal(song.Title, "晴天", "playlist remark not used as title");
+            Equal(song.Artist, "周杰伦", "playlist artist from singerinfo");
+            Equal(song.Album, "叶惠美", "playlist album from albuminfo");
+        }
+
+        using (var doc = JsonDocument.Parse("""
+        {"hash":"H2","mixsongid":42,"name":"林俊杰 - 可惜没如果.mp3","remark":"《…》电影主题曲",
+         "timelen":269000}
+        """))
+        {
+            var song = KugouMusicBackend.MapPlaylistSong(doc.RootElement);
+            Equal(song.Title, "可惜没如果", "playlist fallback parses name and strips mp3");
+            Equal(song.Artist, "林俊杰", "playlist fallback parses artist from name");
         }
     }
 

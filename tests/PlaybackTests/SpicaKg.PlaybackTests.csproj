@@ -11,6 +11,7 @@
     <Compile Include="../../src/Spica-Kg/App/AppStore.cs" Link="AppStore.cs" />
     <Compile Include="../../src/Spica-Kg/App/AppStore.*.cs" Link="App/%(Filename)%(Extension)" />
     <Compile Include="../../src/Spica-Kg/App/LocalState.cs" Link="LocalState.cs" />
+    <Compile Include="../../src/Spica-Kg/App/PlaybackQueueState.cs" Link="PlaybackQueueState.cs" />
     <Compile Include="../../src/Spica-Kg/App/DesktopLyricsFont.cs" Link="DesktopLyricsFont.cs" />
     <Compile Include="../../src/Spica-Kg/App/AppUpdateChecker.cs" Link="AppUpdateChecker.cs" />
     <Compile Include="../../src/Spica-Kg/App/PlayerState.cs" Link="PlayerState.cs" />

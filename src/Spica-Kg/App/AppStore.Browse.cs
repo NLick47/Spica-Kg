@@ -259,7 +259,7 @@ public sealed partial class AppStore
                 if (request != _playlistRequest || !ReferenceEquals(player, Player)) return;
                 player.SetPlaylistSongs(songs);
                 player.PlaylistLoading = false;
-                if (_playWhenLoaded) PlayAll(player.PlaylistSongs.Tracks);
+                if (_playWhenLoaded) PlayAll(player.PlaylistSongs.Tracks, playlist.Name);
             };
         }, ex =>
         {

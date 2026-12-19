@@ -18,6 +18,7 @@ public sealed class PlaybackClock
     private readonly IAudioPlayer _audio;
     private Phase _phase = Phase.Idle;
     private double _anchor;
+    private double _positionFloor;
     private bool _wantPlaying;
     private bool _attached;
 
@@ -31,7 +32,17 @@ public sealed class PlaybackClock
     public bool Failed => _phase == Phase.Failed;
 
     
-    public float Position => _phase == Phase.Live ? (float)_audio.Position : (float)_anchor;
+    public float Position
+    {
+        get
+        {
+            if (_phase != Phase.Live) return (float)_anchor;
+            double position = _audio.Position;
+            if (!double.IsFinite(position) || position < _positionFloor) position = _positionFloor;
+            else _positionFloor = position;
+            return (float)position;
+        }
+    }
 
     public bool Loading => _phase == Phase.Preparing
         || (_phase == Phase.Live && _audio.State == PlaybackState.Loading);
@@ -49,6 +60,7 @@ public sealed class PlaybackClock
         _audio.Stop();
         _phase = Phase.Restored;
         _anchor = Math.Max(0, position);
+        _positionFloor = _anchor;
         _wantPlaying = false;
         _attached = false;
     }
@@ -57,6 +69,7 @@ public sealed class PlaybackClock
     {
         _phase = Phase.Idle;
         _anchor = 0;
+        _positionFloor = 0;
         _wantPlaying = false;
         _attached = false;
     }
@@ -65,6 +78,7 @@ public sealed class PlaybackClock
     {
         _phase = Phase.Restored;
         _anchor = Math.Max(0, position);
+        _positionFloor = _anchor;
         _wantPlaying = false;
         _attached = false;
     }
@@ -75,6 +89,7 @@ public sealed class PlaybackClock
         _audio.Stop();
         _phase = Phase.Preparing;
         _anchor = Math.Max(0, startAt);
+        _positionFloor = _anchor;
         _wantPlaying = play;
         _attached = false;
     }
@@ -83,7 +98,20 @@ public sealed class PlaybackClock
     public void Attach(string url, double durationHint)
     {
         _attached = true;
+        _positionFloor = _anchor;
         _audio.Load(url, durationHint, _anchor, _wantPlaying);
+    }
+
+    public void ReplaceSource(string url, double durationHint)
+    {
+        double position = Position;
+        bool play = IsPlaying;
+        _phase = Phase.Preparing;
+        _anchor = position;
+        _positionFloor = position;
+        _wantPlaying = play;
+        _attached = true;
+        _audio.Load(url, durationHint, position, play);
     }
 
     
@@ -91,6 +119,7 @@ public sealed class PlaybackClock
     {
         _audio.Stop();
         _phase = Phase.Restored;
+        _positionFloor = _anchor;
         _wantPlaying = false;
         _attached = false;
     }
@@ -111,12 +140,13 @@ public sealed class PlaybackClock
     public void Seek(double seconds)
     {
         seconds = Math.Max(0, seconds);
+        _anchor = seconds;
+        _positionFloor = seconds;
         if (_phase == Phase.Live)
         {
             _audio.Seek(seconds);
             return;
         }
-        _anchor = seconds;
         if (_phase == Phase.Preparing && _attached) _audio.Seek(seconds);
     }
 
@@ -141,7 +171,7 @@ public sealed class PlaybackClock
                         _wantPlaying = false;
                         break;
                     case PlaybackState.Failed:
-                        _anchor = _audio.Position;
+                        _anchor = _positionFloor;
                         _phase = Phase.Failed;
                         break;
                 }
@@ -149,7 +179,7 @@ public sealed class PlaybackClock
             case Phase.Live:
                 if (_audio.State == PlaybackState.Failed)
                 {
-                    _anchor = _audio.Position;
+                    _anchor = Position;
                     _phase = Phase.Failed;
                 }
                 break;

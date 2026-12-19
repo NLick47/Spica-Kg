@@ -196,7 +196,7 @@ internal sealed partial class SpicaKgApp : IHostedApp
                 }
                 if (_autoplaySeek >= 0f && player.Daily.Count > 0)
                 {
-                    _store.PlayFrom(player.Daily.Tracks, 0);
+                    _store.PlayFrom(player.FullDailyTracks, 0, "每日推荐");
                     if (_autoplaySeek > 0f) _store.Seek(_autoplaySeek);
                 }
                 if (_startupSearch is { Length: > 0 }) _store.Search(_startupSearch);

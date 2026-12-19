@@ -19,9 +19,9 @@ public sealed partial class PlayerState
         SyncHistory();
     }
 
-    private void InsertHistory(Song song, DateTimeOffset playedAt)
+    private void InsertHistory(Song song, DateTimeOffset playedAt, bool refresh = true)
     {
-        int track = AddSong(song);
+        int track = AddSong(song, refresh);
         for (int i = _history.Count - 1; i >= 0; i--)
         {
             if (!string.Equals(_history[i].Song.Id, song.Id, StringComparison.Ordinal)) continue;
@@ -41,6 +41,13 @@ public sealed partial class PlayerState
     public HistoryEntry[] HistoryEntries => _history.ToArray();
 
     public int HistoryTotal => _history.Count;
+
+    public int[] FullHistoryTracks()
+    {
+        var tracks = new int[_history.Count];
+        for (int i = 0; i < _history.Count; i++) tracks[i] = IndexOf(_history[i].Song.Id);
+        return tracks;
+    }
 
     
     public int HistoryGroupOf(int row)

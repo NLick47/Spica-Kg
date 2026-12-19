@@ -90,6 +90,7 @@ internal sealed partial class SpicaKgView
 
     
     private bool _queueOpen;
+    private bool _queueContextExpanded;
     private readonly PopoverContent _queuePopoverContent;
 
     
@@ -1574,15 +1575,19 @@ internal sealed partial class SpicaKgView
             var queueBtn = new Rect(desk.X - UtilGap - UtilSize, cy - UtilSize * 0.5f, UtilSize, UtilSize);
             ui.Anchor("player-queue", queueBtn);
             var queueSt = BarButtons.IconButton(ref ui, PlayerIdBase + 34, queueBtn, IconId.Queue, _queueOpen, 20f);
-            if (s.QueueCount > 0)
+            int manualCount = s.ManualQueueCount;
+            if (manualCount > 0)
             {
                 var queueBadge = new Rect(queueBtn.Right - 14f, queueBtn.Y + 2f, 14f, 14f);
                 ui.Box(queueBadge, Fill(SpicaKgTheme.Accent, 7f));
-                ui.Text(s.QueueCount > 99 ? "99" : IndexLabel(s.QueueCount - 1), queueBadge,
+                ui.Text(manualCount > 99 ? "99" : CountLabel(manualCount), queueBadge,
                     Txt(Color.White, 9f, bold: true, alignX: 0.5f));
             }
-            if (s.QueueCount > 0)
-                ui.TooltipFor(PlayerIdBase + 34, $"播放队列 · 接下来 {s.QueueCount} 首", queueBtn, queueSt.Hovered,
+            if (manualCount > 0)
+                ui.TooltipFor(PlayerIdBase + 34, $"播放队列 · 手动待播 {manualCount} 首", queueBtn, queueSt.Hovered,
+                    OverlayWidgets.TooltipPlacement.Auto);
+            else if (s.ContextQueueCount > 0)
+                ui.TooltipFor(PlayerIdBase + 34, $"播放队列 · 播放来源：{QueueSourceLabel(s)}", queueBtn, queueSt.Hovered,
                     OverlayWidgets.TooltipPlacement.Auto);
             else
                 ui.TooltipFor(PlayerIdBase + 34, "播放队列", queueBtn, queueSt.Hovered,
@@ -1888,7 +1893,7 @@ internal sealed partial class SpicaKgView
         bool signedIn = _store.IsSignedIn;
         int playlistCount = Math.Min(signedIn ? s.Mine.Length : 0, 8);
         int n = 0;
-        _songMenuEntries[n++] = new MenuEntry("播放列表", _songMenuAddQueueAction, icon: IconId.Queue);
+        _songMenuEntries[n++] = new MenuEntry("添加到播放队列", _songMenuAddQueueAction, icon: IconId.Queue);
         _songMenuEntries[n++] = new MenuEntry("下一首播放", _songMenuPlayNextAction, icon: IconId.PlayCircle);
         if (signedIn)
         {
@@ -2011,7 +2016,10 @@ internal sealed partial class SpicaKgView
         float panelW = MathF.Min(PanelWMax, MathF.Max(280f, w - 24f));
         float maxH = MathF.Max(220f, bar.Y - 18f);
         float fixedH = Pad + HeaderH + 10f + CurrentH + 10f + SectionH + Pad;
-        int rows = Math.Clamp(s.QueueCount, 1, 7);
+        int manualCount = s.ManualQueueCount;
+        int sections = (manualCount > 0 ? 1 : 0) + (s.ContextQueueCount > 0 ? 1 : 0);
+        int contextRows = _queueContextExpanded ? s.ContextQueueCount : 0;
+        int rows = Math.Clamp(manualCount + contextRows + sections, 1, 9);
         float listH = MathF.Min(rows * RowH, MathF.Max(RowH, maxH - fixedH));
         float panelH = MathF.Min(maxH, fixedH + listH);
         var queueBtn = ui.RectOf("player-queue");
@@ -2084,8 +2092,6 @@ internal sealed partial class SpicaKgView
             float secY = cardY + CurrentH + 10f;
             var sec = new Rect(cx, secY, cw, SectionH);
             ui.Text("接下来", sec, Txt(tok.Nav.SectionText, 11f, bold: true));
-            if (s.QueueCount > 0)
-                ui.Text($"{s.QueueCount} 首", sec, Txt(tok.Nav.SectionText, 11f, alignX: 1f));
 
             float listY = secY + SectionH;
             var listRect = new Rect(cx, listY, cw, MathF.Max(0f, pop.Bottom - Pad - listY));
@@ -2101,7 +2107,6 @@ internal sealed partial class SpicaKgView
     {
         var s = _state;
         var tok = ui.Theme.ResolvedTokens;
-        const float RowH = 54f;
         if (s.QueueCount == 0)
         {
             var empty = ui.Line(64f);
@@ -2110,78 +2115,136 @@ internal sealed partial class SpicaKgView
             return;
         }
 
-        int count = s.QueueCount;
+        int manualCount = s.ManualQueueCount;
+        int contextCount = s.ContextQueueCount;
         int playAt = -1, removeAt = -1, moveFrom = -1, moveTo = -1;
-        for (int i = 0; i < count; i++)
+        bool clearManual = false;
+        const float GroupHeaderH = 24f;
+        if (manualCount > 0)
         {
-            var row = ui.Line(RowH);
-            int track = s.QueueAt(i);
-            if ((uint)track >= (uint)s.SongCount) continue;
-            if (!ui.IsVisible(row)) continue;
-            var song = s[track];
-            int rowId = QueueIdBase + 100 + i;
-            var st = ui.Action(rowId, row, focusRadius: 10f, focusable: false, drawFocusRing: false);
-            using var rowPriority = ui.PriorityOver(rowId);
-            if (st.HoverT > 0.01f)
-                ui.Box(row.Inset(0f, 1f, 0f, 1f),
-                    Fill(Color.Lerp(Color.Transparent, tok.Nav.HoverBackground, st.HoverT), 10f));
-            if (st.Clicked || st.Activated) playAt = i;
-
-            var cover = new Rect(row.X + 4f, row.Y + 8f, 38f, 38f);
-            if (_ctx.Cover(song.Cover, CoverRole.Thumb) is { } img) ui.Image(img, cover);
-            else ui.Box(cover, Fill(SpicaKgTheme.Surface3, 8f));
-
-            const float Btn = 26f;
-            float removeX = row.Right - 4f - Btn;
-            float downX = removeX - 2f - Btn;
-            float upX = downX - 2f - Btn;
-            const float DurW = 36f;
-            float durX = upX - 4f - DurW;
-            float textX = cover.Right + 10f;
-            float textW = MathF.Max(30f, durX - 6f - textX);
-            ui.TextFit(song.Title, new Rect(textX, row.Y + 6f, textW, 18f),
-                Txt(tok.Table.RowText, 12f));
-            ui.TextFit(song.Artist, new Rect(textX, row.Y + 26f, textW, 16f),
-                Txt(tok.Table.SecondaryText, 11f));
-            ui.TextTime(song.Duration, new Rect(durX, row.Y + 18f, DurW, 18f),
-                Txt(tok.Table.SecondaryText, 11f, alignX: 1f));
-
-            float by = row.CenterY - Btn * 0.5f;
-            bool canUp = i > 0, canDown = i + 1 < count;
-            var upRect = new Rect(upX, by, Btn, Btn);
-            var upSt = ui.Action(QueueIdBase + 300 + i, upRect, focusRadius: 8f,
-                focusable: false, drawFocusRing: false);
-            if (canUp && upSt.HoverT > 0.01f)
-                ui.Box(upRect, Fill(Color.Lerp(Color.Transparent, SpicaKgTheme.Surface3, upSt.HoverT), 8f));
-            ui.Icon(IconId.ChevronUp, upRect.Center(14f, 14f),
-                canUp ? tok.Nav.NormalIcon : tok.Nav.SectionText.WithAlpha(0.35f));
-            if (canUp && (upSt.Clicked || upSt.Activated)) { moveFrom = i; moveTo = i - 1; }
-
-            var downRect = new Rect(downX, by, Btn, Btn);
-            var downSt = ui.Action(QueueIdBase + 400 + i, downRect, focusRadius: 8f,
-                focusable: false, drawFocusRing: false);
-            if (canDown && downSt.HoverT > 0.01f)
-                ui.Box(downRect, Fill(Color.Lerp(Color.Transparent, SpicaKgTheme.Surface3, downSt.HoverT), 8f));
-            ui.Icon(IconId.ChevronDown, downRect.Center(14f, 14f),
-                canDown ? tok.Nav.NormalIcon : tok.Nav.SectionText.WithAlpha(0.35f));
-            if (canDown && (downSt.Clicked || downSt.Activated)) { moveFrom = i; moveTo = i + 1; }
-
-            var removeRect = new Rect(removeX, by, Btn, Btn);
-            var removeSt = ui.Action(QueueIdBase + 500 + i, removeRect, focusRadius: 8f,
-                focusable: false, drawFocusRing: false);
-            if (removeSt.HoverT > 0.01f)
-                ui.Box(removeRect, Fill(Color.Lerp(Color.Transparent, SpicaKgTheme.Surface3, removeSt.HoverT), 8f));
-            ui.Icon(IconId.Close, removeRect.Center(12f, 12f),
-                Color.Lerp(tok.Nav.NormalIcon, tok.Nav.SelectedText, removeSt.HoverT));
-            if (removeSt.Clicked || removeSt.Activated) removeAt = i;
+            var head = ui.Line(GroupHeaderH);
+            if (ui.IsVisible(head))
+            {
+                ui.Text("手动待播", new Rect(head.X + 4f, head.Y, 120f, head.H),
+                    Txt(tok.Nav.SectionText, 11f, bold: true));
+                ui.Text($"{manualCount} 首", new Rect(head.X + 66f, head.Y, 80f, head.H),
+                    Txt(tok.Nav.SectionText, 10.5f));
+                var clearRect = new Rect(head.Right - 64f, head.Y, 64f, head.H);
+                var clearSt = ui.Action(Interaction.Mix(QueueIdBase + 104, 0), clearRect, focusRadius: 8f,
+                    focusable: false, drawFocusRing: false);
+                ui.Text("清空手动", clearRect,
+                    Txt(Color.Lerp(tok.Nav.SectionText, tok.Nav.SelectedText, clearSt.HoverT), 11f, alignX: 1f));
+                if (clearSt.Clicked || clearSt.Activated) clearManual = true;
+            }
+            for (int i = 0; i < manualCount; i++)
+                DrawQueueRow(ref ui, s, i, i > 0, i + 1 < manualCount, ref playAt, ref removeAt, ref moveFrom, ref moveTo);
         }
 
-        if (removeAt >= 0) _store.RemoveQueueAt(removeAt);
+        if (contextCount > 0)
+        {
+            var head = ui.Line(34f);
+            bool expanded = _queueContextExpanded;
+            if (ui.IsVisible(head))
+            {
+                var st = ui.Action(Interaction.Mix(QueueIdBase + 105, 0), head, focusRadius: 10f,
+                    focusable: false, drawFocusRing: false);
+                if (st.HoverT > 0.01f)
+                    ui.Box(head.Inset(0f, 2f, 0f, 2f),
+                        Fill(Color.Lerp(Color.Transparent, tok.Nav.HoverBackground, st.HoverT), 8f));
+                string label = s.ContextLabel.Length > 0 ? s.ContextLabel : "当前列表";
+                ui.TextFit($"播放来源：{label} · 剩余 {contextCount} 首",
+                    new Rect(head.X + 4f, head.Y, MathF.Max(40f, head.W - 28f), head.H),
+                    Txt(tok.Nav.SectionText, 11f, bold: true));
+                ui.Icon(expanded ? IconId.ChevronUp : IconId.ChevronDown,
+                    new Rect(head.Right - 20f, head.CenterY - 8f, 16f, 16f), tok.Nav.SectionText);
+                if (st.Clicked || st.Activated)
+                {
+                    _queueContextExpanded = !_queueContextExpanded;
+                    expanded = _queueContextExpanded;
+                }
+            }
+            if (expanded)
+            {
+                for (int i = 0; i < contextCount; i++)
+                {
+                    int index = manualCount + i;
+                    DrawQueueRow(ref ui, s, index, i > 0, i + 1 < contextCount,
+                        ref playAt, ref removeAt, ref moveFrom, ref moveTo);
+                }
+            }
+        }
+
+        if (clearManual) _store.ClearManualQueue();
+        else if (removeAt >= 0) _store.RemoveQueueAt(removeAt);
         else if (moveFrom >= 0) _store.MoveQueue(moveFrom, moveTo);
         else if (playAt >= 0) _store.PlayQueueAt(playAt);
     }
 
-    
+    private void DrawQueueRow(ref Ui ui, PlayerState s, int index, bool canUp, bool canDown,
+        ref int playAt, ref int removeAt, ref int moveFrom, ref int moveTo)
+    {
+        var tok = ui.Theme.ResolvedTokens;
+        var row = ui.Line(54f);
+        int track = s.QueueAt(index);
+        if ((uint)track >= (uint)s.SongCount) return;
+        if (!ui.IsVisible(row)) return;
+        var song = s[track];
+        int rowId = Interaction.Mix(QueueIdBase + 100, index);
+        var st = ui.Action(rowId, row, focusRadius: 10f, focusable: false, drawFocusRing: false);
+        using var rowPriority = ui.PriorityOver(rowId);
+        if (st.HoverT > 0.01f)
+            ui.Box(row.Inset(0f, 1f, 0f, 1f),
+                Fill(Color.Lerp(Color.Transparent, tok.Nav.HoverBackground, st.HoverT), 10f));
+        if (st.Clicked || st.Activated) playAt = index;
+
+        var cover = new Rect(row.X + 4f, row.Y + 8f, 38f, 38f);
+        if (_ctx.Cover(song.Cover, CoverRole.Thumb) is { } img) ui.Image(img, cover);
+        else ui.Box(cover, Fill(SpicaKgTheme.Surface3, 8f));
+
+        const float Btn = 26f;
+        float removeX = row.Right - 4f - Btn;
+        float downX = removeX - 2f - Btn;
+        float upX = downX - 2f - Btn;
+        const float DurW = 36f;
+        float durX = upX - 4f - DurW;
+        float textX = cover.Right + 10f;
+        float textW = MathF.Max(30f, durX - 6f - textX);
+        ui.TextFit(song.Title, new Rect(textX, row.Y + 6f, textW, 18f),
+            Txt(tok.Table.RowText, 12f));
+        ui.TextFit(song.Artist, new Rect(textX, row.Y + 26f, textW, 16f),
+            Txt(tok.Table.SecondaryText, 11f));
+        ui.TextTime(song.Duration, new Rect(durX, row.Y + 18f, DurW, 18f),
+            Txt(tok.Table.SecondaryText, 11f, alignX: 1f));
+
+        float by = row.CenterY - Btn * 0.5f;
+        var upRect = new Rect(upX, by, Btn, Btn);
+        var upSt = ui.Action(Interaction.Mix(QueueIdBase + 101, index), upRect, focusRadius: 8f,
+            focusable: false, drawFocusRing: false);
+        if (canUp && upSt.HoverT > 0.01f)
+            ui.Box(upRect, Fill(Color.Lerp(Color.Transparent, SpicaKgTheme.Surface3, upSt.HoverT), 8f));
+        ui.Icon(IconId.ChevronUp, upRect.Center(14f, 14f),
+            canUp ? tok.Nav.NormalIcon : tok.Nav.SectionText.WithAlpha(0.35f));
+        if (canUp && (upSt.Clicked || upSt.Activated)) { moveFrom = index; moveTo = index - 1; }
+
+        var downRect = new Rect(downX, by, Btn, Btn);
+        var downSt = ui.Action(Interaction.Mix(QueueIdBase + 102, index), downRect, focusRadius: 8f,
+            focusable: false, drawFocusRing: false);
+        if (canDown && downSt.HoverT > 0.01f)
+            ui.Box(downRect, Fill(Color.Lerp(Color.Transparent, SpicaKgTheme.Surface3, downSt.HoverT), 8f));
+        ui.Icon(IconId.ChevronDown, downRect.Center(14f, 14f),
+            canDown ? tok.Nav.NormalIcon : tok.Nav.SectionText.WithAlpha(0.35f));
+        if (canDown && (downSt.Clicked || downSt.Activated)) { moveFrom = index; moveTo = index + 1; }
+
+        var removeRect = new Rect(removeX, by, Btn, Btn);
+        var removeSt = ui.Action(Interaction.Mix(QueueIdBase + 103, index), removeRect, focusRadius: 8f,
+            focusable: false, drawFocusRing: false);
+        if (removeSt.HoverT > 0.01f)
+            ui.Box(removeRect, Fill(Color.Lerp(Color.Transparent, SpicaKgTheme.Surface3, removeSt.HoverT), 8f));
+        ui.Icon(IconId.Close, removeRect.Center(12f, 12f),
+            Color.Lerp(tok.Nav.NormalIcon, tok.Nav.SelectedText, removeSt.HoverT));
+        if (removeSt.Clicked || removeSt.Activated) removeAt = index;
+    }
+
     private PopoverResult DrawQualityPopover(ref Ui ui, float w, bool detail)
     {
         const float RowH = 30f, PadY = 5f, HintH = 26f;
@@ -3022,6 +3085,9 @@ internal sealed partial class SpicaKgView
         for (int i = 0; i < labels.Length; i++) labels[i] = (i + 1).ToString();
         return labels;
     }
+
+    private static string QueueSourceLabel(PlayerState s)
+        => s.ContextLabel.Length > 0 ? s.ContextLabel : "当前列表";
 
     private static string IndexLabel(int index)
         => (uint)index < (uint)IndexLabels.Length ? IndexLabels[index] : (index + 1).ToString();
