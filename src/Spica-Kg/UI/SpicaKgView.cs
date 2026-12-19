@@ -634,36 +634,40 @@ internal sealed partial class SpicaKgView
                 ui.Icon(IconId.User, avatar.Center(20f, 20f), Color.White);
             if (t > 0.02f)
                 ui.TextFit(auth?.User.Nickname ?? "未登录",
-                    new Rect(avatar.Right + 8f, userRow.Y, (column.W - 28f - 8f - 56f) * t, userRow.H),
+                    new Rect(avatar.Right + 8f, userRow.Y, MathF.Max(0f, maxSide - 116f), userRow.H),
                     Txt(tok.Table.RowText.WithAlpha(t), 12f));
 
             bool rowClicked = !signedIn && (rowSt.Clicked || rowSt.Activated);
             if (t > 0.5f)
             {
-                var pill = userRow.Inset(userRow.W - 44f, 6f, 0f, 6f);
-                using var rowPriority = ui.PriorityOver(NavIdBase + 19);
-                var pillSt = ui.Action(NavIdBase + 20, pill, focusRadius: 12f);
-                if (pillSt.HoverT > 0.01f)
-                    ui.Box(pill, Fill(tok.Nav.HoverBackground.WithAlpha(pillSt.HoverT), 12f));
-                ui.Text(signedIn ? "退出" : "登录", pill,
-                    Txt(Color.Lerp(tok.Chip.Text, tok.Table.RowText, pillSt.HoverT), 11f, alignX: 0.5f));
-                if (pillSt.Clicked || pillSt.Activated)
+                float pillAlpha = Ease.SmoothStep(Math.Clamp((t - 0.5f) / 0.35f, 0f, 1f));
+                using (ui.PushOpacity(pillAlpha))
                 {
-                    if (signedIn) _store.SignOut();
-                    else OpenLogin();
+                    var pill = userRow.Inset(userRow.W - 44f, 6f, 0f, 6f);
+                    using var rowPriority = ui.PriorityOver(NavIdBase + 19);
+                    var pillSt = ui.Action(NavIdBase + 20, pill, focusRadius: 12f);
+                    if (pillSt.HoverT > 0.01f)
+                        ui.Box(pill, Fill(tok.Nav.HoverBackground.WithAlpha(pillSt.HoverT), 12f));
+                    ui.Text((signedIn ? "退出" : "登录").AsSpan(), pill,
+                        Txt(Color.Lerp(tok.Chip.Text, tok.Table.RowText, pillSt.HoverT), 11f, alignX: 0.5f));
+                    if (pillSt.Clicked || pillSt.Activated)
+                    {
+                        if (signedIn) _store.SignOut();
+                        else OpenLogin();
+                    }
+                    else if (rowClicked) ToggleLogin();
                 }
-                else if (rowClicked) ToggleLogin();
             }
             else if (rowClicked) ToggleLogin();
 
             float y = userRow.Bottom + 10f;
             y = DrawSectionLabel(ref ui, "发现", column, y, t);
-            y = DrawNavItem(ref ui, in NavItems[0], column, y, t);
-            y = DrawNavItem(ref ui, in NavItems[1], column, y, t);
-            if (signedIn) y = DrawNavItem(ref ui, in NavItems[2], column, y, t);
+            y = DrawNavItem(ref ui, in NavItems[0], column, y, t, maxSide);
+            y = DrawNavItem(ref ui, in NavItems[1], column, y, t, maxSide);
+            if (signedIn) y = DrawNavItem(ref ui, in NavItems[2], column, y, t, maxSide);
             y = DrawSectionLabel(ref ui, "资料库", column, y, t);
-            y = DrawNavItem(ref ui, in NavItems[3], column, y, t);
-            y = DrawNavItem(ref ui, in NavItems[4], column, y, t);
+            y = DrawNavItem(ref ui, in NavItems[3], column, y, t, maxSide);
+            y = DrawNavItem(ref ui, in NavItems[4], column, y, t, maxSide);
             if (signedIn && s.Mine.Length > 0) y = DrawSectionLabel(ref ui, "我的歌单", column, y, t);
 
             
@@ -697,7 +701,7 @@ internal sealed partial class SpicaKgView
                 {
                     var rowLabel = Interaction.ResolveAnimated(nav.Label,
                         new VisualState { Hovered = st.Hovered }, st.HoverT, st.PressT);
-                    ui.TextFit(p.Name, RowText(row, 46f, (row.W - 54f) * t),
+                    ui.TextFit(p.Name, RowText(row, 46f, MathF.Max(0f, maxSide - 78f)),
                         rowLabel with { Color = rowLabel.Color.WithAlpha(t), AlignX = 0f });
                 }
                 else
@@ -718,7 +722,7 @@ internal sealed partial class SpicaKgView
                 var newInk = Color.Lerp(tok.Chip.Text, tok.Table.RowText, newSt.HoverT);
                 ui.Icon(IconId.Add, IconSlot(newRect, 20f, 8f, t), newInk);
                 if (t > 0.02f)
-                    ui.TextFit("新建歌单", RowText(newRect, 38f, (newRect.W - 46f) * t),
+                    ui.TextFit("新建歌单", RowText(newRect, 38f, MathF.Max(0f, maxSide - 70f)),
                         Txt(newInk.WithAlpha(t), 13f));
                 else
                     ui.TooltipFor(NavIdBase + 21, "新建歌单", newRect, newSt.Hovered, OverlayWidgets.TooltipPlacement.Right);
@@ -749,7 +753,7 @@ internal sealed partial class SpicaKgView
     private static float DrawSectionLabel(ref Ui ui, string label, in Rect column, float y, float t)
     {
         if (t > 0.05f)
-            ui.Text(label, column.Slice(y + 14f, 16f).Inset(8f, 0f, 8f, 0f),
+            ui.Text(label.AsSpan(), column.Slice(y + 14f, 16f).Inset(8f, 0f, 8f, 0f),
                 Txt(ui.Theme.ResolvedTokens.Nav.SectionText.WithAlpha(t), 11f, letterSpacing: 0.3f));
         return y + Mix(14f, 38f, t);
     }
@@ -760,7 +764,7 @@ internal sealed partial class SpicaKgView
     {
         var tok = ui.Theme.ResolvedTokens;
         const float Hit = 34f;
-        var hit = new Rect(Mix(row.CenterX - Hit * 0.5f, row.X + 2f, t), row.CenterY - Hit * 0.5f, Hit, Hit);
+        var hit = new Rect(Mix(SidebarMinW * 0.5f - Hit * 0.5f, row.X + 2f, t), row.CenterY - Hit * 0.5f, Hit, Hit);
         int id = NavIdBase + 22;
         var st = ui.Action(id, hit, focusRadius: Hit * 0.5f);
 
@@ -782,7 +786,7 @@ internal sealed partial class SpicaKgView
         if (st.Clicked || st.Activated) _store.SetSidebarCollapsed(!_store.SidebarCollapsed);
     }
 
-    private float DrawNavItem(ref Ui ui, in NavItem item, in Rect column, float y, float t)
+    private float DrawNavItem(ref Ui ui, in NavItem item, in Rect column, float y, float t, float maxSide)
     {
         var s = _state;
         bool selected = s.Page == item.Page
@@ -804,8 +808,8 @@ internal sealed partial class SpicaKgView
         ui.Icon(item.Icon, IconSlot(row, 20f, 8f, t).Offset(press, press), iconInk);
         var textInk = Interaction.ResolveAnimated(skin.Label, state, st.HoverT, st.PressT, selectT);
         if (t > 0.02f)
-            ui.TextFit(item.Label, RowText(row, 38f, (row.W - 46f) * t),
-                textInk with { Color = textInk.Color.WithAlpha(t), Bold = selected, AlignX = 0f });
+            ui.TextFit(item.Label, RowText(row, 38f, MathF.Max(0f, maxSide - 70f)),
+                textInk with { Color = textInk.Color.WithAlpha(t), AlignX = 0f });
         else
             ui.TooltipFor(item.Id, item.Label, row, st.Hovered, OverlayWidgets.TooltipPlacement.Right);
 
@@ -2958,8 +2962,11 @@ internal sealed partial class SpicaKgView
     private static float Mix(float a, float b, float t) => a + (b - a) * t;
 
     
+    // 侧边栏展开/收起时图标只从折叠态槽位移到展开态槽位，不能跟随动画中的行宽重新居中，
+    // 否则行宽变大时图标会先向右漂移，压到正在展开的文字上。
     private static Rect IconSlot(in Rect row, float size, float pad, float t)
-        => new(Mix(row.CenterX - size * 0.5f, row.X + pad, t), row.CenterY - size * 0.5f, size, size);
+        => new(Mix(SidebarMinW * 0.5f - size * 0.5f, row.X + pad, t),
+            row.CenterY - size * 0.5f, size, size);
 
     private static IconId ModeIcon(PlayMode mode) => mode switch
     {
