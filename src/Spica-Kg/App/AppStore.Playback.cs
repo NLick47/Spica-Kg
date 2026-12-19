@@ -221,15 +221,20 @@ public sealed partial class AppStore
     private void ApplySource(Song song, int track, string quality, PlayUrlResult resolved,
         bool qualitySwitch, string previousQuality = "")
     {
-        var previousSource = qualitySwitch && _activeSource is { } active
-            && active.TrackId == song.Id && active.Track == track ? active : null;
         var source = new ActiveSource(
             song.Id, track, quality, resolved.Url, song.Duration, resolved.SourceOffsetSeconds);
+        ApplySource(source, qualitySwitch, previousQuality);
+    }
+
+    private void ApplySource(ActiveSource source, bool qualitySwitch, string previousQuality = "")
+    {
+        var previousSource = qualitySwitch && _activeSource is { } active
+            && active.TrackId == source.TrackId && active.Track == source.Track ? active : null;
         _activeSource = source;
         _pendingSourceSwap = qualitySwitch
             ? new PendingSourceSwap(previousSource, source, previousQuality)
             : null;
-        _clock.Attach(resolved.Url, song.Duration, resolved.SourceOffsetSeconds);
+        _clock.Attach(source.Url, source.Duration, source.SourceOffset);
     }
 
     private void RecoverFailedSwitch(PlayerState player, int track, string trackId,
@@ -250,8 +255,7 @@ public sealed partial class AppStore
         _pendingSourceSwap = null;
         if (fallback is { } source && source.TrackId == trackId && source.Track == track)
         {
-            _activeSource = source;
-            _clock.Attach(source.Url, source.Duration, source.SourceOffset);
+            ApplySource(source, qualitySwitch: false);
             Notice = forcedNotice ?? $"「{player.Current.Title}」{QualityTier.Label(attemptedQuality)}加载失败，"
                 + $"已恢复{QualityTier.Label(source.Quality)}";
             return;
