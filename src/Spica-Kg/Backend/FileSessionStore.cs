@@ -39,6 +39,10 @@ public sealed class FileSessionStore : ISessionStore
             }
             return stored.Data;
         }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
         catch (Exception ex)
         {
             Console.Error.WriteLine($"[Session] load failed: {ex.Message}");
@@ -48,6 +52,7 @@ public sealed class FileSessionStore : ISessionStore
 
     public async Task SaveAsync(AuthSession session, CancellationToken ct = default)
     {
+        string temp = _path + ".tmp";
         try
         {
             string? dir = Path.GetDirectoryName(_path);
@@ -55,14 +60,27 @@ public sealed class FileSessionStore : ISessionStore
             string json = JsonSerializer.Serialize(
                 new StoredSession { Version = SchemaVersion, Data = session },
                 StoredSessionJsonContext.Default.StoredSession);
-            await File.WriteAllTextAsync(_path, json, ct).ConfigureAwait(false);
+            await File.WriteAllTextAsync(temp, json, ct).ConfigureAwait(false);
+            File.Move(temp, _path, overwrite: true);
             if (!OperatingSystem.IsWindows())
                 File.SetUnixFileMode(_path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
         }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            TryDelete(temp);
+            throw;
+        }
         catch (Exception ex)
         {
+            TryDelete(temp);
             Console.Error.WriteLine($"[Session] save failed: {ex.Message}");
         }
+    }
+
+    private static void TryDelete(string path)
+    {
+        try { File.Delete(path); }
+        catch { }
     }
 
     private void ArchiveLegacy()
@@ -73,6 +91,7 @@ public sealed class FileSessionStore : ISessionStore
 
     public Task ClearAsync(CancellationToken ct = default)
     {
+        if (ct.IsCancellationRequested) return Task.FromCanceled(ct);
         try
         {
             if (File.Exists(_path)) File.Delete(_path);

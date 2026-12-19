@@ -143,6 +143,19 @@ internal sealed class KugouWireSession : IDisposable
         lock (_stateGate) return (_userId, _token, _t1);
     }
 
+    public bool IsSignedIn
+    {
+        get
+        {
+            var (userId, token, _) = SnapshotState();
+            return userId.Length > 0 && userId != "0" && token.Length > 0;
+        }
+    }
+
+    public string UserId => SnapshotState().UserId;
+
+    public string Token => SnapshotState().Token;
+
     private static async ValueTask<Stream> ConnectAsync(SocketsHttpConnectionContext context, CancellationToken ct)
     {
         string host = context.DnsEndPoint.Host;
@@ -723,7 +736,7 @@ internal sealed class KugouWireSession : IDisposable
             {
                 using var message = requestFactory();
                 using var response = await SharedHttp.Value.SendAsync(
-                    message, HttpCompletionOption.ResponseContentRead, ct).ConfigureAwait(false);
+                    message, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
                 int code = (int)response.StatusCode;
                 if (code >= 400)
                 {

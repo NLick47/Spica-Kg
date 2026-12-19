@@ -678,6 +678,53 @@ internal static class Program
         await slowServer;
         slowListener.Stop();
         Check(disposeCanceled, "wire dispose cancels in-flight request");
+
+        var bigListener = new TcpListener(IPAddress.Loopback, 0);
+        bigListener.Start();
+        int bigPort = ((IPEndPoint)bigListener.LocalEndpoint).Port;
+        const int BigBodyBytes = 20 * 1024 * 1024;
+        long bigWritten = 0;
+        var bigServer = Task.Run(async () =>
+        {
+            using var client = await bigListener.AcceptTcpClientAsync();
+            using var stream = client.GetStream();
+            var requestBuffer = new byte[8192];
+            _ = await stream.ReadAsync(requestBuffer);
+            byte[] head = Encoding.ASCII.GetBytes(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nConnection: close\r\n\r\n");
+            await stream.WriteAsync(head);
+            var chunk = new byte[64 * 1024];
+            Array.Fill(chunk, (byte)'x');
+            try
+            {
+                while (bigWritten < BigBodyBytes)
+                {
+                    int n = (int)Math.Min(chunk.Length, BigBodyBytes - bigWritten);
+                    await stream.WriteAsync(chunk.AsMemory(0, n));
+                    bigWritten += n;
+                }
+            }
+            catch
+            {
+            }
+        });
+        using (var big = new KugouWireSession("{}"))
+        {
+            bool tooLarge = false;
+            try
+            {
+                await big.RequestAsync(new WireRequest { Base = $"http://127.0.0.1:{bigPort}", Path = "/big" },
+                    CancellationToken.None);
+            }
+            catch (BackendException ex)
+            {
+                tooLarge = ex.Message.Contains("response too large", StringComparison.Ordinal);
+            }
+            Check(tooLarge, "oversized streaming response rejected");
+        }
+        await bigServer;
+        bigListener.Stop();
+        Check(bigWritten < BigBodyBytes, $"oversized response stops reading at the limit ({bigWritten})");
     }
 
     private static List<(string Key, string Value)> ParseQuery(string requestLine)

@@ -32,12 +32,21 @@ public sealed class KugouMusicBackend : IMusicBackend, IDisposable
 
     private bool IsSignedIn()
     {
-        lock (_stateGate) return _wire is not null && _userId.Length > 0 && _userId != "0";
+        lock (_stateGate) return _wire is { IsSignedIn: true };
+    }
+
+    private bool HasSessionLocked => _wire is { IsSignedIn: true };
+
+    private KugouWireSession RequireLoginLocked()
+    {
+        if (!HasSessionLocked || _wire is not { } wire)
+            throw new BackendException("请先登录");
+        return wire;
     }
 
     private void EnsureSessionLocked(KugouWireSession wire)
     {
-        if (!ReferenceEquals(_wire, wire) || _userId.Length == 0 || _userId == "0" || _token.Length == 0)
+        if (!ReferenceEquals(_wire, wire) || !HasSessionLocked)
             throw new BackendException("登录状态已变化，请重试");
     }
 
@@ -57,8 +66,6 @@ public sealed class KugouMusicBackend : IMusicBackend, IDisposable
     private void ResetSessionStateLocked()
     {
         _stateVersion++;
-        _userId = "0";
-        _token = "";
         _userAuth = "";
         _likeListId = "2";
         _likeCollectionId = "";
@@ -70,8 +77,16 @@ public sealed class KugouMusicBackend : IMusicBackend, IDisposable
 
     private long _stateVersion;
 
-    private string _userId = "0";
-    private string _token = "";
+    private string UserId
+    {
+        get { lock (_stateGate) return _wire?.UserId ?? "0"; }
+    }
+
+    private string Token
+    {
+        get { lock (_stateGate) return _wire?.Token ?? ""; }
+    }
+
     private string _userAuth = "";
     private string _likeListId = "2";
     private string _likeCollectionId = "";
@@ -202,7 +217,7 @@ public sealed class KugouMusicBackend : IMusicBackend, IDisposable
         lock (_stateGate)
         {
             wire = OpenLocked(session.BackendState);
-            if (_userId == "0" || _token.Length == 0)
+            if (!wire.IsSignedIn)
             {
                 _wire = null;
                 ResetSessionStateLocked();
@@ -234,9 +249,7 @@ public sealed class KugouMusicBackend : IMusicBackend, IDisposable
         KugouWireSession wire;
         lock (_stateGate)
         {
-            if (_wire is null || _token.Length == 0 || _userId.Length == 0 || _userId == "0")
-                throw new BackendException("请先登录");
-            wire = _wire;
+            wire = RequireLoginLocked();
         }
 
         try
@@ -398,7 +411,7 @@ public sealed class KugouMusicBackend : IMusicBackend, IDisposable
     {
         KugouWireSession? wire;
         lock (_stateGate)
-            wire = _wire is not null && _userId.Length > 0 && _userId != "0" && _token.Length > 0 ? _wire : null;
+            wire = _wire is { IsSignedIn: true } current ? current : null;
         if (wire is null) return [];
         return await FetchCloudHistoryAsync(wire, ct).ConfigureAwait(false);
     }
@@ -506,9 +519,7 @@ public sealed class KugouMusicBackend : IMusicBackend, IDisposable
         KugouWireSession wire;
         lock (_stateGate)
         {
-            if (_wire is null || _userId.Length == 0 || _userId == "0" || _token.Length == 0)
-                throw new BackendException("请先登录后使用私人 FM");
-            wire = _wire;
+            wire = RequireLoginLocked();
             request = PersonalFmSpec(wire, mode, action, current, playtimeSeconds, isOverplay, remainCount);
         }
         using var doc = await wire.RequestAsync(request, ct).ConfigureAwait(false);
@@ -585,7 +596,7 @@ public sealed class KugouMusicBackend : IMusicBackend, IDisposable
                 .Number("remain_songcnt", remainCount).Text("clientver", KugouClientProfile.ClientVersion)
                 .Number("is_overplay", isOverplay ? 1 : 0).Text("mode", mode)
                 .Text("fakem", "ca981cfc583a4c37f28d2d49000013c16a0a").Text("key", key)
-                .Text("userid", _userId).Text("kguid", _userId).Text("token", _token)
+                .Text("userid", UserId).Text("kguid", UserId).Text("token", Token)
                 .Text("vip_type", "0");
         if (current is not null)
         {
@@ -663,7 +674,7 @@ public sealed class KugouMusicBackend : IMusicBackend, IDisposable
         string[] qualities;
         lock (_stateGate)
         {
-            signedIn = _userId != "0" && _token.Length > 0;
+            signedIn = _wire is { IsSignedIn: true };
             qualities = !signedIn
                 ? [KugouClientProfile.GuestQuality]
                 : request switch
@@ -688,7 +699,26 @@ public sealed class KugouMusicBackend : IMusicBackend, IDisposable
             WireRequest spec = signedIn
                 ? SignedPlayUrlSpec(song, qualityName)
                 : GuestPlayUrlSpec(song, qualityName);
-            using var doc = await wire.RequestAsync(spec, ct).ConfigureAwait(false);
+
+            async Task<JsonDocument?> TryRequestAsync()
+            {
+                try
+                {
+                    return await wire.RequestAsync(spec, ct).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested)
+                {
+                    throw;
+                }
+                catch (Exception ex)
+                {
+                    lastMessage = ex.Message;
+                    return null;
+                }
+            }
+
+            using var doc = await TryRequestAsync().ConfigureAwait(false);
+            if (doc is null) continue;
             var info = ParsePlayUrlResponse(doc.RootElement);
             if (!info.HasUrl && !wire.HasDfid && !deviceRegisterTried
                 && (!signedIn || IsVerificationError(info)))
@@ -698,8 +728,8 @@ public sealed class KugouMusicBackend : IMusicBackend, IDisposable
                 bool hadDfid = wire.HasDfid;
                 if (await wire.EnsureDeviceRegisteredAsync(ct).ConfigureAwait(false) && !hadDfid)
                 {
-                    using var retryDoc = await wire.RequestAsync(spec, ct).ConfigureAwait(false);
-                    info = ParsePlayUrlResponse(retryDoc.RootElement);
+                    using var retryDoc = await TryRequestAsync().ConfigureAwait(false);
+                    if (retryDoc is not null) info = ParsePlayUrlResponse(retryDoc.RootElement);
                 }
             }
             if (info.HasUrl) return new PlayUrlResult(info.Url, qualityName);
@@ -755,7 +785,7 @@ public sealed class KugouMusicBackend : IMusicBackend, IDisposable
     {
         lock (_stateGate)
         {
-            if (_userId == "0" || _token.Length == 0) return null;
+            if (!HasSessionLocked) return null;
         }
 
         string userAuth;
@@ -1138,9 +1168,7 @@ public sealed class KugouMusicBackend : IMusicBackend, IDisposable
         string likeListId;
         lock (_stateGate)
         {
-            if (_wire is null || _userId.Length == 0 || _userId == "0" || _token.Length == 0)
-                throw new BackendException("请先登录酷狗账号");
-            wire = _wire;
+            wire = RequireLoginLocked();
             likeListId = _likeListId;
         }
 
@@ -1225,9 +1253,7 @@ public sealed class KugouMusicBackend : IMusicBackend, IDisposable
         KugouWireSession wire;
         lock (_stateGate)
         {
-            if (_wire is null || _userId.Length == 0 || _userId == "0" || _token.Length == 0)
-                throw new BackendException("请先登录酷狗账号");
-            wire = _wire;
+            wire = RequireLoginLocked();
             request = CreatePlaylistSpec(name);
         }
         string newListId = "", newGid = "", newGlobal = "";
@@ -1285,9 +1311,7 @@ public sealed class KugouMusicBackend : IMusicBackend, IDisposable
         KugouWireSession wire;
         lock (_stateGate)
         {
-            if (_wire is null || _userId.Length == 0 || _userId == "0" || _token.Length == 0)
-                throw new BackendException("请先登录酷狗账号");
-            wire = _wire;
+            wire = RequireLoginLocked();
         }
         string listId = await ResolveListIdAsync(playlist, ct).ConfigureAwait(false);
         bool isLike;
@@ -1322,9 +1346,7 @@ public sealed class KugouMusicBackend : IMusicBackend, IDisposable
         KugouWireSession wire;
         lock (_stateGate)
         {
-            if (_wire is null || _userId.Length == 0 || _userId == "0" || _token.Length == 0)
-                throw new BackendException("请先登录酷狗账号");
-            wire = _wire;
+            wire = RequireLoginLocked();
         }
         string listId = await ResolveListIdAsync(playlist, ct).ConfigureAwait(false);
         bool isLike;
@@ -1385,9 +1407,7 @@ public sealed class KugouMusicBackend : IMusicBackend, IDisposable
         KugouWireSession wire;
         lock (_stateGate)
         {
-            if (_wire is null || _userId.Length == 0 || _userId == "0" || _token.Length == 0)
-                throw new BackendException("请先登录酷狗账号");
-            wire = _wire;
+            wire = RequireLoginLocked();
             request = CollectPlaylistSpec(playlist);
         }
         using (var doc = await wire.RequestAsync(request, ct).ConfigureAwait(false))
@@ -1421,9 +1441,7 @@ public sealed class KugouMusicBackend : IMusicBackend, IDisposable
         KugouWireSession wire;
         lock (_stateGate)
         {
-            if (_wire is null || _userId.Length == 0 || _userId == "0" || _token.Length == 0)
-                throw new BackendException("请先登录酷狗账号");
-            wire = _wire;
+            wire = RequireLoginLocked();
         }
         string listId = await ResolveOwnedListIdAsync(playlist, ct).ConfigureAwait(false);
         lock (_stateGate) EnsureSessionLocked(wire);
@@ -1450,9 +1468,7 @@ public sealed class KugouMusicBackend : IMusicBackend, IDisposable
         KugouWireSession wire;
         lock (_stateGate)
         {
-            if (_wire is null || _userId.Length == 0 || _userId == "0" || _token.Length == 0)
-                throw new BackendException("请先登录酷狗账号");
-            wire = _wire;
+            wire = RequireLoginLocked();
         }
         string listId = await ResolveOwnedListIdAsync(playlist, ct).ConfigureAwait(false);
         lock (_stateGate) EnsureSessionLocked(wire);
@@ -1502,8 +1518,8 @@ public sealed class KugouMusicBackend : IMusicBackend, IDisposable
         KugouWireSession wire;
         lock (_stateGate)
         {
-            if (_wire is null || _userId.Length == 0 || _userId == "0" || _token.Length == 0) return;
-            wire = _wire;
+            if (_wire is not { } session || !HasSessionLocked) return;
+            wire = session;
             request = UploadPlayHistorySpec(mixId, ot);
         }
         using var doc = await wire.RequestAsync(request, ct).ConfigureAwait(false);
@@ -1707,9 +1723,7 @@ public sealed class KugouMusicBackend : IMusicBackend, IDisposable
         KugouWireSession wire;
         lock (_stateGate)
         {
-            if (_wire is null || _userId.Length == 0 || _userId == "0" || _token.Length == 0)
-                throw new BackendException("请先登录酷狗账号");
-            wire = _wire;
+            wire = RequireLoginLocked();
             request = CollectAlbumSpec(album);
         }
         using (var doc = await wire.RequestAsync(request, ct).ConfigureAwait(false))
@@ -1733,9 +1747,7 @@ public sealed class KugouMusicBackend : IMusicBackend, IDisposable
         KugouWireSession wire;
         lock (_stateGate)
         {
-            if (_wire is null || _userId.Length == 0 || _userId == "0" || _token.Length == 0)
-                throw new BackendException("请先登录酷狗账号");
-            wire = _wire;
+            wire = RequireLoginLocked();
         }
         string listId = await ResolveCollectedAlbumListIdAsync(album, ct).ConfigureAwait(false);
         lock (_stateGate) EnsureSessionLocked(wire);
@@ -2002,8 +2014,7 @@ public sealed class KugouMusicBackend : IMusicBackend, IDisposable
         {
             if (_playlistListIds.TryGetValue(playlist.Id, out var listId) && listId.Length > 0) return listId;
             if (playlist.Name == "我喜欢" && _likeListId.Length > 0) return _likeListId;
-            if (_wire is null || _userId.Length == 0 || _userId == "0" || _token.Length == 0)
-                throw new BackendException("请先登录酷狗账号");
+            if (!HasSessionLocked) throw new BackendException("请先登录");
         }
         await FetchUserPlaylistsAsync(ct).ConfigureAwait(false);
         lock (_stateGate)
@@ -2085,9 +2096,7 @@ public sealed class KugouMusicBackend : IMusicBackend, IDisposable
             string likeListId, likeCollectionId;
             lock (_stateGate)
             {
-                if (_wire is null || _userId.Length == 0 || _userId == "0" || _token.Length == 0)
-                    throw new BackendException("请先登录酷狗账号");
-                wire = _wire;
+                wire = RequireLoginLocked();
                 version = _stateVersion;
                 likeListId = _likeListId;
                 likeCollectionId = _likeCollectionId;
@@ -2189,9 +2198,7 @@ public sealed class KugouMusicBackend : IMusicBackend, IDisposable
             string collectionId;
             lock (_stateGate)
             {
-                if (_wire is null || _userId.Length == 0 || _userId == "0" || _token.Length == 0)
-                    throw new BackendException("请先登录酷狗账号");
-                wire = _wire;
+                wire = RequireLoginLocked();
                 version = _stateVersion;
                 collectionId = _likeCollectionId;
             }
@@ -2292,38 +2299,19 @@ public sealed class KugouMusicBackend : IMusicBackend, IDisposable
         var wire = new KugouWireSession(stateJson);
         _wire = wire;
         ResetSessionStateLocked();
-        try
-        {
-            using var doc = JsonDocument.Parse(stateJson);
-            string userId = Text(doc.RootElement, "userid");
-            if (userId.Length > 0) _userId = userId;
-            _token = Text(doc.RootElement, "token");
-        }
-        catch (JsonException)
-        {
-        }
         return wire;
     }
 
     private AuthSession? BuildSession(KugouWireSession wire, string? nickname, string? avatar)
     {
         string state = wire.StateJson();
-        using var stateDoc = JsonDocument.Parse(state);
-        var st = stateDoc.RootElement;
-
-        string userId = Text(st, "userid");
-        string token = Text(st, "token");
+        string userId = wire.UserId;
+        string token = wire.Token;
         if (string.IsNullOrEmpty(nickname)) nickname = "酷狗用户";
 
         lock (_stateGate)
         {
             if (!ReferenceEquals(_wire, wire)) return null;
-            if (userId.Length > 0 && userId != _userId)
-            {
-                ResetSessionStateLocked();
-                _userId = userId;
-            }
-            if (token.Length > 0) _token = token;
         }
 
         var user = new UserProfile(userId, nickname, nickname[..1], avatar);
@@ -3026,7 +3014,7 @@ public sealed class KugouMusicBackend : IMusicBackend, IDisposable
             .Text("plat", "1")
         .End()
         .Object("body")
-            .Text("userid", _userId).Text("token", _token)
+            .Text("userid", UserId).Text("token", Token)
             .Number("total_ver", 979).Number("type", 2)
             .Number("page", page).Number("pagesize", pageSize)
         .End()
@@ -3037,7 +3025,7 @@ public sealed class KugouMusicBackend : IMusicBackend, IDisposable
             .Text("plat", "3")
         .End()
         .Object("body")
-            .Text("token", _token).Text("userid", _userId)
+            .Text("token", Token).Text("userid", UserId)
             .Array("songs")
                 .Object()
                     .Number("mxid", mixId).Number("op", 1).Number("ot", ot).Number("pc", 1)
@@ -3050,7 +3038,7 @@ public sealed class KugouMusicBackend : IMusicBackend, IDisposable
     {
         var spec = new Spec("POST", "/playhistory/v1/get_songs")
             .Object("body")
-                .Text("token", _token).Text("userid", _userId)
+                .Text("token", Token).Text("userid", UserId)
                 .Text("source_classify", "app").Number("to_subdivide_sr", 1);
         if (!string.IsNullOrEmpty(bp)) spec.Text("bp", bp);
         return spec.End().Build();
@@ -3113,7 +3101,7 @@ public sealed class KugouMusicBackend : IMusicBackend, IDisposable
                 .Text("last_time", clientTime).Text("last_area", "gztx")
             .End()
             .Object("body")
-                .Text("userid", _userId).Text("token", _token)
+                .Text("userid", UserId).Text("token", Token)
                 .Number("total_ver", 0).Text("name", album.Name)
                 .Number("type", 1).Number("source", 2).Number("is_pri", 0)
                 .Text("list_create_userid", album.ArtistId.Length > 0 ? album.ArtistId : "0")
@@ -3131,10 +3119,10 @@ public sealed class KugouMusicBackend : IMusicBackend, IDisposable
                 .Text("last_time", clientTime).Text("last_area", "gztx")
             .End()
             .Object("body")
-                .Text("userid", _userId).Text("token", _token)
+                .Text("userid", UserId).Text("token", Token)
                 .Number("total_ver", 0).Text("name", playlist.Name)
                 .Number("type", 1).Number("source", 1).Number("is_pri", 0)
-                .Text("list_create_userid", _userId).Text("list_create_listid", "1")
+                .Text("list_create_userid", UserId).Text("list_create_listid", "1")
                 .Text("list_create_gid", playlist.Id).Number("from_shupinmv", 0)
             .End()
             .Build();
@@ -3148,9 +3136,9 @@ public sealed class KugouMusicBackend : IMusicBackend, IDisposable
                 .Text("last_time", clientTime).Text("last_area", "gztx")
             .End()
             .Object("body")
-                .Text("userid", _userId).Text("token", _token)
+                .Text("userid", UserId).Text("token", Token)
                 .Number("total_ver", 0).Text("name", name).Number("type", 0).Number("source", 1)
-                .Number("is_pri", 0).Text("list_create_userid", _userId)
+                .Number("is_pri", 0).Text("list_create_userid", UserId)
                 .Text("list_create_listid", "1").Text("list_create_gid", "").Number("from_shupinmv", 0)
             .End()
             .Build();
@@ -3166,7 +3154,7 @@ public sealed class KugouMusicBackend : IMusicBackend, IDisposable
                 .Text("last_time", clientTime).Text("last_area", "gztx")
             .End()
             .Object("body")
-                .Text("userid", _userId).Text("token", _token)
+                .Text("userid", UserId).Text("token", Token)
                 .Text("listid", listId).Number("list_ver", 0).Number("type", 0).Number("slow_upload", 1)
                 .Text("scene", "false;null")
                 .Array("data")
@@ -3183,7 +3171,7 @@ public sealed class KugouMusicBackend : IMusicBackend, IDisposable
     private WireRequest RemoveFromPlaylistSpec(string listId, long fileId) => new Spec("POST", "/v4/delete_songs",
             router: "cloudlist.service.kugou.com")
         .Object("body")
-            .Text("userid", _userId).Text("token", _token)
+            .Text("userid", UserId).Text("token", Token)
             .Text("listid", listId).Number("type", 0).Number("list_ver", 0)
             .Array("data")
                 .Object().Number("fileid", fileId).End()
@@ -3208,7 +3196,7 @@ public sealed class KugouMusicBackend : IMusicBackend, IDisposable
             .Object("body")
                 .Text("appid", KugouClientProfile.AppId).Text("clientver", KugouClientProfile.ClientVersion)
                 .Text("platform", "android")
-                .Text("clienttime", clienttime).Text("userid", _userId).Text("key", key)
+                .Text("clienttime", clienttime).Text("userid", UserId).Text("key", key)
                 .Text("fakem", fakem).Number("area_code", 1).Text("mid", mid).Text("uuid", uuid)
                 .Array("client_playlist").EndArray()
                 .Text("u_info", "a0c35cd40af564444b5584c2754dedec")
@@ -3234,7 +3222,7 @@ public sealed class KugouMusicBackend : IMusicBackend, IDisposable
             .Object("body")
                 .Text("appid", KugouClientProfile.AppId).Text("mid", wire.Mid)
                 .Text("clientver", KugouClientProfile.ClientVersion).Text("platform", "android")
-                .Text("clienttime", clienttime).Text("userid", _userId).Text("key", key)
+                .Text("clienttime", clienttime).Text("userid", UserId).Text("key", key)
                 .Number("module_id", 1).Number("page", 1).Number("pagesize", 30)
                 .Object("special_recommend")
                     .Number("withtag", 1).Number("withsong", 0).Number("sort", 1).Number("ugc", 1)
