@@ -10,6 +10,7 @@
     
     <Compile Include="../../src/Spica-Kg/Backend/Models.cs" Link="Models.cs" />
     <Compile Include="../../src/Spica-Kg/Backend/IMusicBackend.cs" Link="IMusicBackend.cs" />
+    <Compile Include="../../src/Spica-Kg/Backend/Kugou/KugouClientProfile.cs" Link="KugouClientProfile.cs" />
     <Compile Include="../../src/Spica-Kg/Backend/Kugou/KugouProtocol.cs" Link="KugouProtocol.cs" />
     <Compile Include="../../src/Spica-Kg/Backend/Kugou/KugouWireSession.cs" Link="KugouWireSession.cs" />
     <Compile Include="../../src/Spica-Kg/Backend/Kugou/CoverCacheOptions.cs" Link="CoverCacheOptions.cs" />

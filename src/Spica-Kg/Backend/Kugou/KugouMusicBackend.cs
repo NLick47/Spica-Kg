@@ -93,9 +93,7 @@ public sealed class KugouMusicBackend : IMusicBackend, IDisposable
             : Path.Combine(stateDir, "covers");
     }
 
-    private const string LyricsHost = "https://lyrics.kugou.com";
 
-    
     private static readonly (int Id, string Name, string Subtitle)[] RankList =
     [
         (8888, "TOP500", "热度总榜"),
@@ -466,7 +464,7 @@ public sealed class KugouMusicBackend : IMusicBackend, IDisposable
         var requests = new WireRequest[ChannelList.Length];
         lock (_stateGate)
         {
-            for (int i = start; i < ChannelList.Length; i++) requests[i] = ChannelSpec(ChannelList[i].Id);
+            for (int i = start; i < ChannelList.Length; i++) requests[i] = ChannelSpec(wire, ChannelList[i].Id);
         }
 
         var channels = new List<DiscoverChannel>(need);
@@ -554,7 +552,7 @@ public sealed class KugouMusicBackend : IMusicBackend, IDisposable
             if (_wire is null || _userId.Length == 0 || _userId == "0" || _token.Length == 0)
                 throw new BackendException("请先登录后使用私人 FM");
             wire = _wire;
-            request = PersonalFmSpec(mode, action, current, playtimeSeconds, isOverplay, remainCount);
+            request = PersonalFmSpec(wire, mode, action, current, playtimeSeconds, isOverplay, remainCount);
         }
         using var doc = await wire.RequestAsync(request, ct).ConfigureAwait(false);
         var root = doc.RootElement;
@@ -615,19 +613,19 @@ public sealed class KugouMusicBackend : IMusicBackend, IDisposable
             "128K", "", "", 0, vip, hash, albumId, mixId, artistId);
     }
 
-    private WireRequest PersonalFmSpec(string mode, string action, Song? current, int playtimeSeconds,
-        bool isOverplay, int remainCount)
+    private WireRequest PersonalFmSpec(KugouWireSession wire, string mode, string action, Song? current,
+        int playtimeSeconds, bool isOverplay, int remainCount)
     {
         long clientTimeMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         string clienttime = clientTimeMs.ToString(CultureInfo.InvariantCulture);
-        string key = KugouProtocol.Md5Str("3116" + KugouProtocol.LiteSalt + "11440" + clienttime);
+        string key = KugouProtocol.DefaultKey(clienttime);
         var spec = new Spec("POST", "/v2/personal_recommend", router: "persnfm.service.kugou.com")
             .Object("body")
-                .Text("appid", "3116").Number("clienttime", clientTimeMs)
-                .Text("mid", KugouProtocol.CalcMid("-")).Text("action", action)
+                .Text("appid", KugouClientProfile.AppId).Number("clienttime", clientTimeMs)
+                .Text("mid", wire.Mid).Text("action", action)
                 .Number("recommend_source_locked", 0).Number("song_pool_id", 0).Number("callerid", 0)
                 .Number("m_type", 1).Text("platform", "android").Number("area_code", 1)
-                .Number("remain_songcnt", remainCount).Text("clientver", "11440")
+                .Number("remain_songcnt", remainCount).Text("clientver", KugouClientProfile.ClientVersion)
                 .Number("is_overplay", isOverplay ? 1 : 0).Text("mode", mode)
                 .Text("fakem", "ca981cfc583a4c37f28d2d49000013c16a0a").Text("key", key)
                 .Text("userid", _userId).Text("kguid", _userId).Text("token", _token)
@@ -704,11 +702,13 @@ public sealed class KugouMusicBackend : IMusicBackend, IDisposable
             throw new BackendException($"「{song.Title}」没有可用的播放源");
 
         string request = QualityTier.Normalize(quality);
+        bool signedIn;
         string[] qualities;
         lock (_stateGate)
         {
-            qualities = _userId == "0"
-                ? ["128"]
+            signedIn = _userId != "0" && _token.Length > 0;
+            qualities = !signedIn
+                ? [KugouClientProfile.GuestQuality]
                 : request switch
                 {
                     QualityTier.HiRes => ["high", "flac", "320", "128"],
@@ -728,16 +728,20 @@ public sealed class KugouMusicBackend : IMusicBackend, IDisposable
             ct.ThrowIfCancellationRequested();
             if (QualityRank(qualityName) > available) continue;
 
-            using var doc = await wire.RequestAsync(PlayUrlSpec(song, qualityName), ct).ConfigureAwait(false);
+            WireRequest spec = signedIn
+                ? SignedPlayUrlSpec(song, qualityName)
+                : GuestPlayUrlSpec(song, qualityName);
+            using var doc = await wire.RequestAsync(spec, ct).ConfigureAwait(false);
             var info = ParsePlayUrlResponse(doc.RootElement);
-            if (!info.HasUrl && !wire.HasDfid && !deviceRegisterTried)
+            if (!info.HasUrl && !wire.HasDfid && !deviceRegisterTried
+                && (!signedIn || IsVerificationError(info)))
             {
                 // 未注册设备指纹时酷狗可能返回“本次请求需要验证”，注册后重试一次。
                 deviceRegisterTried = true;
                 bool hadDfid = wire.HasDfid;
                 if (await wire.EnsureDeviceRegisteredAsync(ct).ConfigureAwait(false) && !hadDfid)
                 {
-                    using var retryDoc = await wire.RequestAsync(PlayUrlSpec(song, qualityName), ct).ConfigureAwait(false);
+                    using var retryDoc = await wire.RequestAsync(spec, ct).ConfigureAwait(false);
                     info = ParsePlayUrlResponse(retryDoc.RootElement);
                 }
             }
@@ -747,8 +751,7 @@ public sealed class KugouMusicBackend : IMusicBackend, IDisposable
             if (info.Message.Length > 0) lastMessage = info.Message;
         }
 
-        bool signedIn;
-        lock (_stateGate) signedIn = _userId != "0" && _token.Length > 0;
+        // Guests never enter the signed-in free-listen auth flow.
         if (signedIn)
         {
             var authResult = await TryAuthPlayUrlAsync(wire, song, qualities, available, ct).ConfigureAwait(false);
@@ -767,6 +770,10 @@ public sealed class KugouMusicBackend : IMusicBackend, IDisposable
             reason = "版权受限或暂无可用音质";
         throw new BackendException($"「{song.Title}」暂时无法播放（{reason}）");
     }
+
+    private static bool IsVerificationError(in PlayUrlResponseInfo info)
+        => info.ErrorCode is 20017 or 20018 or 20028
+           || info.Message.Contains("验证", StringComparison.Ordinal);
 
     private async Task<PlayUrlResult?> TryAuthPlayUrlAsync(KugouWireSession wire, Song song,
         string[] qualities, int available, CancellationToken ct)
@@ -789,11 +796,9 @@ public sealed class KugouMusicBackend : IMusicBackend, IDisposable
     private async Task<PlayUrlResult?> TryAuthPlayUrlCoreAsync(KugouWireSession wire, Song song,
         string[] qualities, int available, CancellationToken ct)
     {
-        string userId;
         lock (_stateGate)
         {
             if (_userId == "0" || _token.Length == 0) return null;
-            userId = _userId;
         }
 
         string userAuth;
@@ -822,14 +827,12 @@ public sealed class KugouMusicBackend : IMusicBackend, IDisposable
         string openTime = Text(authRoot, "data", "open_time");
         if (trackAuth.Length == 0) return null;
 
-        string mid = KugouProtocol.CalcMid("-");
-        string key = KugouProtocol.Md5Str(hash + KugouProtocol.V5KeySalt + KugouProtocol.AppId + mid + userId);
         foreach (string qualityName in qualities)
         {
             ct.ThrowIfCancellationRequested();
             if (QualityRank(qualityName) > available) continue;
             using var doc = await wire.RequestAsync(
-                AuthPlayUrlSpec(hash, qualityName, albumId, albumAudioId, trackAuth, openTime, key), ct)
+                AuthPlayUrlSpec(hash, qualityName, albumId, albumAudioId, trackAuth, openTime), ct)
                 .ConfigureAwait(false);
             var info = ParsePlayUrlResponse(doc.RootElement);
             if (info.HasUrl) return new PlayUrlResult(info.Url, qualityName);
@@ -842,11 +845,11 @@ public sealed class KugouMusicBackend : IMusicBackend, IDisposable
         var request = new WireRequest
         {
             Method = "GET",
-            Base = KugouProtocol.Gateway,
-            Path = "/v1/user_verify",
-            Router = "trackercdngz.kugou.com",
+            Base = KugouClientProfile.FreeListenHost,
+            Path = KugouClientProfile.UserVerifyPath,
+            Sign = WireSign.Default,
         };
-        request.Params.Add(("module_id", "51"));
+        request.Params.Add(("module_id", KugouClientProfile.FreeListenModuleId));
         return request;
     }
 
@@ -855,54 +858,20 @@ public sealed class KugouMusicBackend : IMusicBackend, IDisposable
         var request = new WireRequest
         {
             Method = "GET",
-            Base = KugouProtocol.Gateway,
-            Path = "/v1/authorization",
-            Router = "trackercdngz.kugou.com",
+            Base = KugouClientProfile.FreeListenHost,
+            Path = KugouClientProfile.AuthorizationPath,
+            Sign = WireSign.Default,
         };
         request.Params.Add(("authorization", userAuth));
-        request.Params.Add(("module_id", "51"));
+        request.Params.Add(("module_id", KugouClientProfile.FreeListenModuleId));
         request.Params.Add(("album_audio_id", albumAudioId));
-        request.Params.Add(("clientver", "11561"));
         request.Params.Add(("hash", hash.ToLowerInvariant()));
         return request;
     }
 
     internal static WireRequest AuthPlayUrlSpec(string hash, string quality, string albumId,
-        string albumAudioId, string auth, string openTime, string key)
-    {
-        var request = new WireRequest
-        {
-            Method = "GET",
-            Base = KugouProtocol.Gateway,
-            Path = "/tracker/v5/url",
-            Sign = WireSign.None,
-        };
-        request.Params.Add(("album_id", albumId));
-        request.Params.Add(("area_code", "1"));
-        request.Params.Add(("module", ""));
-        request.Params.Add(("hash", hash.ToLowerInvariant()));
-        request.Params.Add(("need_m", "0"));
-        request.Params.Add(("ssa_flag", "is_fromtrack"));
-        request.Params.Add(("version", "11430"));
-        request.Params.Add(("open_time", openTime));
-        request.Params.Add(("ptype", "0"));
-        request.Params.Add(("need_ogg", "1"));
-        request.Params.Add(("page_id", "967177915"));
-        request.Params.Add(("auth", auth));
-        request.Params.Add(("mtype", "0"));
-        request.Params.Add(("quality", quality));
-        request.Params.Add(("album_audio_id", albumAudioId));
-        request.Params.Add(("behavior", "play"));
-        request.Params.Add(("pid", "411"));
-        request.Params.Add(("module_id", "51"));
-        request.Params.Add(("cmd", "26"));
-        request.Params.Add(("ppage_id", "356753938,823673182,967485191"));
-        request.Params.Add(("clientver", "11561"));
-        request.Params.Add(("pidversion", "3001"));
-        request.Params.Add(("cdnBackup", "1"));
-        request.Params.Add(("key", key));
-        return request;
-    }
+        string albumAudioId, string auth, string openTime)
+        => TrackerPlayUrlSpec(hash.ToLowerInvariant(), quality, albumId, albumAudioId, auth, openTime);
 
     private static int QualityRank(string quality) => quality switch
     {
@@ -926,25 +895,22 @@ public sealed class KugouMusicBackend : IMusicBackend, IDisposable
         var wire = GetWire();
         string keyword = $"{song.Artist} - {song.Title}";
         string id = "", accessKey = "";
-        for (int legacyIndex = 0; legacyIndex < 2; legacyIndex++)
+        ct.ThrowIfCancellationRequested();
+        try
         {
-            bool legacy = legacyIndex == 1;
-            ct.ThrowIfCancellationRequested();
-            try
+            using var doc = await wire.RequestAsync(
+                LyricSearchSpec(song.Id, song.Source, keyword), ct).ConfigureAwait(false);
+            var root = doc.RootElement;
+            if (root.TryGetProperty("candidates", out var candidates)
+                && candidates.ValueKind == JsonValueKind.Array
+                && candidates.GetArrayLength() > 0)
             {
-                using var doc = await wire.RequestAsync(
-                    LyricSearchSpec(song.Id, song.Source, keyword, legacy), ct).ConfigureAwait(false);
-                var root = doc.RootElement;
-                if (!root.TryGetProperty("candidates", out var candidates)
-                    || candidates.ValueKind != JsonValueKind.Array
-                    || candidates.GetArrayLength() == 0) continue;
                 id = Text(candidates[0], "id");
                 accessKey = Text(candidates[0], "accesskey");
-                if (id.Length > 0 && accessKey.Length > 0) break;
             }
-            catch (BackendException)
-            {
-            }
+        }
+        catch (BackendException)
+        {
         }
         if (id.Length == 0) return Array.Empty<LyricLine>();
 
@@ -1647,7 +1613,7 @@ public sealed class KugouMusicBackend : IMusicBackend, IDisposable
         {
             ct.ThrowIfCancellationRequested();
             using var doc = await wire.RequestAsync(
-                ArtistSongsSpec(artistId, page, songPageSize), ct).ConfigureAwait(false);
+                ArtistSongsSpec(artistId, page, songPageSize, wire.Mid), ct).ConfigureAwait(false);
             var root = doc.RootElement;
             if (Status(root) != 1)
             {
@@ -2136,7 +2102,7 @@ public sealed class KugouMusicBackend : IMusicBackend, IDisposable
     private async Task<Playlist[]> FetchPlaylistsAsync(KugouWireSession wire, CancellationToken ct)
     {
         WireRequest request;
-        lock (_stateGate) request = SpecialSpec();
+        lock (_stateGate) request = SpecialSpec(wire);
         using var doc = await wire.RequestAsync(request, ct).ConfigureAwait(false);
         var root = doc.RootElement;
         if (!root.TryGetProperty("data", out var data)
@@ -2930,22 +2896,66 @@ public sealed class KugouMusicBackend : IMusicBackend, IDisposable
     
     
 
-    internal static WireRequest PlayUrlSpec(Song song, string quality)
+    // Guest-only legacy playback route: unauthenticated users stay on trackercdn /v5/url
+    // with the old explicit 11430 clientver/version. Do not route guests through the
+    // signed-in Android tracker or free-listen auth flow.
+    internal static WireRequest GuestPlayUrlSpec(Song song, string quality)
     {
         string hash = song.Source.ToLowerInvariant();
         string albumId = NumericId(song.AlbumId);
         string albumAudioId = NumericId(FirstNonEmpty(song.MixSongId, song.Id));
-        return new Spec("GET", "/v5/url", router: "trackercdn.kugou.com", sign: "v5")
+        return new Spec("GET", KugouClientProfile.GuestPlayUrlPath,
+                router: KugouClientProfile.GuestPlayUrlRouter, sign: "v5")
             .Object("params")
                 .Text("album_id", albumId).Text("area_code", "1").Text("hash", hash)
-                .Text("ssa_flag", "is_fromtrack").Text("version", "11430").Text("page_id", "967177915")
+                .Text("ssa_flag", "is_fromtrack").Text("version", KugouClientProfile.GuestProtocolVersion)
+                .Text("page_id", KugouClientProfile.PageId)
                 .Text("quality", quality).Text("album_audio_id", albumAudioId).Text("behavior", "play")
-                .Text("pid", "411").Text("cmd", "26").Text("pidversion", "3001").Text("IsFreePart", "0")
+                .Text("pid", KugouClientProfile.Pid).Text("cmd", "26")
+                .Text("pidversion", KugouClientProfile.PidVersion).Text("IsFreePart", "0")
                 .Text("kcard", "0")
-                .Text("ppage_id", "356753938,823673182,967485191").Text("cdnBackup", "1").Text("module", "")
-                .Text("clientver", "11430")
+                .Text("ppage_id", KugouClientProfile.PPageId).Text("cdnBackup", "1").Text("module", "")
+                .Text("clientver", KugouClientProfile.GuestClientVersion)
             .End()
             .Build();
+    }
+
+    internal static WireRequest SignedPlayUrlSpec(Song song, string quality)
+        => TrackerPlayUrlSpec(song.Source.ToLowerInvariant(), quality, NumericId(song.AlbumId),
+            NumericId(FirstNonEmpty(song.MixSongId, song.Id)));
+
+    private static WireRequest TrackerPlayUrlSpec(string hash, string quality, string albumId,
+        string albumAudioId, string? auth = null, string? openTime = null)
+    {
+        // Latest signed-in Android client tracker endpoint: default-signed with the
+        // Lite/Android salt AND V5 key (WireSession computes the key). No x-router.
+        var spec = new Spec("GET", KugouClientProfile.TrackerPath, baseUrl: KugouClientProfile.Gateway,
+                sign: "v5")
+            .Object("params")
+                .Text("album_id", albumId)
+                .Text("album_audio_id", albumAudioId)
+                .Text("area_code", "1")
+                .Text("behavior", "play")
+                .Text("cmd", "26")
+                .Text("hash", hash)
+                .Text("IsFreePart", "0")
+                .Text("module", "")
+                .Text("page_id", KugouClientProfile.PageId)
+                .Text("pid", KugouClientProfile.Pid)
+                .Text("pidversion", KugouClientProfile.PidVersion)
+                .Text("ppage_id", KugouClientProfile.PPageId)
+                .Text("quality", quality)
+                .Text("ssa_flag", "is_fromtrack")
+                .Text("version", KugouClientProfile.ProtocolVersion);
+        if (auth is not null)
+        {
+            spec.Text("auth", auth)
+                .Text("open_time", openTime ?? "")
+                .Text("module_id", KugouClientProfile.FreeListenModuleId);
+        }
+        // Do NOT add need_ogg / need_m: live probes showed they make Kugou return
+        // encrypted .mgg / en_ekey responses instead of plain MP3 URLs.
+        return spec.End().Build();
     }
 
     internal static PlayUrlResponseInfo ParsePlayUrlResponse(JsonElement root)
@@ -3000,21 +3010,21 @@ public sealed class KugouMusicBackend : IMusicBackend, IDisposable
             : "0";
     }
 
-    private static WireRequest LyricSearchSpec(string id, string hash, string keyword, bool legacy) => legacy
-        ? new Spec("GET", "/search", baseUrl: LyricsHost)
+    private static WireRequest LyricSearchSpec(string id, string hash, string keyword)
+        => new Spec("GET", "/v1/search", baseUrl: KugouClientProfile.LyricsHost)
             .Object("params")
-                .Text("ver", "1").Text("man", "yes").Text("client", "pc").Text("duration", "0")
-                .Text("hash", hash.ToLowerInvariant()).Text("keyword", keyword)
-            .End()
-            .Build()
-        : new Spec("GET", "/v1/search", baseUrl: LyricsHost)
-            .Object("params")
-                .Text("album_audio_id", id).Text("appid", "3116").Text("clientver", "11440").Text("duration", "0")
-                .Text("hash", hash.ToLowerInvariant()).Text("keyword", keyword).Text("lrctxt", "1").Text("man", "no")
+                .Text("album_audio_id", id)
+                .Text("appid", KugouClientProfile.AppId)
+                .Text("clientver", KugouClientProfile.ClientVersion)
+                .Text("duration", "0")
+                .Text("hash", hash.ToLowerInvariant())
+                .Text("keyword", keyword)
+                .Text("lrctxt", "1")
+                .Text("man", "no")
             .End()
             .Build();
 
-    private static WireRequest LyricDownloadSpec(string id, string accessKey, string fmt) => new Spec("GET", "/download", baseUrl: LyricsHost)
+    private static WireRequest LyricDownloadSpec(string id, string accessKey, string fmt) => new Spec("GET", "/download", baseUrl: KugouClientProfile.LyricsHost)
         .Object("params")
             .Text("ver", "1").Text("client", "android").Text("id", id).Text("accesskey", accessKey)
             .Text("fmt", fmt).Text("charset", "utf8")
@@ -3094,21 +3104,20 @@ public sealed class KugouMusicBackend : IMusicBackend, IDisposable
     }
 
     private static WireRequest ArtistInfoSpec(string artistId) => new Spec("POST", "/kmr/v3/author",
-            router: "openapi.kugou.com")
+            router: KugouClientProfile.OpenApiRouter)
         .Object("headers").Text("kg-tid", "36").End()
         .Object("body").Text("author_id", artistId).End()
         .Build();
 
-    private static WireRequest ArtistSongsSpec(string artistId, int page, int pageSize)
+    private static WireRequest ArtistSongsSpec(string artistId, int page, int pageSize, string mid)
     {
         string clientTime = DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture);
-        string key = KugouProtocol.Md5Str("3116" + KugouProtocol.LiteSalt + "11440" + clientTime);
-        string mid = KugouProtocol.CalcMid("-");
-        return new Spec("POST", "/kmr/v1/audio_group/author", baseUrl: "https://openapi.kugou.com",
-                router: "openapi.kugou.com")
+        string key = KugouProtocol.DefaultKey(clientTime);
+        return new Spec("POST", "/kmr/v1/audio_group/author", baseUrl: KugouClientProfile.OpenApiHost,
+                router: KugouClientProfile.OpenApiRouter)
             .Object("headers").Text("kg-tid", "220").End()
             .Object("body")
-                .Text("appid", "3116").Text("clientver", "11440")
+                .Text("appid", KugouClientProfile.AppId).Text("clientver", KugouClientProfile.ClientVersion)
                 .Text("mid", mid).Text("clienttime", clientTime).Text("key", key)
                 .Text("author_id", artistId).Number("pagesize", pageSize).Number("page", page)
                 .Number("sort", 2).Text("area_code", "all")
@@ -3117,7 +3126,7 @@ public sealed class KugouMusicBackend : IMusicBackend, IDisposable
     }
 
     private static WireRequest ArtistAlbumsSpec(string artistId, int page, int pageSize) => new Spec("POST", "/kmr/v1/author/albums",
-            router: "openapi.kugou.com")
+            router: KugouClientProfile.OpenApiRouter)
         .Object("headers").Text("kg-tid", "36").End()
         .Object("body")
             .Text("author_id", artistId).Number("pagesize", pageSize).Number("page", page)
@@ -3126,7 +3135,7 @@ public sealed class KugouMusicBackend : IMusicBackend, IDisposable
         .Build();
 
     private static WireRequest AlbumInfoSpec(string albumId) => new Spec("POST", "/kmr/v2/albums",
-            router: "openapi.kugou.com")
+            router: KugouClientProfile.OpenApiRouter)
         .Object("headers").Text("kg-tid", "255").End()
         .Object("body")
             .Array("data").Object().Text("album_id", albumId).End().EndArray()
@@ -3136,7 +3145,7 @@ public sealed class KugouMusicBackend : IMusicBackend, IDisposable
         .Build();
 
     private static WireRequest AlbumSongsSpec(string albumId, int page, int pageSize) => new Spec("POST", "/v1/album_audio/lite",
-            router: "openapi.kugou.com")
+            router: KugouClientProfile.OpenApiRouter)
         .Object("headers").Text("kg-tid", "255").End()
         .Object("body")
             .Text("album_id", albumId).Number("is_buy", 0).Number("page", page).Number("pagesize", pageSize)
@@ -3230,21 +3239,22 @@ public sealed class KugouMusicBackend : IMusicBackend, IDisposable
         .Build();
 
     
-    private WireRequest ChannelSpec(int cardId)
+    private WireRequest ChannelSpec(KugouWireSession wire, int cardId)
     {
         const string fakem = "60f7ebf1f812edbac3c63a7310001701760f";
         long clienttimeMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         string clienttime = clienttimeMs.ToString(CultureInfo.InvariantCulture);
-        string key = KugouProtocol.Md5Str("3116" + KugouProtocol.LiteSalt + "11440" + clienttime);
-        string mid = KugouProtocol.CalcMid("-");
-        string uuid = KugouProtocol.Md5Str("-" + mid);
+        string key = KugouProtocol.DefaultKey(clienttime);
+        string mid = wire.Mid;
+        string uuid = wire.Uuid;
         return new Spec("POST", "/singlecardrec.service/v1/single_card_recommend")
             .Object("params")
                 .Text("card_id", cardId.ToString(CultureInfo.InvariantCulture))
                 .Text("fakem", fakem).Text("area_code", "1").Text("platform", "ios")
             .End()
             .Object("body")
-                .Text("appid", "3116").Text("clientver", "11440").Text("platform", "android")
+                .Text("appid", KugouClientProfile.AppId).Text("clientver", KugouClientProfile.ClientVersion)
+                .Text("platform", "android")
                 .Text("clienttime", clienttime).Text("userid", _userId).Text("key", key)
                 .Text("fakem", fakem).Number("area_code", 1).Text("mid", mid).Text("uuid", uuid)
                 .Array("client_playlist").EndArray()
@@ -3262,14 +3272,15 @@ public sealed class KugouMusicBackend : IMusicBackend, IDisposable
         .End()
         .Build();
 
-    private WireRequest SpecialSpec()
+    private WireRequest SpecialSpec(KugouWireSession wire)
     {
         string clienttime = DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture);
         
-        string key = KugouProtocol.Md5Str("3116" + KugouProtocol.LiteSalt + "11440" + clienttime);
+        string key = KugouProtocol.DefaultKey(clienttime);
         return new Spec("POST", "/v2/special_recommend", router: "specialrec.service.kugou.com")
             .Object("body")
-                .Text("appid", "3116").Text("mid", KugouProtocol.Md5Str("-")).Text("clientver", "11440").Text("platform", "android")
+                .Text("appid", KugouClientProfile.AppId).Text("mid", wire.Mid)
+                .Text("clientver", KugouClientProfile.ClientVersion).Text("platform", "android")
                 .Text("clienttime", clienttime).Text("userid", _userId).Text("key", key)
                 .Number("module_id", 1).Number("page", 1).Number("pagesize", 30)
                 .Object("special_recommend")
@@ -3326,7 +3337,7 @@ public sealed class KugouMusicBackend : IMusicBackend, IDisposable
                 request.Method = "POST";
             }
             if (spec.TryGetProperty("base", out var baseUrl) && baseUrl.ValueKind == JsonValueKind.String)
-                request.Base = baseUrl.GetString() ?? KugouProtocol.Gateway;
+                request.Base = baseUrl.GetString() ?? KugouClientProfile.Gateway;
             if (spec.TryGetProperty("path", out var path) && path.ValueKind == JsonValueKind.String)
                 request.Path = path.GetString() ?? "";
             if (spec.TryGetProperty("router", out var router) && router.ValueKind == JsonValueKind.String)

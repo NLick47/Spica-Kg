@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
+using System.Linq;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
@@ -44,6 +45,7 @@ internal static class Program
     private static async Task<int> Main()
     {
         Md5Vectors();
+        ProfileConstants();
         Signature();
         Mid();
         Aes();
@@ -57,6 +59,7 @@ internal static class Program
         PlaylistCrypto();
         FinishAuthMerge();
         await HttpWire();
+        await TrackerWire();
         await CoverRetry();
         CheckInSpecs();
         PlayUrlSpecs();
@@ -71,14 +74,39 @@ internal static class Program
         Equal(KugouProtocol.Md5Str("你好"), "7eca689f0d3389d9dea66ae112e5cfd7", "md5 utf8");
     }
 
+    private static void ProfileConstants()
+    {
+        Equal(KugouClientProfile.AppId, "3116", "profile appid");
+        Equal(KugouClientProfile.ClientVersion, "11640", "profile clientver");
+        Equal(KugouClientProfile.ProtocolVersion, "11640", "profile protocol version");
+        Equal(KugouClientProfile.UserAgent, "Android15-AndroidPhone-11640-201-0-NetMusic-wifi", "profile user agent");
+        Equal(KugouClientProfile.KgUserAgent, "AndroidPhone-11640-kugoumusic-107", "profile kg user agent");
+        Equal(KugouClientProfile.LiteSalt, "LnT6xpN3khm36zse0QzvmgTZ3waWdRSA", "profile lite salt");
+        Equal(KugouClientProfile.V5KeySalt, "185672dd44712f60bb1736df5a377e82", "profile v5 key salt");
+        Equal(KugouClientProfile.WebSalt, "NVPh5oo715z5DIWAeQlhMDsWXXQV4hwt", "profile web salt");
+        Equal(KugouClientProfile.Pid, "411", "profile pid");
+        Equal(KugouClientProfile.PidVersion, "3001", "profile pidversion");
+        Equal(KugouClientProfile.PageId, "967177915", "profile page id");
+        Equal(KugouClientProfile.PPageId, "356753938,823673182,967485191", "profile ppage id");
+        Equal(KugouClientProfile.TrackerPath, "/tracker/v5/url", "profile tracker path");
+        Equal(KugouClientProfile.FreeListenHost, "http://trackercdn.kugou.com", "profile free listen host");
+        Equal(KugouClientProfile.GuestPlayUrlPath, "/v5/url", "profile guest play path");
+        Equal(KugouClientProfile.GuestPlayUrlRouter, "trackercdn.kugou.com", "profile guest router");
+        Equal(KugouClientProfile.GuestClientVersion, "11430", "profile guest clientver");
+        Equal(KugouClientProfile.GuestProtocolVersion, "11430", "profile guest protocol version");
+    }
+
     private static void Signature()
     {
         var parameters = new List<(string, string)> { ("b", "2"), ("a", "1") };
         string expected = KugouProtocol.Md5Str(
-            KugouProtocol.LiteSalt + "a=1b=2{\"x\":1}" + KugouProtocol.LiteSalt);
-        Equal(KugouProtocol.Sign(KugouProtocol.LiteSalt, parameters, "{\"x\":1}"), expected, "sign with body");
-        string empty = KugouProtocol.Md5Str(KugouProtocol.LiteSalt + "a=1b=2" + KugouProtocol.LiteSalt);
-        Equal(KugouProtocol.Sign(KugouProtocol.LiteSalt, parameters, ""), empty, "sign no body");
+            KugouClientProfile.LiteSalt + "a=1b=2{\"x\":1}" + KugouClientProfile.LiteSalt);
+        Equal(KugouProtocol.Sign(KugouClientProfile.LiteSalt, parameters, "{\"x\":1}"), expected, "sign with body");
+        string empty = KugouProtocol.Md5Str(KugouClientProfile.LiteSalt + "a=1b=2" + KugouClientProfile.LiteSalt);
+        Equal(KugouProtocol.Sign(KugouClientProfile.LiteSalt, parameters, ""), empty, "sign no body");
+        Equal(KugouProtocol.DefaultKey("1700000000"),
+            KugouProtocol.Md5Str("3116" + KugouClientProfile.LiteSalt + "11640" + "1700000000"),
+            "default client key uses profile identity");
     }
 
     private static void Mid()
@@ -122,7 +150,7 @@ internal static class Program
 
     private static void Qr()
     {
-        string url = KugouProtocol.QrText + "qrcode=dfb0a56fc0ed3a4d39a552a8feeb87621001";
+        string url = KugouClientProfile.QrText + "qrcode=dfb0a56fc0ed3a4d39a552a8feeb87621001";
         var (size, modules) = KugouProtocol.QrMatrix(url);
         Equal(modules.Length, size * size, "qr module count");
         Check(size >= 41 && size <= 177, $"qr size sane ({size})");
@@ -322,21 +350,67 @@ internal static class Program
     {
         var song = new Song("998877", "Song", "Artist", "Album", 200, "", "FLAC", "", "", 0, false,
             "ABCDEF", "12345", "998877", "");
-        var spec = KugouMusicBackend.PlayUrlSpec(song, "flac");
-        Equal(spec.Method, "GET", "play url method");
-        Equal(spec.Path, "/v5/url", "play url path");
-        Equal(spec.Router, "trackercdn.kugou.com", "play url router");
-        Check(spec.Params.Contains(("hash", "abcdef")), "play url lowercase hash");
-        Check(spec.Params.Contains(("album_id", "12345")), "play url album id");
-        Check(spec.Params.Contains(("album_audio_id", "998877")), "play url album audio id");
-        Check(spec.Params.Contains(("kcard", "0")), "play url kcard param");
-        Check(spec.Params.Contains(("quality", "flac")), "play url quality param");
 
-        var idFallback = KugouMusicBackend.PlayUrlSpec(song with { MixSongId = "" }, "128");
-        Check(idFallback.Params.Contains(("album_audio_id", "998877")), "play url album audio id falls back to song id");
-        var invalidIds = KugouMusicBackend.PlayUrlSpec(song with { AlbumId = "x", MixSongId = "y" }, "128");
-        Check(invalidIds.Params.Contains(("album_id", "0"))
-            && invalidIds.Params.Contains(("album_audio_id", "0")), "play url invalid ids become 0");
+        // Guest legacy route stays isolated with its old explicit clientver/version.
+        var guest = KugouMusicBackend.GuestPlayUrlSpec(song, "128");
+        Equal(guest.Method, "GET", "guest play url method");
+        Equal(guest.Base, KugouClientProfile.Gateway, "guest play url base");
+        Equal(guest.Path, "/v5/url", "guest play url path");
+        Equal(guest.Router, "trackercdn.kugou.com", "guest play url router");
+        Equal(guest.Sign, WireSign.V5, "guest play url sign v5");
+        Check(guest.Params.Contains(("hash", "abcdef")), "guest play url lowercase hash");
+        Check(guest.Params.Contains(("album_id", "12345")), "guest play url album id");
+        Check(guest.Params.Contains(("album_audio_id", "998877")), "guest play url album audio id");
+        Check(guest.Params.Contains(("kcard", "0")), "guest play url kcard param");
+        Check(guest.Params.Contains(("quality", "128")), "guest play url quality param");
+        Check(guest.Params.Contains(("version", "11430")), "guest play url legacy version");
+        Check(guest.Params.Contains(("clientver", "11430")), "guest play url legacy clientver");
+        Check(!guest.Params.Contains(("version", "11640"))
+            && !guest.Params.Contains(("clientver", "11640")), "guest play url stays off signed-in profile version");
+
+        var guestIdFallback = KugouMusicBackend.GuestPlayUrlSpec(song with { MixSongId = "" }, "128");
+        Check(guestIdFallback.Params.Contains(("album_audio_id", "998877")),
+            "guest play url album audio id falls back to song id");
+        var guestInvalidIds = KugouMusicBackend.GuestPlayUrlSpec(
+            song with { AlbumId = "x", MixSongId = "y" }, "128");
+        Check(guestInvalidIds.Params.Contains(("album_id", "0"))
+            && guestInvalidIds.Params.Contains(("album_audio_id", "0")),
+            "guest play url invalid ids become 0");
+
+        // Signed-in Android tracker route.
+        var signed = KugouMusicBackend.SignedPlayUrlSpec(song, "flac");
+        Equal(signed.Method, "GET", "signed play url method");
+        Equal(signed.Base, KugouClientProfile.Gateway, "signed play url base");
+        Equal(signed.Path, "/tracker/v5/url", "signed play url path");
+        Check(signed.Router is null, "signed play url no router");
+        Equal(signed.Sign, WireSign.V5, "signed play url sign v5");
+        Check(signed.Params.Contains(("hash", "abcdef")), "signed play url lowercase hash");
+        Check(signed.Params.Contains(("album_id", "12345")), "signed play url album id");
+        Check(signed.Params.Contains(("album_audio_id", "998877")), "signed play url album audio id");
+        Check(signed.Params.Contains(("quality", "flac")), "signed play url quality param");
+        Check(signed.Params.Contains(("version", "11640")), "signed play url version");
+        Check(signed.Params.Contains(("pid", "411")), "signed play url pid");
+        Check(signed.Params.Contains(("pidversion", "3001")), "signed play url pidversion");
+        Check(signed.Params.Contains(("page_id", "967177915")), "signed play url page id");
+        Check(signed.Params.Contains(("ppage_id", "356753938,823673182,967485191")), "signed play url ppage id");
+        Check(signed.Params.Contains(("cmd", "26")), "signed play url cmd");
+        Check(signed.Params.Contains(("ssa_flag", "is_fromtrack")), "signed play url ssa flag");
+        Check(signed.Params.Contains(("behavior", "play")), "signed play url behavior");
+        Check(signed.Params.Contains(("module", "")), "signed play url empty module");
+        Check(signed.Params.Contains(("area_code", "1")), "signed play url area code");
+        Check(signed.Params.Contains(("IsFreePart", "0")), "signed play url IsFreePart");
+        Check(!signed.Params.Any(p => p.Key is "need_ogg" or "need_m"),
+            "signed play url omits need_ogg/need_m");
+        Check(!signed.Params.Any(p => p.Key == "key"), "signed play url key computed by wire session");
+
+        var signedIdFallback = KugouMusicBackend.SignedPlayUrlSpec(song with { MixSongId = "" }, "128");
+        Check(signedIdFallback.Params.Contains(("album_audio_id", "998877")),
+            "signed play url album audio id falls back to song id");
+        var signedInvalidIds = KugouMusicBackend.SignedPlayUrlSpec(
+            song with { AlbumId = "x", MixSongId = "y" }, "128");
+        Check(signedInvalidIds.Params.Contains(("album_id", "0"))
+            && signedInvalidIds.Params.Contains(("album_audio_id", "0")),
+            "signed play url invalid ids become 0");
 
         using (var doc = JsonDocument.Parse(
             "{\"status\":1,\"error_code\":0,\"url\":[\"https://fs.kugou.com/a.mp3\",\"https://b.mp3\"]}"))
@@ -366,33 +440,81 @@ internal static class Program
         }
 
         var verify = KugouMusicBackend.UserVerifySpec();
-        Check(verify.Base == KugouProtocol.Gateway && verify.Path == "/v1/user_verify"
-            && verify.Router == "trackercdngz.kugou.com" && verify.Params.Contains(("module_id", "51")),
-            "auth user verify spec");
-        var authorization = KugouMusicBackend.TrackAuthorizationSpec("abcd", "998877", "ua");
-        Check(authorization.Path == "/v1/authorization"
-            && authorization.Router == "trackercdngz.kugou.com"
+        Check(verify.Method == "GET"
+            && verify.Base == KugouClientProfile.FreeListenHost
+            && verify.Path == "/v1/user_verify"
+            && verify.Router is null
+            && verify.Sign == WireSign.Default
+            && verify.Params.Contains(("module_id", "51")), "auth user verify spec");
+        Check(!verify.Params.Any(p => p.Key == "clientver" && p.Value == "11561"),
+            "auth user verify has no legacy clientver");
+
+        var authorization = KugouMusicBackend.TrackAuthorizationSpec("ABCD", "998877", "ua");
+        Check(authorization.Method == "GET"
+            && authorization.Base == KugouClientProfile.FreeListenHost
+            && authorization.Path == "/v1/authorization"
+            && authorization.Router is null
+            && authorization.Sign == WireSign.Default
             && authorization.Params.Contains(("authorization", "ua"))
+            && authorization.Params.Contains(("module_id", "51"))
             && authorization.Params.Contains(("album_audio_id", "998877"))
-            && authorization.Params.Contains(("clientver", "11561"))
             && authorization.Params.Contains(("hash", "abcd")), "auth track authorization spec");
-        var authUrl = KugouMusicBackend.AuthPlayUrlSpec("abcd", "flac", "12345", "998877", "auth", "123", "key");
-        Check(authUrl.Path == "/tracker/v5/url" && authUrl.Sign == WireSign.None
+        Check(!authorization.Params.Any(p => p.Key == "clientver" && p.Value == "11561"),
+            "auth track authorization has no legacy clientver");
+
+        var authUrl = KugouMusicBackend.AuthPlayUrlSpec("ABCD", "flac", "12345", "998877", "auth", "123");
+        Equal(authUrl.Base, KugouClientProfile.Gateway, "auth play url base");
+        Equal(authUrl.Path, "/tracker/v5/url", "auth play url path");
+        Check(authUrl.Router is null, "auth play url no router");
+        Equal(authUrl.Sign, WireSign.V5, "auth play url sign v5");
+        Check(authUrl.Params.Contains(("hash", "abcd"))
             && authUrl.Params.Contains(("album_id", "12345"))
             && authUrl.Params.Contains(("album_audio_id", "998877"))
+            && authUrl.Params.Contains(("quality", "flac"))
             && authUrl.Params.Contains(("auth", "auth"))
             && authUrl.Params.Contains(("open_time", "123"))
-            && authUrl.Params.Contains(("need_ogg", "1"))
             && authUrl.Params.Contains(("module_id", "51"))
-            && authUrl.Params.Contains(("key", "key")), "auth play url spec");
+            && authUrl.Params.Contains(("version", "11640"))
+            && authUrl.Params.Contains(("pid", "411"))
+            && authUrl.Params.Contains(("pidversion", "3001")), "auth play url spec params");
+        Check(!authUrl.Params.Any(p => p.Key is "need_ogg" or "need_m" or "key"),
+            "auth play url omits need_ogg/need_m/manual key");
+        Check(!authUrl.Params.Any(p => p.Key == "clientver" && p.Value == "11561"),
+            "auth play url has no legacy clientver");
 
         var regInput = new List<(string Key, string Value)> { ("b", "2"), ("a", "1") };
         Equal(KugouProtocol.SignRegister(regInput), KugouProtocol.Md5Str("1014121014"), "register signature");
-        using (var session = new KugouWireSession("{\"dfid\":\"dfid123\"}"))
+
+        using (var session = new KugouWireSession(
+            "{\"guid\":\"g123\",\"uuid\":\"u456\",\"mac\":\"m\",\"dev\":\"d\",\"dfid\":\"dfid123\"}"))
         {
             Check(session.HasDfid, "wire session restores dfid");
+            Equal(session.Mid, KugouProtocol.CalcMid("g123"), "wire session stable mid from guid");
+            Equal(session.Uuid, "u456", "wire session restores uuid");
+            Equal(session.Dfid, "dfid123", "wire session exposes dfid");
             using var state = JsonDocument.Parse(session.StateJson());
             Equal(state.RootElement.GetProperty("dfid").GetString(), "dfid123", "wire state keeps dfid");
+            Equal(state.RootElement.GetProperty("guid").GetString(), "g123", "wire state keeps guid");
+            Equal(state.RootElement.GetProperty("uuid").GetString(), "u456", "wire state keeps uuid");
+            using var roundTrip = new KugouWireSession(session.StateJson());
+            Equal(roundTrip.Mid, session.Mid, "wire state round trip mid");
+            Equal(roundTrip.Uuid, "u456", "wire state round trip uuid");
+            Equal(roundTrip.Dfid, "dfid123", "wire state round trip dfid");
+        }
+
+        using (var session = new KugouWireSession("{\"guid\":\"g123\"}"))
+        {
+            Equal(session.Uuid, "g123", "wire session defaults uuid to guid");
+            Equal(session.Mid, KugouProtocol.CalcMid("g123"), "wire session default mid uses guid");
+            Check(session.Mid != KugouProtocol.CalcMid("-"), "wire session default mid is not legacy dash seed");
+            Equal(session.Dfid, "-", "wire session default dfid is dash");
+            using var state = JsonDocument.Parse(session.StateJsonWith("7", "tok"));
+            var root = state.RootElement;
+            Equal(root.GetProperty("userid").GetString(), "7", "state with keeps userid");
+            Equal(root.GetProperty("token").GetString(), "tok", "state with keeps token");
+            Equal(root.GetProperty("guid").GetString(), "g123", "state with keeps guid");
+            Equal(root.GetProperty("uuid").GetString(), "g123", "state with keeps uuid");
+            Equal(root.GetProperty("dfid").GetString(), "-", "state with keeps dfid");
         }
     }
 
@@ -468,7 +590,8 @@ internal static class Program
             await stream.WriteAsync(response);
         });
 
-        using (var session = new KugouWireSession("{\"userid\":\"42\",\"token\":\"tok\",\"guid\":\"g\",\"mac\":\"m\",\"dev\":\"d\"}"))
+        using (var session = new KugouWireSession(
+            "{\"userid\":\"42\",\"token\":\"tok\",\"guid\":\"g\",\"uuid\":\"u123\",\"mac\":\"m\",\"dev\":\"d\",\"dfid\":\"dfid123\"}"))
         {
             var request = new WireRequest
             {
@@ -498,16 +621,28 @@ internal static class Program
         string requestLine = text[..lineEnd];
         Check(requestLine.StartsWith("POST /v7/get_all_list?", StringComparison.Ordinal), "wire request line");
         Check(requestLine.Contains("plat=1", StringComparison.Ordinal), "wire query param");
-        Check(requestLine.Contains("appid=3116", StringComparison.Ordinal), "wire default appid");
-        Check(requestLine.Contains("clientver=11440", StringComparison.Ordinal), "wire default clientver");
-        Check(requestLine.Contains("userid=42", StringComparison.Ordinal), "wire userid param");
-        Check(requestLine.Contains("token=tok", StringComparison.Ordinal), "wire token param");
-        Check(requestLine.Contains("signature=", StringComparison.Ordinal), "wire signature appended");
+        var query = ParseQuery(requestLine);
+        Check(query.Contains(("appid", "3116")), "wire default appid");
+        Check(query.Contains(("clientver", "11640")), "wire default clientver");
+        Check(query.Contains(("dfid", "dfid123")), "wire default dfid");
+        Check(query.Contains(("mid", KugouProtocol.CalcMid("g"))), "wire default mid from guid");
+        Check(query.Contains(("uuid", "u123")), "wire default uuid from state");
+        Check(query.Contains(("userid", "42")), "wire userid param");
+        Check(query.Contains(("token", "tok")), "wire token param");
+        string body = "{\"page\":1,\"token\":\"tok\",\"userid\":\"42\"}";
+        string expectedSignature = KugouProtocol.Sign(
+            KugouClientProfile.LiteSalt, query.Where(p => p.Key != "signature").ToList(), body);
+        Check(query.Contains(("signature", expectedSignature)), "wire default signature");
         Check(text.Contains("x-router: cloudlist.service.kugou.com", StringComparison.OrdinalIgnoreCase), "wire router header");
-        Check(text.Contains("User-Agent: Android15-1070-11083-46-0-DiscoveryDRADProtocol-wifi", StringComparison.Ordinal), "wire user-agent header");
-        Check(text.Contains("Cookie: userid=42; token=tok", StringComparison.Ordinal), "wire cookie header");
+        Check(text.Contains("User-Agent: " + KugouClientProfile.UserAgent, StringComparison.Ordinal), "wire user-agent header");
+        Check(text.Contains("KG-USER-AGENT: " + KugouClientProfile.KgUserAgent, StringComparison.OrdinalIgnoreCase),
+            "wire kg user-agent header");
+        Check(text.Contains("dfid: dfid123", StringComparison.OrdinalIgnoreCase), "wire dfid header");
+        Check(text.Contains("mid: " + KugouProtocol.CalcMid("g"), StringComparison.OrdinalIgnoreCase), "wire mid header");
+        Check(text.Contains("uuid: u123", StringComparison.OrdinalIgnoreCase), "wire uuid header");
+        Check(text.Contains("Cookie: userid=42; token=tok; dfid=dfid123", StringComparison.Ordinal), "wire cookie header");
         Check(text.Contains("kg-tid: 36", StringComparison.Ordinal), "wire custom header");
-        Check(text.Contains("\r\n\r\n{\"page\":1,\"token\":\"tok\",\"userid\":\"42\"}", StringComparison.Ordinal), "wire canonical body");
+        Check(text.Contains("\r\n\r\n" + body, StringComparison.Ordinal), "wire canonical body");
 
         
         using var broken = new KugouWireSession("{}");
@@ -605,6 +740,90 @@ internal static class Program
         await slowServer;
         slowListener.Stop();
         Check(disposeCanceled, "wire dispose cancels in-flight request");
+    }
+
+    private static List<(string Key, string Value)> ParseQuery(string requestLine)
+    {
+        var result = new List<(string Key, string Value)>();
+        int question = requestLine.IndexOf('?');
+        int end = requestLine.LastIndexOf(' ');
+        if (question < 0 || end <= question) return result;
+        string query = requestLine[(question + 1)..end];
+        foreach (string pair in query.Split('&', StringSplitOptions.RemoveEmptyEntries))
+        {
+            int eq = pair.IndexOf('=');
+            string key = Uri.UnescapeDataString(eq < 0 ? pair : pair[..eq]);
+            string value = eq < 0 ? "" : Uri.UnescapeDataString(pair[(eq + 1)..]);
+            result.Add((key, value));
+        }
+        return result;
+    }
+
+    private static async Task TrackerWire()
+    {
+        var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        int port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        string? received = null;
+        var server = Task.Run(async () =>
+        {
+            using var client = await listener.AcceptTcpClientAsync();
+            using var stream = client.GetStream();
+            var buffer = new byte[8192];
+            var accumulated = new StringBuilder();
+            while (accumulated.ToString().IndexOf("\r\n\r\n", StringComparison.Ordinal) < 0)
+            {
+                int n = await stream.ReadAsync(buffer);
+                if (n <= 0) break;
+                accumulated.Append(Encoding.UTF8.GetString(buffer, 0, n));
+            }
+            received = accumulated.ToString();
+            byte[] response = Encoding.UTF8.GetBytes(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 12\r\nConnection: close\r\n\r\n{\"status\":1}");
+            await stream.WriteAsync(response);
+        });
+
+        var song = new Song("998877", "Song", "Artist", "Album", 200, "", "FLAC", "", "", 0, false,
+            "ABCDEF", "12345", "998877", "");
+        using (var session = new KugouWireSession(
+            "{\"userid\":\"42\",\"token\":\"tok\",\"guid\":\"guid-1\",\"uuid\":\"uuid-1\",\"mac\":\"m\",\"dev\":\"d\",\"dfid\":\"dfid-1\"}"))
+        {
+            var request = KugouMusicBackend.SignedPlayUrlSpec(song, "flac");
+            request.Base = $"http://127.0.0.1:{port}";
+            using var doc = await session.RequestAsync(request, CancellationToken.None);
+            Equal(doc.RootElement.GetProperty("status").GetInt32(), 1, "tracker wire response parsed");
+        }
+        await server;
+        listener.Stop();
+
+        string text = received ?? "";
+        int lineEnd = text.IndexOf("\r\n", StringComparison.Ordinal);
+        string requestLine = text[..lineEnd];
+        Check(requestLine.StartsWith("GET /tracker/v5/url?", StringComparison.Ordinal), "tracker request path");
+        Check(!text.Contains("x-router:", StringComparison.OrdinalIgnoreCase), "tracker request has no x-router");
+        Check(text.Contains("User-Agent: " + KugouClientProfile.UserAgent, StringComparison.Ordinal),
+            "tracker user-agent header");
+        Check(text.Contains("KG-USER-AGENT: " + KugouClientProfile.KgUserAgent, StringComparison.OrdinalIgnoreCase),
+            "tracker kg user-agent header");
+        var query = ParseQuery(requestLine);
+        Check(query.Contains(("appid", "3116")), "tracker injected appid");
+        Check(query.Contains(("clientver", "11640")), "tracker injected clientver");
+        Check(query.Contains(("dfid", "dfid-1")), "tracker injected dfid");
+        string mid = KugouProtocol.CalcMid("guid-1");
+        Check(query.Contains(("mid", mid)), "tracker injected mid");
+        Check(query.Contains(("uuid", "uuid-1")), "tracker injected uuid");
+        Check(query.Contains(("userid", "42")), "tracker injected userid");
+        Check(query.Contains(("token", "tok")), "tracker injected token");
+        Check(query.Contains(("version", "11640")), "tracker version param");
+        Check(query.Contains(("pid", "411")), "tracker pid param");
+        Check(query.Contains(("pidversion", "3001")), "tracker pidversion param");
+        Check(!query.Any(p => p.Key is "need_ogg" or "need_m"), "tracker omits need_ogg/need_m");
+        string expectedKey = KugouProtocol.Md5Str(
+            "abcdef" + KugouClientProfile.V5KeySalt + "3116" + mid + "42");
+        Check(query.Contains(("key", expectedKey)), "tracker V5 key");
+        string expectedSignature = KugouProtocol.Sign(
+            KugouClientProfile.LiteSalt, query.Where(p => p.Key != "signature").ToList(), "");
+        Check(query.Contains(("signature", expectedSignature)), "tracker default signature");
     }
 
     private static async Task CoverRetry()

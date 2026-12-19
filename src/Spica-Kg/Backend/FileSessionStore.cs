@@ -18,7 +18,7 @@ public interface ISessionStore
 public sealed class FileSessionStore : ISessionStore
 {
     
-    private const int SchemaVersion = 3;
+    private const int SchemaVersion = 4;
     private readonly string _path;
 
     public FileSessionStore(string? path = null)

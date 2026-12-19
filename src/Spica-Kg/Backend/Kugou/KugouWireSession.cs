@@ -26,7 +26,7 @@ internal enum WireSign
 internal sealed class WireRequest
 {
     public string Method = "GET";
-    public string Base = KugouProtocol.Gateway;
+    public string Base = KugouClientProfile.Gateway;
     public string Path = "";
     public string? Router;
     public readonly List<(string Key, string Value)> Params = new();
@@ -51,16 +51,23 @@ internal sealed class KugouWireSession : IDisposable
     private string _t1 = "";
     private string _dfid = "-";
     private readonly string _guid;
+    private readonly string _uuid;
     private readonly string _mac;
     private readonly string _dev;
     private readonly SemaphoreSlim _deviceGate = new(1, 1);
     private long _deviceRegisterRetryAt;
     private bool _retired;
 
+    public string Mid => KugouProtocol.CalcMid(_guid);
+
+    public string Uuid => _uuid;
+
+    public string Dfid => _dfid;
+
     
     public KugouWireSession(string stateJson)
     {
-        string userId = "", token = "", t1 = "", guid = "", mac = "", dev = "", dfid = "";
+        string userId = "", token = "", t1 = "", guid = "", uuid = "", mac = "", dev = "", dfid = "";
         try
         {
             using var document = JsonDocument.Parse(stateJson);
@@ -75,6 +82,7 @@ internal sealed class KugouWireSession : IDisposable
                         case "token": token = text; break;
                         case "t1": t1 = text; break;
                         case "guid": guid = text; break;
+                        case "uuid": uuid = text; break;
                         case "mac": mac = text; break;
                         case "dev": dev = text; break;
                         case "dfid": dfid = text; break;
@@ -91,6 +99,7 @@ internal sealed class KugouWireSession : IDisposable
         _t1 = t1;
         _dfid = dfid.Length > 0 ? dfid : "-";
         _guid = guid.Length > 0 ? guid : Convert.ToHexString(KugouProtocol.RandomBytes(16)).ToLowerInvariant();
+        _uuid = uuid.Length > 0 ? uuid : _guid;
         _mac = mac.Length > 0 ? mac : Convert.ToHexString(KugouProtocol.RandomBytes(16)).ToLowerInvariant();
         _dev = dev.Length > 0 ? dev : KugouProtocol.RandomString(16);
     }
@@ -185,6 +194,7 @@ internal sealed class KugouWireSession : IDisposable
             writer.WriteString("token", token);
             writer.WriteString("t1", t1);
             writer.WriteString("guid", _guid);
+            writer.WriteString("uuid", _uuid);
             writer.WriteString("mac", _mac);
             writer.WriteString("dev", _dev);
             writer.WriteString("dfid", _dfid);
@@ -242,7 +252,7 @@ internal sealed class KugouWireSession : IDisposable
             writer.WriteString("imei", _guid);
             writer.WriteString("imsi", "");
             writer.WriteString("manufacturer", "Xiaomi");
-            writer.WriteString("uuid", _guid);
+            writer.WriteString("uuid", _uuid);
             foreach (string sensor in new[]
                      {
                          "accelerometer", "gravity", "gyroscope", "light", "magnetic",
@@ -269,7 +279,7 @@ internal sealed class KugouWireSession : IDisposable
             var request = new WireRequest
             {
                 Method = "POST",
-                Base = "https://userservice.kugou.com",
+                Base = KugouClientProfile.DeviceRegisterHost,
                 Path = path,
                 Body = cipher,
                 Sign = sign,
@@ -319,16 +329,16 @@ internal sealed class KugouWireSession : IDisposable
     {
         var request = new WireRequest
         {
-            Base = KugouProtocol.WebHost,
+            Base = KugouClientProfile.WebHost,
             Path = "/v2/qrcode",
             Sign = WireSign.Web,
         };
-        request.Params.Add(("appid", "1001"));
-        request.Params.Add(("clientver", "11040"));
+        request.Params.Add(("appid", KugouClientProfile.QrBootstrapAppId));
+        request.Params.Add(("clientver", KugouClientProfile.QrBootstrapClientVersion));
         request.Params.Add(("type", "1"));
         request.Params.Add(("plat", "4"));
-        request.Params.Add(("srcappid", "2919"));
-        request.Params.Add(("qrcode_txt", KugouProtocol.QrText));
+        request.Params.Add(("srcappid", KugouClientProfile.QrBootstrapSrcAppId));
+        request.Params.Add(("qrcode_txt", KugouClientProfile.QrText));
 
         JsonDocument response = await SendAsync(request, ct).ConfigureAwait(false);
         string key = "";
@@ -344,7 +354,7 @@ internal sealed class KugouWireSession : IDisposable
         string json;
         try
         {
-            var (size, modules) = KugouProtocol.QrMatrix(KugouProtocol.QrText + "qrcode=" + key);
+            var (size, modules) = KugouProtocol.QrMatrix(KugouClientProfile.QrText + "qrcode=" + key);
             json = KugouJson.Build(writer =>
             {
                 writer.WriteStartObject();
@@ -371,13 +381,13 @@ internal sealed class KugouWireSession : IDisposable
     {
         var request = new WireRequest
         {
-            Base = KugouProtocol.WebHost,
+            Base = KugouClientProfile.WebHost,
             Path = "/v2/get_userinfo_qrcode",
             Sign = WireSign.Web,
         };
         request.Params.Add(("plat", "4"));
-        request.Params.Add(("appid", KugouProtocol.AppId));
-        request.Params.Add(("srcappid", "2919"));
+        request.Params.Add(("appid", KugouClientProfile.AppId));
+        request.Params.Add(("srcappid", KugouClientProfile.QrBootstrapSrcAppId));
         request.Params.Add(("qrcode", key));
 
         return await SendAsync(request, ct).ConfigureAwait(false);
@@ -392,6 +402,7 @@ internal sealed class KugouWireSession : IDisposable
             writer.WriteString("token", token);
             writer.WriteString("t1", "");
             writer.WriteString("guid", _guid);
+            writer.WriteString("uuid", _uuid);
             writer.WriteString("mac", _mac);
             writer.WriteString("dev", _dev);
             writer.WriteString("dfid", _dfid);
@@ -437,9 +448,9 @@ internal sealed class KugouWireSession : IDisposable
         var request = new WireRequest
         {
             Method = "POST",
-            Base = KugouProtocol.LoginHost,
+            Base = KugouClientProfile.LoginHost,
             Path = "/v5/login_by_token",
-            Router = KugouProtocol.LoginRouter,
+            Router = KugouClientProfile.LoginRouter,
             Body = body,
         };
         JsonDocument response = await SendAsync(request, ct).ConfigureAwait(false);
@@ -570,7 +581,7 @@ internal sealed class KugouWireSession : IDisposable
         {
             Method = "POST",
             Path = "/everyday_song_recommend",
-            Router = KugouProtocol.DailyRouter,
+            Router = KugouClientProfile.DailyRouter,
             Body = body,
         }, ct).ConfigureAwait(false);
     }
@@ -601,21 +612,20 @@ internal sealed class KugouWireSession : IDisposable
             writer.WriteEndObject();
         });
         string p = KugouProtocol.RsaEncryptPkcs1(Encoding.UTF8.GetBytes(keyPayload)).ToUpperInvariant();
-        string signKey = KugouProtocol.Md5Str(
-            KugouProtocol.AppId + KugouProtocol.LiteSalt + KugouProtocol.ClientVersion + clienttime);
+        string signKey = KugouProtocol.DefaultKey(clienttime);
 
         var request = new WireRequest
         {
             Method = "POST",
             Path = "/v2/delete_list",
-            Router = KugouProtocol.DeletePlaylistRouter,
+            Router = KugouClientProfile.DeletePlaylistRouter,
             Body = aesStr,
         };
         request.Params.Add(("clienttime", clienttime));
         request.Params.Add(("key", signKey));
         request.Params.Add(("last_area", "gztx"));
-        request.Params.Add(("clientver", KugouProtocol.ClientVersion));
-        request.Params.Add(("appid", KugouProtocol.AppId));
+        request.Params.Add(("clientver", KugouClientProfile.ClientVersion));
+        request.Params.Add(("appid", KugouClientProfile.AppId));
         request.Params.Add(("last_time", clienttime));
         request.Params.Add(("p", p));
         byte[] raw = await SendRawAsync(request, ct).ConfigureAwait(false);
@@ -697,7 +707,7 @@ internal sealed class KugouWireSession : IDisposable
     private static HttpRequestMessage CreateImageRequest(Uri uri)
     {
         var message = new HttpRequestMessage(HttpMethod.Get, uri);
-        message.Headers.TryAddWithoutValidation("User-Agent", KugouProtocol.UserAgent);
+        message.Headers.TryAddWithoutValidation("User-Agent", KugouClientProfile.UserAgent);
         return message;
     }
 
@@ -794,17 +804,17 @@ internal sealed class KugouWireSession : IDisposable
         var (userId, token, _) = SnapshotState();
         string clienttime = (DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000).ToString(CultureInfo.InvariantCulture);
         string dfid = _dfid;
-        // mid/uuid 保持与旧会话一致，避免已签发 token 因设备标识变化失效；dfid 则使用注册结果。
-        const string identitySeed = "-";
-        string mid = KugouProtocol.CalcMid(identitySeed);
-        string uuid = KugouProtocol.Md5Str(identitySeed + mid);
+        // Stable device identity for the whole session: mid derives from guid,
+        // uuid is persisted (defaults to guid), dfid comes from device registration.
+        string mid = Mid;
+        string uuid = _uuid;
 
         var parameters = new List<(string Key, string Value)>(request.Params.Count + 8);
         parameters.AddRange(request.Params);
         if (!request.ClearDefaults)
         {
-            PushDefault(parameters, "appid", KugouProtocol.AppId);
-            PushDefault(parameters, "clientver", KugouProtocol.ClientVersion);
+            PushDefault(parameters, "appid", KugouClientProfile.AppId);
+            PushDefault(parameters, "clientver", KugouClientProfile.ClientVersion);
             PushDefault(parameters, "dfid", dfid);
             PushDefault(parameters, "mid", mid);
             PushDefault(parameters, "uuid", uuid);
@@ -820,8 +830,8 @@ internal sealed class KugouWireSession : IDisposable
             {
                 string userid = Find(parameters, "userid") ?? "";
                 string paramMid = Find(parameters, "mid") ?? mid;
-                string key = KugouProtocol.Md5Str(
-                    hash + KugouProtocol.V5KeySalt + KugouProtocol.AppId + paramMid + userid);
+                string appId = Find(parameters, "appid") ?? KugouClientProfile.AppId;
+                string key = KugouProtocol.V5Key(hash, appId, paramMid, userid);
                 parameters.RemoveAll(static p => p.Key == "key");
                 parameters.Add(("key", key));
             }
@@ -831,9 +841,9 @@ internal sealed class KugouWireSession : IDisposable
         string signature = request.Sign switch
         {
             WireSign.None => "",
-            WireSign.Web => KugouProtocol.Sign(KugouProtocol.WebSalt, parameters, ""),
+            WireSign.Web => KugouProtocol.Sign(KugouClientProfile.WebSalt, parameters, ""),
             WireSign.Register => KugouProtocol.SignRegister(parameters),
-            _ => KugouProtocol.Sign(KugouProtocol.LiteSalt, parameters, body),
+            _ => KugouProtocol.Sign(KugouClientProfile.LiteSalt, parameters, body),
         };
 
         var query = new StringBuilder(256);
@@ -857,9 +867,11 @@ internal sealed class KugouWireSession : IDisposable
             var message = new HttpRequestMessage(new HttpMethod(request.Method), url);
             if (!string.IsNullOrEmpty(request.Router))
                 message.Headers.TryAddWithoutValidation("x-router", request.Router);
-            message.Headers.TryAddWithoutValidation("User-Agent", KugouProtocol.UserAgent);
+            message.Headers.TryAddWithoutValidation("User-Agent", KugouClientProfile.UserAgent);
+            message.Headers.TryAddWithoutValidation("KG-USER-AGENT", KugouClientProfile.KgUserAgent);
             message.Headers.TryAddWithoutValidation("dfid", dfid);
             message.Headers.TryAddWithoutValidation("mid", mid);
+            message.Headers.TryAddWithoutValidation("uuid", uuid);
             if (paramTime is not null) message.Headers.TryAddWithoutValidation("clienttime", paramTime);
             message.Headers.TryAddWithoutValidation("kg-rc", "1");
             message.Headers.TryAddWithoutValidation("kg-thash", "5d816a0");

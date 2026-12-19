@@ -18,25 +18,6 @@ namespace SpicaKg.Backend.Kugou;
 
 internal static class KugouProtocol
 {
-    public const string AppId = "3116";
-    public const string ClientVersion = "11440";
-    public const string UserAgent = "Android15-1070-11083-46-0-DiscoveryDRADProtocol-wifi";
-
-    public const string LiteSalt = "LnT6xpN3khm36zse0QzvmgTZ3waWdRSA";
-    public const string V5KeySalt = "185672dd44712f60bb1736df5a377e82";
-    public const string WebSalt = "NVPh5oo715z5DIWAeQlhMDsWXXQV4hwt";
-
-    public const string Gateway = "https://gateway.kugou.com";
-    public const string LoginHost = "http://login.user.kugou.com";
-    public const string LoginRouter = "login.user.kugou.com";
-    public const string DailyRouter = "everydayrec.service.kugou.com";
-    public const string WebHost = "https://login-user.kugou.com";
-    public const string DeletePlaylistRouter = "cloudlist.service.kugou.com";
-
-    
-    
-    public const string QrText = "https://h5.kugou.com/apps/loginQRCode/html/index.html?appid=3116&";
-
     internal const string T1Key = "5e4ef500e9597fe004bd09a46d8add98";
     internal const string T1Iv = "04bd09a46d8add98";
     private const string T2Key = "fd14b35e3f81af3817a20ae7adae7020";
@@ -87,6 +68,13 @@ internal static class KugouProtocol
         return BigInteger.Parse("0" + hex, NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture)
             .ToString(CultureInfo.InvariantCulture);
     }
+
+    public static string DefaultKey(string clienttime)
+        => Md5Str(KugouClientProfile.AppId + KugouClientProfile.LiteSalt
+            + KugouClientProfile.ClientVersion + clienttime);
+
+    public static string V5Key(string hash, string appId, string mid, string userId)
+        => Md5Str(hash + KugouClientProfile.V5KeySalt + appId + mid + userId);
 
     
     public static string PercentEncode(string value)
