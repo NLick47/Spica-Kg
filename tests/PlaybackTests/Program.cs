@@ -37,6 +37,7 @@ internal static class Program
         PauseDuringPrepareUsesIntent();
         SeekWhilePlayingNeverBacktracks();
         RestoredNearEndStartsFromZero();
+        NavigationBugs();
         SearchHistoryRules();
         DesktopLyricsPrefs();
         QualityFallbackByAuth();
@@ -52,6 +53,226 @@ internal static class Program
 
     private static Song MakeSong(int duration = 240) => new(
         "id1", "Test Song", "Artist", "Album", duration, "", "320K", "", "", 0, false, "hash1");
+
+    private static Song MakeSong(string id, string title, int duration = 240) => new(
+        id, title, "Artist", "Album", duration, "", "320K", "", "", 0, false, "hash-" + id);
+
+    private static Song[] MakeSongs(int count)
+    {
+        var songs = new Song[count];
+        for (int i = 0; i < count; i++)
+            songs[i] = MakeSong("s" + i, "Song " + i);
+        return songs;
+    }
+
+    private static string CurrentId(AppStore store) => store.Player!.Current.Id;
+
+    private static void NavigationBugs()
+    {
+        // 上一曲历史栈：不能回退时又把当前歌压回历史，导致在 B/C 之间来回跳
+        {
+            var backend = new FakeBackend();
+            backend.UseSongs(MakeSongs(3));
+            var store = NewStore(backend, new ScriptedAudioPlayer());
+            var player = store.Player!;
+
+            store.PlayFrom(player.Daily.Tracks, 0);
+            store.Next();
+            store.Next();
+            Check(CurrentId(store) == "s2", "历史栈测试前置：连续下一曲到第三首");
+            store.Prev();
+            Check(CurrentId(store) == "s1", "上一曲回到上一首");
+            store.Prev();
+            Check(CurrentId(store) == "s0", "连续上一曲继续回退而不是来回跳");
+            store.Prev();
+            Check(CurrentId(store) == "s2", "历史栈为空后按循环上下文回绕到最后一首");
+        }
+
+        // PlayFrom 从中间点播：下一曲应按列表先后顺序走，而不是跳回第一首
+        {
+            var backend = new FakeBackend();
+            backend.UseSongs(MakeSongs(4));
+            var store = NewStore(backend, new ScriptedAudioPlayer());
+            var player = store.Player!;
+
+            store.PlayFrom(player.Daily.Tracks, 2);
+            Check(CurrentId(store) == "s2", "PlayFrom 从列表中间点播");
+            store.Next();
+            Check(CurrentId(store) == "s3", "中间点播后下一曲是列表下一首");
+            store.Next();
+            Check(CurrentId(store) == "s0", "播到列表末尾后回绕到第一首");
+            store.Next();
+            Check(CurrentId(store) == "s1", "回绕后继续按列表顺序播放");
+            store.Next();
+            Check(CurrentId(store) == "s2", "完整走完一轮回到起始歌曲");
+        }
+
+        // 没有注册到页面列表的临时上下文（频道/榜单）也要能正确回绕，不能跳到全局曲库顺序
+        {
+            var backend = new FakeBackend();
+            backend.UseSongs(MakeSongs(4));
+            var store = NewStore(backend, new ScriptedAudioPlayer());
+            var player = store.Player!;
+            int x = player.AddSong(MakeSong("x", "Channel X"));
+            int y = player.AddSong(MakeSong("y", "Channel Y"));
+            int z = player.AddSong(MakeSong("z", "Channel Z"));
+
+            store.PlayAll([x, y, z]);
+            Check(CurrentId(store) == "x", "临时上下文从第一首开始");
+            store.Next();
+            Check(CurrentId(store) == "y", "临时上下文下一曲按上下文走");
+            store.Next();
+            Check(CurrentId(store) == "z", "临时上下文继续按上下文走");
+            store.Next();
+            Check(CurrentId(store) == "x", "临时上下文播完后在上下文内回绕");
+        }
+
+        // 直接 Play(track) 不能沿用上一份上下文的队列
+        {
+            var backend = new FakeBackend();
+            backend.UseSongs(MakeSongs(4));
+            var store = NewStore(backend, new ScriptedAudioPlayer());
+            var player = store.Player!;
+
+            store.PlayAll(player.Daily.Tracks);
+            int d = player.IndexOf("s3");
+            store.Play(d);
+            Check(player.QueueCount == 0, "无上下文直接播放单曲时清空旧队列");
+            store.Next();
+            Check(CurrentId(store) == "s3", "单曲上下文下一曲不跳进旧列表");
+        }
+
+        // 随机播放：播放列表不能按原始顺序排队，且一轮内每首都要轮到
+        {
+            var backend = new FakeBackend();
+            backend.UseSongs(MakeSongs(6));
+            var saved = new LocalState([], [], PlayMode.Shuffle, 0.72f);
+            var store = NewStore(backend, new ScriptedAudioPlayer(), saved);
+            var player = store.Player!;
+            Check(player.Mode == PlayMode.Shuffle, "随机播放模式从状态恢复");
+
+            var firstNext = new HashSet<string>();
+            for (int round = 0; round < 24; round++)
+            {
+                store.PlayAll(player.Daily.Tracks);
+                var seen = new HashSet<string> { CurrentId(store) };
+                store.Next();
+                firstNext.Add(CurrentId(store));
+                seen.Add(CurrentId(store));
+                for (int i = 1; i < 6; i++)
+                {
+                    store.Next();
+                    seen.Add(CurrentId(store));
+                }
+                if (seen.Count != 6)
+                {
+                    Check(false, "随机播放一轮内覆盖全部歌曲", $"round={round} seen={seen.Count}");
+                    break;
+                }
+                if (round == 23)
+                    Check(true, "随机播放一轮内覆盖全部歌曲");
+            }
+            Check(firstNext.Count > 1, "随机播放首曲不是固定按列表顺序", $"distinct={firstNext.Count}");
+        }
+
+        // 常规模式切到随机播放时也要打乱当前待播队列
+        {
+            var backend = new FakeBackend();
+            backend.UseSongs(MakeSongs(6));
+            var firstNext = new HashSet<string>();
+            for (int round = 0; round < 24; round++)
+            {
+                var store = NewStore(backend, new ScriptedAudioPlayer());
+                var player = store.Player!;
+                store.PlayAll(player.Daily.Tracks);
+                store.CycleMode(); // Loop -> Single
+                store.CycleMode(); // Single -> Shuffle
+                store.Next();
+                firstNext.Add(CurrentId(store));
+            }
+            Check(firstNext.Count > 1, "切到随机播放后待播顺序已打乱", $"distinct={firstNext.Count}");
+        }
+
+        // 自动跳过无法播放的歌曲时，不应把失败歌曲压进上一曲历史
+        {
+            var backend = new FakeBackend();
+            var songs = MakeSongs(3);
+            backend.UseSongs(songs);
+            backend.FailingSongIds.Add("s1");
+            var store = NewStore(backend, new ScriptedAudioPlayer());
+            var player = store.Player!;
+
+            store.PlayFrom(player.Daily.Tracks, 0);
+            store.Next();
+            WaitFor(store, () => CurrentId(store) == "s2", "无法播放时跳到下一首");
+            store.Prev();
+            Check(CurrentId(store) == "s0", "失败跳过的歌曲不进入上一曲历史");
+        }
+
+        // Sequential 模式下第一首按上一曲应保持当前歌曲
+        {
+            var backend = new FakeBackend();
+            backend.UseSongs(MakeSongs(3));
+            var saved = new LocalState([], [], PlayMode.Sequential, 0.72f);
+            var store = NewStore(backend, new ScriptedAudioPlayer(), saved);
+            var player = store.Player!;
+            store.PlayFrom(player.Daily.Tracks, 0);
+            store.Prev();
+            Check(CurrentId(store) == "s0", "顺序播放第一首按上一曲不跳到列表末尾");
+        }
+
+        // Sequential 模式从中间点播：只向后播到列表末尾，不应回绕到列表开头
+        {
+            var backend = new FakeBackend();
+            backend.UseSongs(MakeSongs(4));
+            var saved = new LocalState([], [], PlayMode.Sequential, 0.72f);
+            var store = NewStore(backend, new ScriptedAudioPlayer(), saved);
+            var player = store.Player!;
+            store.PlayFrom(player.Daily.Tracks, 2);
+            Check(CurrentId(store) == "s2", "顺序播放从中间点播");
+            store.Next();
+            Check(CurrentId(store) == "s3", "顺序播放继续到列表最后一首");
+            store.Next();
+            Check(CurrentId(store) == "s3", "顺序播放播到最后一首后停住不回绕");
+        }
+
+        // 从待播队列移除的歌曲，下一轮循环不应再出现
+        {
+            var backend = new FakeBackend();
+            backend.UseSongs(MakeSongs(4));
+            var store = NewStore(backend, new ScriptedAudioPlayer());
+            var player = store.Player!;
+            store.PlayAll(player.Daily.Tracks);
+            store.RemoveQueueAt(0); // 移除 B
+            store.Next();
+            Check(CurrentId(store) == "s2", "移除队列后的下一首");
+            store.Next();
+            Check(CurrentId(store) == "s3", "继续播放后面的歌曲");
+            store.Next();
+            Check(CurrentId(store) == "s0", "播完一轮回到第一首");
+            store.Next();
+            Check(CurrentId(store) == "s2", "下一轮不再播放已从队列移除的歌曲");
+        }
+
+        // 下一首播放会移动歌曲位置，本轮后续不应再重复出现
+        {
+            var backend = new FakeBackend();
+            backend.UseSongs(MakeSongs(4));
+            var store = NewStore(backend, new ScriptedAudioPlayer());
+            var player = store.Player!;
+            store.PlayAll(player.Daily.Tracks);
+            int c = player.IndexOf("s2");
+            store.PlayNext(c);
+            var sequence = new List<string>();
+            for (int i = 0; i < 5; i++)
+            {
+                store.Next();
+                sequence.Add(CurrentId(store));
+            }
+            Check(string.Join(",", sequence) == "s2,s1,s3,s0,s1",
+                "下一首播放把歌曲移到当前之后且本轮不再重复", string.Join(",", sequence));
+        }
+    }
 
     private static LyricLine[] MakeLyrics() =>
     [
@@ -915,9 +1136,24 @@ internal sealed class FakeBackend : IMusicBackend
     public string Name => "fake";
 
     public FakeBackend(int duration = 240)
-        => Song = new Song("id1", "Test Song", "Artist", "Album", duration, "", "320K", "", "", 0, false, "hash1");
+    {
+        Song = new Song("id1", "Test Song", "Artist", "Album", duration, "", "320K", "", "", 0, false, "hash1");
+        CatalogSongs.Add(Song);
+        DailySongs.Add(Song);
+    }
 
     public Song Song { get; }
+    public List<Song> CatalogSongs { get; } = new();
+    public List<Song> DailySongs { get; } = new();
+    public HashSet<string> FailingSongIds { get; } = new();
+
+    public void UseSongs(params Song[] songs)
+    {
+        CatalogSongs.Clear();
+        DailySongs.Clear();
+        CatalogSongs.AddRange(songs);
+        DailySongs.AddRange(songs);
+    }
 
     public void ReleaseUrl()
     {
@@ -947,7 +1183,7 @@ internal sealed class FakeBackend : IMusicBackend
     }
 
     public Task<Catalog> GetCatalogAsync(CancellationToken ct = default) => Task.FromResult(new Catalog(
-        [Song], [], [], [], [], [], new Dictionary<string, LyricLine[]>()));
+        CatalogSongs.ToArray(), [], [], [], [], [], new Dictionary<string, LyricLine[]>()));
 
     public Task<DiscoverChannel[]> GetDiscoverChannelsAsync(CancellationToken ct = default)
         => Task.FromResult(Array.Empty<DiscoverChannel>());
@@ -964,7 +1200,7 @@ internal sealed class FakeBackend : IMusicBackend
     public Task<string[]> GetLikedSongIdsAsync(CancellationToken ct = default) => Task.FromResult(Array.Empty<string>());
 
     public Task<DailyRecommend> GetDailyRecommendAsync(CancellationToken ct = default)
-        => Task.FromResult(new DailyRecommend("date", "title", [Song]));
+        => Task.FromResult(new DailyRecommend("date", "title", DailySongs.ToArray()));
 
     public Task<PersonalFmResult> GetPersonalFmAsync(string mode = "normal", string action = "play", Song? current = null,
         int playtimeSeconds = 0, bool isOverplay = false, int remainCount = 0, CancellationToken ct = default)
@@ -977,6 +1213,7 @@ internal sealed class FakeBackend : IMusicBackend
     {
         ct.ThrowIfCancellationRequested();
         Volatile.Write(ref _lastQuality, quality);
+        if (FailingSongIds.Contains(song.Id)) return null;
         if (_urlGate is not { } gate) return "http://fake/audio";
         var canceled = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         using var registration = ct.Register(static state =>

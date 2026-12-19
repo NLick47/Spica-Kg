@@ -69,7 +69,14 @@ public sealed partial class AppStore
         }
     }
 
-    public void Play(int track) => StartTrack(track);
+    public void Play(int track)
+    {
+        var player = Player;
+        if (player is null || (uint)track >= (uint)player.SongCount) return;
+        int[] single = [track];
+        int first = player.PlayFrom(single, 0);
+        if (first >= 0) StartTrack(first);
+    }
 
     
     private string EffectiveQuality => IsSignedIn ? _preferredQuality : QualityTier.Standard;
@@ -119,7 +126,7 @@ public sealed partial class AppStore
         if (player.Playing < 0)
         {
             
-            if (player.Daily.Count > 0) Play(player.Daily[0]);
+            if (player.Daily.Count > 0) PlayFrom(player.Daily.Tracks, 0);
             return;
         }
 
@@ -191,7 +198,7 @@ public sealed partial class AppStore
             return;
         }
         int track = player.TakePrev();
-        if (track >= 0) StartTrack(track);
+        if (track >= 0) StartTrack(track, recordHistory: false);
     }
 
     
@@ -581,13 +588,14 @@ public sealed partial class AppStore
         });
     }
 
-    private void StartTrack(int track, bool keepPosition = false, bool play = true, bool keepHistory = false)
+    private void StartTrack(int track, bool keepPosition = false, bool play = true, bool keepHistory = false,
+        bool recordHistory = true)
     {
         var player = Player;
         if (player is null || (uint)track >= (uint)player.SongCount) return;
 
         float position = keepPosition ? _clock.Position : 0f;
-        player.SetPlaying(track);
+        player.SetPlaying(track, recordHistory);
         _clock.Begin(position, play);
         int request = ++_trackRequest;
         var cancel = ReplaceCancel(ref _trackCancel);
@@ -651,7 +659,7 @@ public sealed partial class AppStore
         if (player is null || ++_unplayable >= 4) return false;
         int track = player.TakeNext(manual: true);
         if (track < 0 || track == player.Playing) return false;
-        StartTrack(track);
+        StartTrack(track, recordHistory: false);
         return true;
     }
 

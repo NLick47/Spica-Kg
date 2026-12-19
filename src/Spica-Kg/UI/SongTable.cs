@@ -173,7 +173,7 @@ internal sealed class SongTable
         if (row.Selected && !playing) ui.Box(rb, rowSkin.Body.Selected);
         if (batchSelected)
             ui.Box(rb, Outline(SpicaKgTheme.Soft, SpicaKgTheme.Accent.WithAlpha(0.45f), 16f));
-        if (row.DoubleClicked && !managing) _store.Play(track);
+        if (row.DoubleClicked && !managing) _store.PlayFrom(_rows.Tracks, row.Index);
 
         
         TableLayout layout = view.Layout;
@@ -238,7 +238,7 @@ internal sealed class SongTable
                         if (playing && !s.IsPlaying) _store.TogglePlay();
                     }
                     else if (playing) _store.TogglePlay();
-                    else _store.Play(track);
+                    else _store.PlayFrom(_rows.Tracks, row.Index);
                 }
             }
         }

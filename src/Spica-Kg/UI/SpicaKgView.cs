@@ -511,7 +511,7 @@ internal sealed partial class SpicaKgView
 
         bool rowFocused = _activeTable is { } table && _rows.Selected >= 0
             && focus == Interaction.Mix(table.InteractionId, _rows.Selected);
-        if (rowFocused && input.EnterPressed) _store.Play(_rows[_rows.Selected]);
+        if (rowFocused && input.EnterPressed) _store.PlayFrom(_rows.Tracks, _rows.Selected);
         if (input.SpacePressed && (!ctx.HasFocus || rowFocused)) _store.TogglePlay();
     }
 

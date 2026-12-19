@@ -271,6 +271,7 @@ internal sealed partial class SpicaKgView
         var tok = ui.Theme.ResolvedTokens;
         ui.Box(panel, Outline(tok.Card.Background, tok.Card.Border, 20f));
         if (!TryGetRisingRank(s, out var rank)) return;
+        int[] rankTracks = s.TracksOf(rank.SongIds);
         ui.Text("飙升榜", new Rect(panel.X + 18f, panel.Y + 15f, MathF.Max(0f, panel.W - 36f), 22f),
             Txt(tok.BodyStrong.Color, 14f, bold: true, letterSpacing: 0.1f));
 
@@ -299,7 +300,12 @@ internal sealed partial class SpicaKgView
                 : Color.Lerp(tok.Nav.NormalText, tok.Table.RowText, st.HoverT);
             ui.TextFit(song.Title, new Rect(textX, row.Y + 4f, textW, 17f), Txt(titleInk, 12.5f, bold: playing));
             ui.TextFit(song.Artist, new Rect(textX, row.Y + 21f, textW, 14f), Txt(tok.Table.SecondaryText, 10.5f));
-            if (Pressed(st)) _store.Play(track);
+            if (Pressed(st))
+            {
+                int at = Array.IndexOf(rankTracks, track);
+                if (at >= 0) _store.PlayFrom(rankTracks, at);
+                else _store.Play(track);
+            }
             shown++;
         }
     }
@@ -668,7 +674,13 @@ internal sealed partial class SpicaKgView
                     Txt(k == 0 ? tok.Nav.ActiveIndicator : tok.Nav.SectionText, 11f, bold: true));
                 ui.TextFit(song.Title, new Rect(row.X + 20f, row.Y, MathF.Max(0f, row.W - 20f), row.H),
                     Txt(tok.Table.SecondaryText, 12f));
-                if (Pressed(rowSt)) _store.Play(track);
+                if (Pressed(rowSt))
+                {
+                    int[] rankTracks = s.TracksOf(rank.SongIds);
+                    int at = Array.IndexOf(rankTracks, track);
+                    if (at >= 0) _store.PlayFrom(rankTracks, at);
+                    else _store.Play(track);
+                }
             }
         }
         if (Pressed(cardSt)) _store.PlayAll(s.TracksOf(rank.SongIds));
@@ -1960,7 +1972,7 @@ internal sealed partial class SpicaKgView
             if (coverClicked)
             {
                 if (active) _store.TogglePlay();
-                else _store.Play(track);
+                else PlayContextTrack(s.FmSongs, track);
             }
             else if (likeClicked) _store.ToggleLike(track);
             else if (addClicked || rightClicked)
@@ -1973,8 +1985,15 @@ internal sealed partial class SpicaKgView
         if (rowSt.Clicked || rowSt.Activated)
         {
             if (active) _store.TogglePlay();
-            else _store.Play(track);
+            else PlayContextTrack(s.FmSongs, track);
         }
+    }
+
+    private void PlayContextTrack(SongList list, int track)
+    {
+        int at = list.IndexOf(track);
+        if (at >= 0) _store.PlayFrom(list.Tracks, at);
+        else _store.Play(track);
     }
 
     private static bool DrawFmPrimaryButton(ref Ui ui, in Rect r, string label, bool enabled, bool light)
