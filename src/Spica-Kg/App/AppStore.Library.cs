@@ -16,7 +16,7 @@ public sealed partial class AppStore
     {
         name = name.Trim();
         var player = Player;
-        if (player is null || name.Length == 0) return;
+        if (name.Length == 0) return;
         var song = (uint)track < (uint)player.SongCount ? player[track] : null;
         int generation = _generation;
         RunDetached("create playlist", async () =>
@@ -28,7 +28,7 @@ public sealed partial class AppStore
                 {
                     Post(() =>
                     {
-                        if (generation != _generation || !ReferenceEquals(player, Player)) return;
+                        if (!IsCurrent(player, generation)) return;
                         Notice = $"新建歌单「{name}」失败";
                     });
                     return;
@@ -41,7 +41,7 @@ public sealed partial class AppStore
                 }
                 Post(() =>
                 {
-                    if (generation != _generation || !ReferenceEquals(player, Player)) return;
+                    if (!IsCurrent(player, generation)) return;
                     player.AddMine(created);
                     if (song is not null && player.Page == Page.Playlist && player.OpenPlaylist?.Id == created.Id)
                     {
@@ -55,7 +55,7 @@ public sealed partial class AppStore
             {
                 Post(() =>
                 {
-                    if (generation != _generation || !ReferenceEquals(player, Player)) return;
+                    if (!IsCurrent(player, generation)) return;
                     Notice = Describe(ex);
                 });
             }
@@ -65,7 +65,7 @@ public sealed partial class AppStore
     public void AddToPlaylist(int track, Playlist target)
     {
         var player = Player;
-        if (player is null || (uint)track >= (uint)player.SongCount) return;
+        if ((uint)track >= (uint)player.SongCount) return;
         var song = player[track];
         int generation = _generation;
         RunDetached("add to playlist", async () =>
@@ -75,7 +75,7 @@ public sealed partial class AppStore
                 await _backend.AddSongToPlaylistAsync(target, song).ConfigureAwait(false);
                 Post(() =>
                 {
-                    if (generation != _generation || !ReferenceEquals(player, Player)) return;
+                    if (!IsCurrent(player, generation)) return;
                     int at = player.IndexOf(song.Id);
                     if (at >= 0)
                     {
@@ -92,7 +92,7 @@ public sealed partial class AppStore
             {
                 Post(() =>
                 {
-                    if (generation != _generation || !ReferenceEquals(player, Player)) return;
+                    if (!IsCurrent(player, generation)) return;
                     Notice = Describe(ex);
                 });
             }
@@ -103,7 +103,7 @@ public sealed partial class AppStore
     public void RemoveSongsFromPlaylist(IReadOnlyList<int> tracks, Playlist target)
     {
         var player = Player;
-        if (player is null || tracks.Count == 0) return;
+        if (tracks.Count == 0) return;
         var songs = new List<Song>(tracks.Count);
         foreach (int track in tracks)
             if ((uint)track < (uint)player.SongCount) songs.Add(player[track]);
@@ -127,7 +127,7 @@ public sealed partial class AppStore
             }
             Post(() =>
             {
-                if (generation != _generation || !ReferenceEquals(player, Player)) return;
+                if (!IsCurrent(player, generation)) return;
                 foreach (var song in removed)
                 {
                     int at = player.IndexOf(song.Id);
@@ -144,7 +144,7 @@ public sealed partial class AppStore
     public void RemoveFromPlaylist(int track, Playlist target)
     {
         var player = Player;
-        if (player is null || (uint)track >= (uint)player.SongCount) return;
+        if ((uint)track >= (uint)player.SongCount) return;
         var song = player[track];
         int generation = _generation;
         RunDetached("remove from playlist", async () =>
@@ -154,7 +154,7 @@ public sealed partial class AppStore
                 await _backend.RemoveSongFromPlaylistAsync(target, song).ConfigureAwait(false);
                 Post(() =>
                 {
-                    if (generation != _generation || !ReferenceEquals(player, Player)) return;
+                    if (!IsCurrent(player, generation)) return;
                     int at = player.IndexOf(song.Id);
                     if (at >= 0)
                     {
@@ -168,7 +168,7 @@ public sealed partial class AppStore
             {
                 Post(() =>
                 {
-                    if (generation != _generation || !ReferenceEquals(player, Player)) return;
+                    if (!IsCurrent(player, generation)) return;
                     Notice = Describe(ex);
                 });
             }
@@ -185,7 +185,7 @@ public sealed partial class AppStore
     public void DeletePlaylist(Playlist playlist)
     {
         var player = Player;
-        if (player is null || playlist.Id.Length == 0) return;
+        if (playlist.Id.Length == 0) return;
         int generation = _generation;
         RunDetached("delete playlist", async () =>
         {
@@ -194,7 +194,7 @@ public sealed partial class AppStore
                 await _backend.DeletePlaylistAsync(playlist).ConfigureAwait(false);
                 Post(() =>
                 {
-                    if (generation != _generation || !ReferenceEquals(player, Player)) return;
+                    if (!IsCurrent(player, generation)) return;
                     player.RemoveMine(playlist.Id);
                     if (player.OpenPlaylist?.Id == playlist.Id)
                     {
@@ -208,7 +208,7 @@ public sealed partial class AppStore
             {
                 Post(() =>
                 {
-                    if (generation != _generation || !ReferenceEquals(player, Player)) return;
+                    if (!IsCurrent(player, generation)) return;
                     Notice = Describe(ex);
                 });
             }
@@ -237,7 +237,7 @@ public sealed partial class AppStore
             {
                 Post(() =>
                 {
-                    if (generation != _generation || !ReferenceEquals(player, Player)) return;
+                    if (!IsCurrent(player, generation)) return;
                     if (player.IsFavoriteAlbum(album) == target) player.SetFavoriteAlbum(album.Id, !target);
                     _localDirty = true;
                     Notice = Describe(ex);
@@ -265,7 +265,7 @@ public sealed partial class AppStore
                     var collected = await _backend.CollectPlaylistAsync(playlist).ConfigureAwait(false);
                     Post(() =>
                     {
-                        if (generation != _generation || !ReferenceEquals(player, Player)) return;
+                        if (!IsCurrent(player, generation)) return;
                         if (collected is not null) player.AddMine(collected);
                     });
                 }
@@ -274,7 +274,7 @@ public sealed partial class AppStore
                     await _backend.UncollectPlaylistAsync(playlist).ConfigureAwait(false);
                     Post(() =>
                     {
-                        if (generation != _generation || !ReferenceEquals(player, Player)) return;
+                        if (!IsCurrent(player, generation)) return;
                         player.RemoveMine(playlist.Id);
                     });
                 }
@@ -283,7 +283,7 @@ public sealed partial class AppStore
             {
                 Post(() =>
                 {
-                    if (generation != _generation || !ReferenceEquals(player, Player)) return;
+                    if (!IsCurrent(player, generation)) return;
                     if (player.IsFavorite(playlist) == target) player.SetFavorite(playlist.Id, !target);
                     _localDirty = true;
                     Notice = Describe(ex);

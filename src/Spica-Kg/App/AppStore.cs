@@ -43,7 +43,7 @@ public sealed partial class AppStore
     public LoadState Content { get; private set; } = LoadState.Idle;
     public string? ContentError { get; private set; }
     
-    public PlayerState? Player { get; private set; } = PlayerState.Empty;
+    public PlayerState Player { get; private set; } = PlayerState.Empty;
 
     
     private int _trackRequest;               
@@ -78,18 +78,18 @@ public sealed partial class AppStore
     public bool HasPendingRequests => Volatile.Read(ref _pendingRequests) > 0;
 
     
-    public bool SidebarCollapsed { get; private set; }
-    public bool LyricsPanel { get; private set; }
-    public bool LyricsTranslation { get; private set; }
-    public bool DesktopLyrics { get; private set; }
-    public bool DesktopLyricsLocked { get; private set; }
-    public int DesktopLyricsX { get; private set; } = -1;
-    public int DesktopLyricsY { get; private set; } = -1;
-    public float DesktopLyricsFontSize { get; private set; } = DesktopLyricsFont.DefaultSize;
-    public bool DesktopLyricsTranslation { get; private set; } = true;
-    public bool? ThemeLight { get; private set; }
     private LocalState _prefs = LocalState.Empty;
-    private string _preferredQuality = QualityTier.Lossless;
+
+    public bool SidebarCollapsed => _prefs.SidebarCollapsed;
+    public bool LyricsPanel => _prefs.LyricsPanel;
+    public bool LyricsTranslation => _prefs.LyricsTranslation;
+    public bool DesktopLyrics => _prefs.DesktopLyrics;
+    public bool DesktopLyricsLocked => _prefs.DesktopLyricsLocked;
+    public int DesktopLyricsX => _prefs.DesktopLyricsX;
+    public int DesktopLyricsY => _prefs.DesktopLyricsY;
+    public float DesktopLyricsFontSize => _prefs.DesktopLyricsFontSize;
+    public bool DesktopLyricsTranslation => _prefs.DesktopLyricsTranslation;
+    public bool? ThemeLight => _prefs.ThemeLight;
     private string _stableQuality = QualityTier.Lossless;
 
     
@@ -167,10 +167,32 @@ public sealed partial class AppStore
 
     private void Run(Func<CancellationToken, Task<Action>> work, Action<Exception> onError,
         CancellationToken ct = default)
+        => RunTracked("request", () => RunCore(work, onError, ct));
+
+    private void RunTracked(string label, Func<Task> work)
     {
         Interlocked.Increment(ref _pendingRequests);
-        RunDetached("request", () => RunCore(work, onError, ct));
+        RunDetached(label, async () =>
+        {
+            try
+            {
+                await work().ConfigureAwait(false);
+            }
+            finally
+            {
+                Interlocked.Decrement(ref _pendingRequests);
+                NotifyWake();
+            }
+        });
     }
+
+    private bool IsCurrent(PlayerState player) => ReferenceEquals(player, Player);
+
+    private bool IsCurrent(PlayerState player, int generation)
+        => generation == _generation && ReferenceEquals(player, Player);
+
+    private bool IsCurrent(PlayerState player, int request, int currentRequest)
+        => request == currentRequest && ReferenceEquals(player, Player);
 
     private async Task RunCore(Func<CancellationToken, Task<Action>> work, Action<Exception> onError,
         CancellationToken ct)
@@ -193,11 +215,6 @@ public sealed partial class AppStore
             {
                 if (!ct.IsCancellationRequested) onError(ex);
             });
-        }
-        finally
-        {
-            Interlocked.Decrement(ref _pendingRequests);
-            NotifyWake();
         }
     }
 

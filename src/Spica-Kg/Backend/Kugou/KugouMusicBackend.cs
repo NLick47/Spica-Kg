@@ -1554,8 +1554,8 @@ public sealed class KugouMusicBackend : IMusicBackend, IDisposable
         var songsTask = FetchArtistSongsAsync(wire, artistId, artist.Name, ct);
         var albumsTask = FetchArtistAlbumsAsync(wire, artistId, artist.Name, ct);
         await Task.WhenAll(songsTask, albumsTask).ConfigureAwait(false);
-        var songs = songsTask.Result;
-        var albums = albumsTask.Result;
+        var songs = await songsTask.ConfigureAwait(false);
+        var albums = await albumsTask.ConfigureAwait(false);
         if (artist.Avatar.Length == 0 && songs.Count > 0 && songs[0].Cover.Length > 0)
             artist = artist with { Avatar = songs[0].Cover };
         return new ArtistDetail(artist, songs.ToArray(), albums.ToArray());

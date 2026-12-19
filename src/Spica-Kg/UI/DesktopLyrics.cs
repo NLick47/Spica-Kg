@@ -215,7 +215,7 @@ internal sealed class DesktopLyrics : ISatelliteApp
         if (_window is not { } window) return;
 
         var player = _store.Player;
-        bool show = _store.DesktopLyrics && player is not null && player.Playing >= 0;
+        bool show = _store.DesktopLyrics && player.Playing >= 0;
         if (window.Visible != show) window.Visible = show;
 
         _locked = _store.DesktopLyricsLocked;

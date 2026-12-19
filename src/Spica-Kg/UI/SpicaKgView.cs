@@ -312,7 +312,7 @@ internal sealed partial class SpicaKgView
         DrawBackdrop(ref ui, w, h);
 
         var player = _store.Player;
-        if (player is null || (ReferenceEquals(player, PlayerState.Empty) && _store.Content == LoadState.Failed))
+        if ((ReferenceEquals(player, PlayerState.Empty) && _store.Content == LoadState.Failed))
         {
             DrawGate(ref ui, w, h);
             DragRegion(ref ui, _windowChrome.TrimDragRegion(frame, w));

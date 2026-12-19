@@ -130,7 +130,7 @@ public sealed partial class AppStore
     {
         var player = Player;
         keyword = keyword.Trim();
-        if (player is null || keyword.Length == 0) return;
+        if (keyword.Length == 0) return;
         RecordSearch(keyword);
 
         int request = ++_searchRequest;
@@ -149,13 +149,13 @@ public sealed partial class AppStore
             var artistsTask = _backend.SearchArtistsAsync(keyword, ct);
             await Task.WhenAll((Task)songsTask, (Task)playlistsTask, (Task)albumsTask, (Task)artistsTask)
                 .ConfigureAwait(false);
-            var songs = songsTask.Result;
-            var playlists = playlistsTask.Result;
-            var albums = albumsTask.Result;
-            var artists = artistsTask.Result;
+            var songs = await songsTask.ConfigureAwait(false);
+            var playlists = await playlistsTask.ConfigureAwait(false);
+            var albums = await albumsTask.ConfigureAwait(false);
+            var artists = await artistsTask.ConfigureAwait(false);
             return () =>
             {
-                if (request != _searchRequest || !ReferenceEquals(player, Player)) return;
+                if (!IsCurrent(player, request, _searchRequest)) return;
                 player.SetSearchResults(songs);
                 player.SetSearchResults(playlists);
                 player.SetSearchResults(albums);
@@ -165,7 +165,7 @@ public sealed partial class AppStore
             };
         }, ex =>
         {
-            if (request != _searchRequest || !ReferenceEquals(player, Player)) return;
+            if (!IsCurrent(player, request, _searchRequest)) return;
             player.SearchLoading = false;
             player.SearchError = Describe(ex);
         }, cancel.Token);
@@ -174,7 +174,7 @@ public sealed partial class AppStore
     public void OpenAlbum(string albumId)
     {
         var player = Player;
-        if (player is null || albumId.Length == 0) return;
+        if (albumId.Length == 0) return;
         int request = ++_albumRequest;
         var cancel = ReplaceCancel(ref _albumCancel);
         player.Page = Page.Album;
@@ -189,14 +189,14 @@ public sealed partial class AppStore
             var detail = await _backend.GetAlbumAsync(albumId, ct).ConfigureAwait(false);
             return () =>
             {
-                if (request != _albumRequest || !ReferenceEquals(player, Player)) return;
+                if (!IsCurrent(player, request, _albumRequest)) return;
                 player.OpenAlbum = detail.Album;
                 player.SetAlbumSongs(detail.Songs);
                 player.AlbumLoading = false;
             };
         }, ex =>
         {
-            if (request != _albumRequest || !ReferenceEquals(player, Player)) return;
+            if (!IsCurrent(player, request, _albumRequest)) return;
             player.AlbumLoading = false;
             player.AlbumError = Describe(ex);
         }, cancel.Token);
@@ -205,7 +205,7 @@ public sealed partial class AppStore
     public void OpenArtist(string artistId)
     {
         var player = Player;
-        if (player is null || artistId.Length == 0) return;
+        if (artistId.Length == 0) return;
         int request = ++_artistRequest;
         var cancel = ReplaceCancel(ref _artistCancel);
         player.Page = Page.Artist;
@@ -222,7 +222,7 @@ public sealed partial class AppStore
             var detail = await _backend.GetArtistAsync(artistId, ct).ConfigureAwait(false);
             return () =>
             {
-                if (request != _artistRequest || !ReferenceEquals(player, Player)) return;
+                if (!IsCurrent(player, request, _artistRequest)) return;
                 player.SetArtistDetail(detail);
                 player.ArtistLoading = false;
                 // 专辑封面按可见卡片延迟请求普通尺寸文件，这里只预取歌手头像
@@ -230,7 +230,7 @@ public sealed partial class AppStore
             };
         }, ex =>
         {
-            if (request != _artistRequest || !ReferenceEquals(player, Player)) return;
+            if (!IsCurrent(player, request, _artistRequest)) return;
             player.ArtistLoading = false;
             player.ArtistError = Describe(ex);
         }, cancel.Token);
@@ -240,7 +240,6 @@ public sealed partial class AppStore
     public void OpenPlaylist(Playlist playlist, bool play = false)
     {
         var player = Player;
-        if (player is null) return;
 
         int request = ++_playlistRequest;
         var cancel = ReplaceCancel(ref _playlistCancel);
@@ -256,14 +255,14 @@ public sealed partial class AppStore
             var songs = await _backend.GetPlaylistSongsAsync(playlist, ct).ConfigureAwait(false);
             return () =>
             {
-                if (request != _playlistRequest || !ReferenceEquals(player, Player)) return;
+                if (!IsCurrent(player, request, _playlistRequest)) return;
                 player.SetPlaylistSongs(songs);
                 player.PlaylistLoading = false;
                 if (_playWhenLoaded) PlayAll(player.PlaylistSongs.Tracks, playlist.Name);
             };
         }, ex =>
         {
-            if (request != _playlistRequest || !ReferenceEquals(player, Player)) return;
+            if (!IsCurrent(player, request, _playlistRequest)) return;
             player.PlaylistLoading = false;
             player.PlaylistError = Describe(ex);
         }, cancel.Token);

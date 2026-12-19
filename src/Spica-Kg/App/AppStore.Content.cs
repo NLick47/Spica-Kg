@@ -82,55 +82,46 @@ public sealed partial class AppStore
     private void StartAccountBasics(PlayerState player, int generation, CancellationToken ct)
     {
         _mineState = LoadState.Loading;
-        Interlocked.Increment(ref _pendingRequests);
-        RunDetached("account basics", async () =>
+        RunTracked("account basics", async () =>
         {
+            Playlist[] mine = [];
             try
             {
-                Playlist[] mine = [];
-                try
-                {
-                    mine = await _backend.GetUserPlaylistsAsync(ct).ConfigureAwait(false);
-                }
-                catch (OperationCanceledException) when (ct.IsCancellationRequested)
-                {
-                    return;
-                }
-                catch (Exception ex)
-                {
-                    Console.Error.WriteLine($"[Store] user playlists failed: {ex.Message}");
-                }
-                Post(() =>
-                {
-                    if (generation != _generation || !ReferenceEquals(player, Player)) return;
-                    player.SetUserPlaylists(mine);
-                    _mineState = LoadState.Ready;
-                });
-
-                string[] liked = [];
-                try
-                {
-                    liked = await _backend.GetLikedSongIdsAsync(ct).ConfigureAwait(false);
-                }
-                catch (OperationCanceledException) when (ct.IsCancellationRequested)
-                {
-                    return;
-                }
-                catch (Exception ex)
-                {
-                    Console.Error.WriteLine($"[Store] liked songs failed: {ex.Message}");
-                }
-                Post(() =>
-                {
-                    if (generation != _generation || !ReferenceEquals(player, Player)) return;
-                    player.SetLikedSongIds(liked);
-                });
+                mine = await _backend.GetUserPlaylistsAsync(ct).ConfigureAwait(false);
             }
-            finally
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
-                Interlocked.Decrement(ref _pendingRequests);
-                NotifyWake();
+                return;
             }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine($"[Store] user playlists failed: {ex.Message}");
+            }
+            Post(() =>
+            {
+                if (!IsCurrent(player, generation)) return;
+                player.SetUserPlaylists(mine);
+                _mineState = LoadState.Ready;
+            });
+
+            string[] liked = [];
+            try
+            {
+                liked = await _backend.GetLikedSongIdsAsync(ct).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                return;
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine($"[Store] liked songs failed: {ex.Message}");
+            }
+            Post(() =>
+            {
+                if (!IsCurrent(player, generation)) return;
+                player.SetLikedSongIds(liked);
+            });
         });
     }
 
@@ -140,7 +131,7 @@ public sealed partial class AppStore
     public bool ShowPageSkeleton(Page page)
     {
         var player = Player;
-        if (player is null || ReferenceEquals(player, PlayerState.Empty))
+        if (ReferenceEquals(player, PlayerState.Empty))
             return Content is LoadState.Idle or LoadState.Loading;
         if (Content != LoadState.Ready) return false;
         return page switch
@@ -194,7 +185,7 @@ public sealed partial class AppStore
                 .ConfigureAwait(false);
             return () =>
             {
-                if (generation != _generation || !ReferenceEquals(player, Player)) return;
+                if (!IsCurrent(player, generation)) return;
                 player.SetChannels(channels);
                 _channelsState = LoadState.Ready;
                 RequestChannelCovers(channels);
@@ -217,64 +208,55 @@ public sealed partial class AppStore
     private void StartDiscoverRest(PlayerState player, int generation)
     {
         _discoverRestStarted = true;
-        Interlocked.Increment(ref _pendingRequests);
         var ct = _contentCancel?.Token ?? default;
-        RunDetached("discover rest", async () =>
+        RunTracked("discover rest", async () =>
         {
+            DiscoverChannel[] moreChannels = [];
             try
             {
-                DiscoverChannel[] moreChannels = [];
-                try
-                {
-                    moreChannels = await _backend
-                        .GetDiscoverChannelsAsync(DiscoverFirstChannels, 0, DiscoverChannelSongs, ct)
-                        .ConfigureAwait(false);
-                }
-                catch (OperationCanceledException) when (ct.IsCancellationRequested)
-                {
-                    return;
-                }
-                catch (Exception ex)
-                {
-                    Console.Error.WriteLine($"[Store] remaining channels failed: {ex.Message}");
-                }
-                if (moreChannels.Length > 0)
-                {
-                    Post(() =>
-                    {
-                        if (generation != _generation || !ReferenceEquals(player, Player)) return;
-                        player.AppendChannels(moreChannels);
-                        RequestChannelCovers(moreChannels);
-                    });
-                }
-
-                RankData moreRanks = new([], []);
-                try
-                {
-                    moreRanks = await _backend.GetRanksAsync(DiscoverFirstRanks, 0, DiscoverRankSongs, ct)
-                        .ConfigureAwait(false);
-                }
-                catch (OperationCanceledException) when (ct.IsCancellationRequested)
-                {
-                    return;
-                }
-                catch (Exception ex)
-                {
-                    Console.Error.WriteLine($"[Store] remaining ranks failed: {ex.Message}");
-                }
-                if (moreRanks.Ranks.Length > 0)
-                {
-                    Post(() =>
-                    {
-                        if (generation != _generation || !ReferenceEquals(player, Player)) return;
-                        player.AppendRanks(moreRanks);
-                    });
-                }
+                moreChannels = await _backend
+                    .GetDiscoverChannelsAsync(DiscoverFirstChannels, 0, DiscoverChannelSongs, ct)
+                    .ConfigureAwait(false);
             }
-            finally
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
-                Interlocked.Decrement(ref _pendingRequests);
-                NotifyWake();
+                return;
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine($"[Store] remaining channels failed: {ex.Message}");
+            }
+            if (moreChannels.Length > 0)
+            {
+                Post(() =>
+                {
+                    if (!IsCurrent(player, generation)) return;
+                    player.AppendChannels(moreChannels);
+                    RequestChannelCovers(moreChannels);
+                });
+            }
+
+            RankData moreRanks = new([], []);
+            try
+            {
+                moreRanks = await _backend.GetRanksAsync(DiscoverFirstRanks, 0, DiscoverRankSongs, ct)
+                    .ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                return;
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine($"[Store] remaining ranks failed: {ex.Message}");
+            }
+            if (moreRanks.Ranks.Length > 0)
+            {
+                Post(() =>
+                {
+                    if (!IsCurrent(player, generation)) return;
+                    player.AppendRanks(moreRanks);
+                });
             }
         });
     }
@@ -290,7 +272,7 @@ public sealed partial class AppStore
             var playlists = await _backend.GetRecommendedPlaylistsAsync(ct).ConfigureAwait(false);
             return () =>
             {
-                if (generation != _generation || !ReferenceEquals(player, Player)) return;
+                if (!IsCurrent(player, generation)) return;
                 player.SetRecommendedPlaylists(playlists);
                 _recommendedPlaylistsState = LoadState.Ready;
             };
@@ -308,7 +290,7 @@ public sealed partial class AppStore
             var ranks = await _backend.GetRanksAsync(0, DiscoverFirstRanks, DiscoverRankSongs, ct).ConfigureAwait(false);
             return () =>
             {
-                if (generation != _generation || !ReferenceEquals(player, Player)) return;
+                if (!IsCurrent(player, generation)) return;
                 player.SetRanks(ranks);
                 _ranksState = LoadState.Ready;
             };
@@ -326,7 +308,7 @@ public sealed partial class AppStore
             var history = await _backend.GetPlayHistoryAsync(ct).ConfigureAwait(false);
             return () =>
             {
-                if (generation != _generation || !ReferenceEquals(player, Player)) return;
+                if (!IsCurrent(player, generation)) return;
                 player.SetCloudHistory(history);
                 _historyState = LoadState.Ready;
             };
@@ -335,7 +317,7 @@ public sealed partial class AppStore
 
     private void FailBackground(int generation, PlayerState player, Exception ex, Action? markFailed = null)
     {
-        if (generation != _generation || !ReferenceEquals(player, Player)) return;
+        if (!IsCurrent(player, generation)) return;
         markFailed?.Invoke();
         Notice = Describe(ex);
     }
@@ -347,7 +329,7 @@ public sealed partial class AppStore
     public void RequestPlaylistCover(Playlist playlist)
     {
         var player = Player;
-        if (player is null || playlist.Id.Length == 0 || playlist.Covers.Length > 0) return;
+        if (playlist.Id.Length == 0 || playlist.Covers.Length > 0) return;
         long now = Environment.TickCount64;
         if (_playlistCoverFailures.TryGetValue(playlist.Id, out long retryAt))
         {
@@ -356,8 +338,7 @@ public sealed partial class AppStore
         }
         if (!_playlistCoverRequests.Add(playlist.Id)) return;
         int generation = _generation;
-        Interlocked.Increment(ref _pendingRequests);
-        RunDetached("playlist cover", async () =>
+        RunTracked("playlist cover", async () =>
         {
             string? cover = null;
             try
@@ -368,12 +349,7 @@ public sealed partial class AppStore
             {
                 Console.Error.WriteLine($"[Store] playlist cover failed: {ex.Message}");
             }
-            finally
-            {
-                Post(() => CompletePlaylistCoverRequest(player, generation, playlist.Id, cover));
-                Interlocked.Decrement(ref _pendingRequests);
-                NotifyWake();
-            }
+            Post(() => CompletePlaylistCoverRequest(player, generation, playlist.Id, cover));
         });
     }
 
@@ -381,7 +357,7 @@ public sealed partial class AppStore
     {
         if (generation != _generation) return;
         _playlistCoverRequests.Remove(id);
-        if (!ReferenceEquals(player, Player)) return;
+        if (!IsCurrent(player)) return;
         if (cover is { Length: > 0 })
         {
             player.SetPlaylistCover(id, cover);
@@ -410,8 +386,7 @@ public sealed partial class AppStore
             CoverSlot.Avatar => 96,
             _ => 400,
         };
-        Interlocked.Increment(ref _pendingRequests);
-        RunDetached("cover", async () =>
+        RunTracked("cover", async () =>
         {
             string? path = null;
             try
@@ -422,12 +397,7 @@ public sealed partial class AppStore
             {
                 Console.Error.WriteLine($"[Store] cover failed: {ex.Message}");
             }
-            finally
-            {
-                Post(() => CompleteCoverRequest(key, cover, path, slot));
-                Interlocked.Decrement(ref _pendingRequests);
-                NotifyWake();
-            }
+            Post(() => CompleteCoverRequest(key, cover, path, slot));
         });
     }
 

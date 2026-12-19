@@ -15,19 +15,12 @@ public sealed partial class AppStore
     
     public void Start()
     {
-        _prefs = _local.Load();
-        _preferredQuality = QualityTier.Normalize(_prefs.Quality);
-        _prefs = _prefs with { Quality = _preferredQuality };
-        SidebarCollapsed = _prefs.SidebarCollapsed;
-        LyricsPanel = _prefs.LyricsPanel;
-        LyricsTranslation = _prefs.LyricsTranslation;
-        DesktopLyrics = _prefs.DesktopLyrics;
-        DesktopLyricsLocked = _prefs.DesktopLyricsLocked;
-        DesktopLyricsX = _prefs.DesktopLyricsX;
-        DesktopLyricsY = _prefs.DesktopLyricsY;
-        DesktopLyricsFontSize = DesktopLyricsFont.Normalize(_prefs.DesktopLyricsFontSize);
-        DesktopLyricsTranslation = _prefs.DesktopLyricsTranslation;
-        ThemeLight = _prefs.ThemeLight;
+        var stored = _local.Load();
+        _prefs = stored with
+        {
+            Quality = QualityTier.Normalize(stored.Quality),
+            DesktopLyricsFontSize = DesktopLyricsFont.Normalize(stored.DesktopLyricsFontSize),
+        };
         _searchHistory = NormalizeSearchHistory(_prefs.SearchHistory);
         InitCheckIn();
 

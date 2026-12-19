@@ -101,7 +101,7 @@ internal sealed class TrayMenu : ISatelliteApp
         _scrubTrack = -1;
         _scrubProgress = 0f;
         var player = _store.Player;
-        if (player is null || player.Playing < 0) return;
+        if (player.Playing < 0) return;
         float duration = player.Current.Duration;
         if (duration > 0f) _store.Seek(progress * duration);
     }
@@ -147,7 +147,7 @@ internal sealed class TrayMenu : ISatelliteApp
         if (!window.Visible || openedNow) return;
 
         var player = _store.Player;
-        if (_scrubActive && (player is null || player.Playing != _scrubTrack))
+        if (_scrubActive && player.Playing != _scrubTrack)
         {
             _scrubActive = false;
             _scrubTrack = -1;
@@ -196,8 +196,7 @@ internal sealed class TrayMenu : ISatelliteApp
     {
         var store = _store;
         var player = store.Player;
-        bool ready = player is not null && !ReferenceEquals(player, PlayerState.Empty)
-            && store.Content == LoadState.Ready;
+        bool ready = !ReferenceEquals(player, PlayerState.Empty) && store.Content == LoadState.Ready;
         bool hasTrack = ready && player!.Playing >= 0;
         bool playing = hasTrack && player!.IsPlaying;
         bool canPlay = hasTrack || (ready && player!.Daily.Count > 0);
@@ -416,7 +415,7 @@ internal sealed class TrayMenu : ISatelliteApp
         float progress = 0f;
         float hoverT = 0f;
         float pressT = 0f;
-        bool interactive = hasTrack && player is not null && duration > 0f;
+        bool interactive = hasTrack && duration > 0f;
 
         if (interactive)
         {

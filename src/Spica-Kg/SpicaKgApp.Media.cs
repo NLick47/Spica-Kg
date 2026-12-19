@@ -36,7 +36,6 @@ internal sealed partial class SpicaKgApp
         while (_mediaSession.TryDequeueCommand(out MediaCommand command))
         {
             var player = _store.Player;
-            if (player is null) continue;
             switch (command.Kind)
             {
                 case MediaCommandKind.Play:
@@ -65,12 +64,12 @@ internal sealed partial class SpicaKgApp
     {
         if (_mediaSession is null) return;
         var player = _store.Player;
-        bool hasTrack = _store.Content == LoadState.Ready && player is not null
+        bool hasTrack = _store.Content == LoadState.Ready
             && !ReferenceEquals(player, PlayerState.Empty) && player.Playing >= 0;
         MediaTrack? track = null;
         double position = 0, duration = 0;
         bool playing = false, loading = false;
-        if (hasTrack && player is not null)
+        if (hasTrack )
         {
             var song = player.Current;
             string coverPath = "";

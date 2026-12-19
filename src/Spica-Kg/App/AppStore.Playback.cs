@@ -25,7 +25,6 @@ public sealed partial class AppStore
         CheckInTick();
         _clock.Tick();
         var player = Player;
-        if (player is null) return;
         if (!ReferenceEquals(player, PlayerState.Empty) && Content == LoadState.Ready)
         {
             EnsurePageData(player);
@@ -93,7 +92,7 @@ public sealed partial class AppStore
     public void Play(int track)
     {
         var player = Player;
-        if (player is null || (uint)track >= (uint)player.SongCount) return;
+        if ((uint)track >= (uint)player.SongCount) return;
         _unplayable = 0;
         int[] single = [track];
         int first = player.PlayFrom(single, 0);
@@ -101,7 +100,7 @@ public sealed partial class AppStore
     }
 
     
-    private string EffectiveQuality => IsSignedIn ? _preferredQuality : QualityTier.Standard;
+    private string EffectiveQuality => IsSignedIn ? _prefs.Quality : QualityTier.Standard;
 
     private void SyncPlayerQuality(PlayerState player)
     {
@@ -112,7 +111,6 @@ public sealed partial class AppStore
     public void SetQuality(string quality)
     {
         var player = Player;
-        if (player is null) return;
         string tier = QualityTier.Normalize(quality);
         if (!IsSignedIn)
         {
@@ -155,7 +153,7 @@ public sealed partial class AppStore
                 var result = await _backend.GetPlayUrlAsync(song, tier, token).ConfigureAwait(false);
                 Post(() =>
                 {
-                    if (request != _qualityRequest || !ReferenceEquals(player, Player)) return;
+                    if (!IsCurrent(player, request, _qualityRequest)) return;
                     if (player.Playing != track || !string.Equals(player.Current.Id, song.Id, StringComparison.Ordinal)) return;
                     if (result is not { Url.Length: > 0 } resolved)
                     {
@@ -182,7 +180,7 @@ public sealed partial class AppStore
             {
                 Post(() =>
                 {
-                    if (request != _qualityRequest || !ReferenceEquals(player, Player)) return;
+                    if (!IsCurrent(player, request, _qualityRequest)) return;
                     if (player.Playing != track || !string.Equals(player.Current.Id, song.Id, StringComparison.Ordinal)) return;
                     RecoverFailedSwitch(player, track, song.Id, previous, tier, _activeSource, Describe(ex));
                 });
@@ -192,7 +190,6 @@ public sealed partial class AppStore
 
     private void CommitQuality(PlayerState player, string tier)
     {
-        _preferredQuality = tier;
         _prefs = _prefs with { Quality = tier };
         player.Quality = tier;
         _localDirty = true;
@@ -214,7 +211,7 @@ public sealed partial class AppStore
         ApplySource(song, track, tier, resolved, qualitySwitch: true, previousQuality);
         _localDirty = true;
 
-        if (needLyrics && request == _trackRequest && ReferenceEquals(player, Player))
+        if (needLyrics && IsCurrent(player, request, _trackRequest))
             FetchLyrics(player, song, track, request, token);
     }
 
@@ -241,7 +238,7 @@ public sealed partial class AppStore
         string previousQuality, string attemptedQuality, ActiveSource? fallback, string? forcedNotice)
     {
         RevertQuality(player, previousQuality, attemptedQuality);
-        if (!ReferenceEquals(player, Player))
+        if (!IsCurrent(player))
         {
             if (forcedNotice is not null) Notice = forcedNotice;
             return;
@@ -275,7 +272,6 @@ public sealed partial class AppStore
     private void RevertQuality(PlayerState player, string previous, string attempted)
     {
         if (player.Quality != attempted) return;
-        _preferredQuality = previous;
         _prefs = _prefs with { Quality = previous };
         player.Quality = previous;
         _stableQuality = previous;
@@ -286,7 +282,6 @@ public sealed partial class AppStore
     public void PlayAll(ReadOnlySpan<int> tracks, string source = "")
     {
         var player = Player;
-        if (player is null) return;
         _unplayable = 0;
         int first = player.PlayAll(tracks, source);
         if (first >= 0) StartTrack(first);
@@ -296,7 +291,6 @@ public sealed partial class AppStore
     public void PlayFrom(ReadOnlySpan<int> tracks, int index, string source = "")
     {
         var player = Player;
-        if (player is null) return;
         _unplayable = 0;
         int track = player.PlayFrom(tracks, index, source);
         if (track >= 0) StartTrack(track);
@@ -305,7 +299,7 @@ public sealed partial class AppStore
     public void PlayTemporary(int track)
     {
         var player = Player;
-        if (player is null || (uint)track >= (uint)player.SongCount) return;
+        if ((uint)track >= (uint)player.SongCount) return;
         if (track == player.Playing) return;
         _unplayable = 0;
         int first = player.PlayTemporary(track);
@@ -315,7 +309,6 @@ public sealed partial class AppStore
     public void TogglePlay()
     {
         var player = Player;
-        if (player is null) return;
         if (player.Playing < 0)
         {
             _unplayable = 0;
@@ -375,7 +368,7 @@ public sealed partial class AppStore
     private void GoNext(bool manual)
     {
         var player = Player;
-        if (player is null || player.Playing < 0) return;
+        if (player.Playing < 0) return;
         bool wasTemporary = player.IsTemporary;
         int track = player.TakeNext(manual);
         if (track < 0)
@@ -398,7 +391,7 @@ public sealed partial class AppStore
     public void Prev()
     {
         var player = Player;
-        if (player is null || player.Playing < 0) return;
+        if (player.Playing < 0) return;
         _unplayable = 0;
         int track = player.TakePrev();
         if (track >= 0) StartTrack(track, recordHistory: false);
@@ -408,7 +401,7 @@ public sealed partial class AppStore
     public void Seek(float seconds)
     {
         var player = Player;
-        if (player is null || player.Playing < 0) return;
+        if (player.Playing < 0) return;
         float duration = player.Current.Duration;
         float target = duration > 0f ? Math.Clamp(seconds, 0f, duration) : MathF.Max(0f, seconds);
         _clock.Seek(target);
@@ -423,7 +416,7 @@ public sealed partial class AppStore
     public void PlayNext(int track)
     {
         var player = Player;
-        if (player is null || (uint)track >= (uint)player.SongCount) return;
+        if ((uint)track >= (uint)player.SongCount) return;
         if (track == player.Playing)
         {
             Notice = "这首歌正在播放";
@@ -511,20 +504,20 @@ public sealed partial class AppStore
     public void EnsurePersonalFm()
     {
         var player = Player;
-        if (player is null || !IsSignedIn || player.FmLoading || player.FmLoaded) return;
+        if (!IsSignedIn || player.FmLoading || player.FmLoaded) return;
         LoadPersonalFm(playWhenLoaded: false);
     }
 
     public void RefreshPersonalFm()
     {
-        if (Player is null || !IsSignedIn) return;
+        if (!IsSignedIn) return;
         LoadPersonalFm(playWhenLoaded: false);
     }
 
     public void SetPersonalFmMode(int mode, bool playWhenLoaded = false)
     {
         var player = Player;
-        if (player is null || !IsSignedIn) return;
+        if (!IsSignedIn) return;
         mode = Math.Clamp(mode, 0, 2);
         if (player.FmMode == mode && player.FmLoaded && !player.FmLoading) return;
         player.FmMode = mode;
@@ -534,7 +527,7 @@ public sealed partial class AppStore
     public void PlayPersonalFm()
     {
         var player = Player;
-        if (player is null || !IsSignedIn) return;
+        if (!IsSignedIn) return;
         if (player.FmSongs.Count > 0)
         {
             PlayAll(player.FmSongs.Tracks, "私人 FM");
@@ -546,7 +539,7 @@ public sealed partial class AppStore
     public void DislikePersonalFm()
     {
         var player = Player;
-        if (player is null || !IsSignedIn || player.Playing < 0) return;
+        if (!IsSignedIn || player.Playing < 0) return;
         int at = player.FmSongs.IndexOf(player.Playing);
         if (at < 0)
         {
@@ -572,7 +565,7 @@ public sealed partial class AppStore
                     FmModeApi(mode), "garbage", current, 0, false, remain, token).ConfigureAwait(false);
                 Post(() =>
                 {
-                    if (request != _fmRequest || !ReferenceEquals(player, Player)) return;
+                    if (!IsCurrent(player, request, _fmRequest)) return;
                     player.FmLoading = false;
                     var songs = new List<Song>();
                     foreach (var song in result.Songs)
@@ -594,7 +587,7 @@ public sealed partial class AppStore
             {
                 Post(() =>
                 {
-                    if (request != _fmRequest || !ReferenceEquals(player, Player)) return;
+                    if (!IsCurrent(player, request, _fmRequest)) return;
                     player.FmLoading = false;
                     Notice = Describe(ex);
                 });
@@ -605,7 +598,7 @@ public sealed partial class AppStore
     private void LoadPersonalFm(bool playWhenLoaded)
     {
         var player = Player;
-        if (player is null || !IsSignedIn) return;
+        if (!IsSignedIn) return;
         int request = ++_fmRequest;
         int mode = player.FmMode;
         var cancel = ReplaceCancel(ref _fmCancel);
@@ -618,7 +611,7 @@ public sealed partial class AppStore
             var result = await _backend.GetPersonalFmAsync(apiMode, "play", null, 0, false, 0, ct).ConfigureAwait(false);
             return () =>
             {
-                if (request != _fmRequest || !ReferenceEquals(player, Player)) return;
+                if (!IsCurrent(player, request, _fmRequest)) return;
                 player.FmLoading = false;
                 player.FmError = null;
                 player.FmMode = ParseFmMode(result.Mode, mode);
@@ -629,7 +622,7 @@ public sealed partial class AppStore
             };
         }, ex =>
         {
-            if (request != _fmRequest || !ReferenceEquals(player, Player)) return;
+            if (!IsCurrent(player, request, _fmRequest)) return;
             player.FmLoading = false;
             player.FmLoaded = true;
             player.FmError = Describe(ex);
@@ -656,7 +649,6 @@ public sealed partial class AppStore
     public void SetVolume(float volume)
     {
         var player = Player;
-        if (player is null) return;
         player.Volume = Math.Clamp(volume, 0f, 1f);
         _audio.Volume = player.Volume;
         _localDirty = true;
@@ -689,7 +681,7 @@ public sealed partial class AppStore
                 if (confirmed == target) return;
                 Post(() =>
                 {
-                    if (generation != _generation || !ReferenceEquals(player, Player)) return;
+                    if (!IsCurrent(player, generation)) return;
                     int at = player.IndexOf(song.Id);
                     if (at >= 0) player.SetLiked(at, confirmed);
                     _localDirty = true;
@@ -699,7 +691,7 @@ public sealed partial class AppStore
             {
                 Post(() =>
                 {
-                    if (generation != _generation || !ReferenceEquals(player, Player)) return;
+                    if (!IsCurrent(player, generation)) return;
                     int at = player.IndexOf(song.Id);
                     
                     if (at >= 0 && player.IsLiked(at) == target) player.SetLiked(at, !target);
@@ -712,70 +704,69 @@ public sealed partial class AppStore
 
     public void SetSidebarCollapsed(bool collapsed)
     {
-        if (SidebarCollapsed == collapsed) return;
-        SidebarCollapsed = collapsed;
+        if (_prefs.SidebarCollapsed == collapsed) return;
+        _prefs = _prefs with { SidebarCollapsed = collapsed };
         _localDirty = true;
     }
 
     
     public void SetLyricsPanel(bool open)
     {
-        if (LyricsPanel == open) return;
-        LyricsPanel = open;
+        if (_prefs.LyricsPanel == open) return;
+        _prefs = _prefs with { LyricsPanel = open };
         _localDirty = true;
     }
 
     
     public void SetLyricsTranslation(bool on)
     {
-        if (LyricsTranslation == on) return;
-        LyricsTranslation = on;
+        if (_prefs.LyricsTranslation == on) return;
+        _prefs = _prefs with { LyricsTranslation = on };
         _localDirty = true;
     }
 
     public void SetDesktopLyrics(bool on)
     {
-        if (DesktopLyrics == on) return;
-        DesktopLyrics = on;
+        if (_prefs.DesktopLyrics == on) return;
+        _prefs = _prefs with { DesktopLyrics = on };
         _localDirty = true;
     }
 
     
     public void SetDesktopLyricsLocked(bool locked)
     {
-        if (DesktopLyricsLocked == locked) return;
-        DesktopLyricsLocked = locked;
+        if (_prefs.DesktopLyricsLocked == locked) return;
+        _prefs = _prefs with { DesktopLyricsLocked = locked };
         _localDirty = true;
     }
 
     public void SetDesktopLyricsPosition(int x, int y)
     {
-        if (DesktopLyricsX == x && DesktopLyricsY == y) return;
-        DesktopLyricsX = x;
-        DesktopLyricsY = y;
+        if (_prefs.DesktopLyricsX == x && _prefs.DesktopLyricsY == y) return;
+        _prefs = _prefs with { DesktopLyricsX = x, DesktopLyricsY = y };
         _localDirty = true;
     }
 
     public void SetDesktopLyricsFontSize(float size)
     {
         size = DesktopLyricsFont.Normalize(size);
-        if (MathF.Abs(DesktopLyricsFontSize - size) < 0.01f) return;
-        DesktopLyricsFontSize = size;
+        if (MathF.Abs(_prefs.DesktopLyricsFontSize - size) < 0.01f) return;
+        _prefs = _prefs with { DesktopLyricsFontSize = size };
         _localDirty = true;
     }
 
     public void SetDesktopLyricsTranslation(bool on)
     {
-        if (DesktopLyricsTranslation == on) return;
-        DesktopLyricsTranslation = on;
+        if (_prefs.DesktopLyricsTranslation == on) return;
+        _prefs = _prefs with { DesktopLyricsTranslation = on };
         _localDirty = true;
     }
 
     
     public void SetThemeLight(bool light)
     {
-        if (ThemeLight == light) return;
-        ThemeLight = light;
+        if (_prefs.ThemeLight == light) return;
+        _prefs = _prefs with { ThemeLight = light };
         _localDirty = true;
     }
 
@@ -791,29 +782,22 @@ public sealed partial class AppStore
     
     public void Flush(bool force = false)
     {
+        if (!force && !_localDirty) return;
         var player = Player;
-        if (player is null || (!force && !_localDirty)) return;
         _localDirty = false;
         _lastLocalSave = Environment.TickCount64;
-        bool playing = player.Playing >= 0;
-        _local.Save(new LocalState(player.HistoryEntries, player.LikedIds, player.Mode, player.Volume)
+        bool hasTrack = player.Playing >= 0;
+        _local.Save(_prefs with
         {
+            History = player.HistoryEntries,
+            LikedIds = player.LikedIds,
+            Mode = player.Mode,
+            Volume = player.Volume,
             FavoritePlaylists = player.FavoriteIds,
             FavoriteAlbums = player.FavoriteAlbumIds,
             SearchHistory = _searchHistory,
-            SidebarCollapsed = SidebarCollapsed,
-            LyricsPanel = LyricsPanel,
-            LyricsTranslation = LyricsTranslation,
-            DesktopLyrics = DesktopLyrics,
-            DesktopLyricsLocked = DesktopLyricsLocked,
-            DesktopLyricsX = DesktopLyricsX,
-            DesktopLyricsY = DesktopLyricsY,
-            DesktopLyricsFontSize = DesktopLyricsFontSize,
-            DesktopLyricsTranslation = DesktopLyricsTranslation,
-            ThemeLight = ThemeLight,
-            Quality = _preferredQuality,
             PlaylistSort = player.PlaylistSort,
-            Playback = player.ExportPlaybackSnapshot(playing ? player.Position : 0f),
+            Playback = player.ExportPlaybackSnapshot(hasTrack ? player.Position : 0f),
             CheckInDay = _checkInDay,
             CheckInUserId = _checkInUserId,
             CheckInResult = _checkInResult,
@@ -825,7 +809,7 @@ public sealed partial class AppStore
         bool recordHistory = true, bool allowSkip = true, string? prefetchedUrl = null)
     {
         var player = Player;
-        if (player is null || (uint)track >= (uint)player.SongCount) return;
+        if ((uint)track >= (uint)player.SongCount) return;
 
         float position = keepPosition ? _clock.Position : 0f;
         _stableQuality = player.Quality;
@@ -848,7 +832,7 @@ public sealed partial class AppStore
 
         void ApplyUrl(PlayUrlResult resolved)
         {
-            if (request != _trackRequest || !ReferenceEquals(player, Player)) return;
+            if (!IsCurrent(player, request, _trackRequest)) return;
             _unplayable = 0;
             ApplySource(song, track, quality, resolved, qualitySwitch: false);
             if (!keepHistory)
@@ -864,7 +848,7 @@ public sealed partial class AppStore
         if (prefetchedUrl is { Length: > 0 } readyUrl)
         {
             ApplyUrl(new PlayUrlResult(readyUrl, quality));
-            if (needLyrics && request == _trackRequest && ReferenceEquals(player, Player))
+            if (needLyrics && IsCurrent(player, request, _trackRequest))
                 FetchLyrics(player, song, track, request, token);
             return;
         }
@@ -876,7 +860,7 @@ public sealed partial class AppStore
                 var result = await _backend.GetPlayUrlAsync(song, quality, token).ConfigureAwait(false);
                 Post(() =>
                 {
-                    if (request != _trackRequest || !ReferenceEquals(player, Player)) return;
+                    if (!IsCurrent(player, request, _trackRequest)) return;
                     if (result is not { Url.Length: > 0 } resolved)
                     {
                         _clock.CancelPrepare();
@@ -887,7 +871,7 @@ public sealed partial class AppStore
                     ApplyUrl(resolved);
                 });
                 
-                if (result is { Url.Length: > 0 } && needLyrics && request == _trackRequest && ReferenceEquals(player, Player))
+                if (result is { Url.Length: > 0 } && needLyrics && IsCurrent(player, request, _trackRequest))
                     FetchLyrics(player, song, track, request, token);
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested)
@@ -897,7 +881,7 @@ public sealed partial class AppStore
             {
                 Post(() =>
                 {
-                    if (request != _trackRequest || !ReferenceEquals(player, Player)) return;
+                    if (!IsCurrent(player, request, _trackRequest)) return;
                     _clock.CancelPrepare();
                     Notice = Describe(ex) + (allowSkip && SkipUnplayable() ? "，已跳到下一首" : "");
                 });
@@ -910,7 +894,6 @@ public sealed partial class AppStore
     private bool SkipUnplayable()
     {
         var player = Player;
-        if (player is null) return false;
         if (player.Playing >= 0) player.DropUnplayable(player.Playing);
         if (++_unplayable >= 4) return false;
         int track = player.TakeNext(manual: true, useForward: false);
@@ -929,7 +912,7 @@ public sealed partial class AppStore
                 if (lines.Length == 0) return;
                 Post(() =>
                 {
-                    if (request == _trackRequest && ReferenceEquals(player, Player)) player.SetLyrics(track, lines);
+                    if (IsCurrent(player, request, _trackRequest)) player.SetLyrics(track, lines);
                 });
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)

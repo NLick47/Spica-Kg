@@ -99,7 +99,7 @@ internal sealed partial class SpicaKgApp : IHostedApp
         {
             bool ready = ContentReady && !_store.HasPendingRequests;
             var player = _store.Player;
-            if (ready && player is not null)
+            if (ready )
             {
                 ready = !player.SearchLoading && !player.PlaylistLoading;
                 if (ready && _autoplaySeek >= 0f)
@@ -180,7 +180,7 @@ internal sealed partial class SpicaKgApp : IHostedApp
 
         
         var player = _store.Player;
-        if (player is not null && _store.Content == LoadState.Ready)
+        if (_store.Content == LoadState.Ready)
         {
             if (!_startupApplied)
             {

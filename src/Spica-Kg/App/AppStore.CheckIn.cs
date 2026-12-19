@@ -55,52 +55,43 @@ public sealed partial class AppStore
         _checkInInFlight = true;
         string userId = auth.UserId;
 
-        Interlocked.Increment(ref _pendingRequests);
-        RunDetached("daily check-in", async () =>
+        RunTracked("daily check-in", async () =>
         {
+            DailyCheckInResult? result = null;
+            string? error = null;
             try
             {
-                DailyCheckInResult? result = null;
-                string? error = null;
-                try
+                result = await _backend.CheckInAsync().ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                error = Describe(ex);
+            }
+            Post(() =>
+            {
+                _checkInInFlight = false;
+                if (Auth is not { } current || current.UserId != userId) return;
+                if (result is null)
                 {
-                    result = await _backend.CheckInAsync().ConfigureAwait(false);
+                    _checkInResult = $"签到失败：{error ?? "未知错误"}";
+                    Notice = _checkInResult;
                 }
-                catch (Exception ex)
+                else
                 {
-                    error = Describe(ex);
-                }
-                Post(() =>
-                {
-                    _checkInInFlight = false;
-                    if (Auth is not { } current || current.UserId != userId) return;
-                    if (result is null)
+                    _checkInResult = result.Summary;
+                    if (result.Settled)
                     {
-                        _checkInResult = $"签到失败：{error ?? "未知错误"}";
-                        Notice = _checkInResult;
+                        _checkInDay = day;
+                        _checkInUserId = userId;
+                        if (result.Changed) Notice = result.Summary;
                     }
                     else
                     {
-                        _checkInResult = result.Summary;
-                        if (result.Settled)
-                        {
-                            _checkInDay = day;
-                            _checkInUserId = userId;
-                            if (result.Changed) Notice = result.Summary;
-                        }
-                        else
-                        {
-                            Notice = result.Summary;
-                        }
+                        Notice = result.Summary;
                     }
-                    _localDirty = true;
-                });
-            }
-            finally
-            {
-                Interlocked.Decrement(ref _pendingRequests);
-                NotifyWake();
-            }
+                }
+                _localDirty = true;
+            });
         });
     }
 }

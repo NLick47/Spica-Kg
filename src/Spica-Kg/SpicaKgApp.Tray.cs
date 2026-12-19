@@ -165,9 +165,9 @@ internal sealed partial class SpicaKgApp
         bool visible = _services?.Window.Visible ?? false;
         bool lyricsOn = _store.DesktopLyrics;
         var player = _store.Player;
-        bool ready = _store.Content == LoadState.Ready && player is not null
+        bool ready = _store.Content == LoadState.Ready
             && !ReferenceEquals(player, PlayerState.Empty);
-        bool hasTrack = ready && player is not null && player.Playing >= 0;
+        bool hasTrack = ready && player.Playing >= 0;
         bool playing = hasTrack && player!.IsPlaying;
         bool liked = hasTrack && player!.IsLiked(player.Playing);
         return
@@ -245,10 +245,10 @@ internal sealed partial class SpicaKgApp
         UpdateTrayStatusBar();
         if (_tray is ITrayStatusBar) return;
         var player = _store.Player;
-        bool ready = _store.Content == LoadState.Ready && player is not null
+        bool ready = _store.Content == LoadState.Ready
             && !ReferenceEquals(player, PlayerState.Empty) && player.Playing >= 0;
-        int track = ready && player is not null ? player.Playing : -1;
-        bool playing = ready && player is not null && player.IsPlaying;
+        int track = ready  ? player.Playing : -1;
+        bool playing = ready && player.IsPlaying;
         string toolTip;
         if (_trayToolTipCached && ReferenceEquals(_trayToolTipPlayer, player)
             && _trayToolTipReady == ready && _trayToolTipPlaying == playing && _trayToolTipTrack == track)
@@ -274,7 +274,7 @@ internal sealed partial class SpicaKgApp
     {
         if (_tray is not ITrayStatusBar statusBar || _services is null) return;
         var player = _store.Player;
-        bool ready = _store.Content == LoadState.Ready && player is not null
+        bool ready = _store.Content == LoadState.Ready
             && !ReferenceEquals(player, PlayerState.Empty);
         bool hasTrack = ready && player!.Playing >= 0;
         bool playing = hasTrack && player!.IsPlaying;
@@ -282,7 +282,7 @@ internal sealed partial class SpicaKgApp
         LyricLine[]? lines = null;
         int lyricIndex = -1;
         int track = -1;
-        if (hasTrack && player is not null)
+        if (hasTrack )
         {
             track = player.Playing;
             lines = player.LyricsOf(track);
@@ -322,7 +322,7 @@ internal sealed partial class SpicaKgApp
         bool hasLyric = _trayStatusLyric.Length > 0;
         float progress = 0f;
         bool windowChanged = false;
-        if (hasLyric && hasTrack && player is not null && lyricIndex >= 0)
+        if (hasLyric && hasTrack && lyricIndex >= 0)
         {
             float cursor = Math.Clamp(player.LyricCursor(lyricIndex) - _trayStatusLyricLead,
                 0f, _trayStatusLyric.Length);
@@ -567,21 +567,21 @@ internal sealed partial class SpicaKgApp
     private void TrayPrevious()
     {
         var player = _store.Player;
-        if (player is null || ReferenceEquals(player, PlayerState.Empty) || player.Playing < 0) return;
+        if (ReferenceEquals(player, PlayerState.Empty) || player.Playing < 0) return;
         _store.Prev();
     }
 
     private void TrayNext()
     {
         var player = _store.Player;
-        if (player is null || ReferenceEquals(player, PlayerState.Empty) || player.Playing < 0) return;
+        if (ReferenceEquals(player, PlayerState.Empty) || player.Playing < 0) return;
         _store.Next();
     }
 
     private void TrayPlayPause()
     {
         var player = _store.Player;
-        if (player is null || ReferenceEquals(player, PlayerState.Empty)
+        if (ReferenceEquals(player, PlayerState.Empty)
             || _store.Content != LoadState.Ready) return;
         if (player.Playing >= 0 || player.Daily.Count > 0) _store.TogglePlay();
     }
@@ -589,7 +589,7 @@ internal sealed partial class SpicaKgApp
     private void TrayToggleLike()
     {
         var player = _store.Player;
-        if (player is null || ReferenceEquals(player, PlayerState.Empty) || player.Playing < 0) return;
+        if (ReferenceEquals(player, PlayerState.Empty) || player.Playing < 0) return;
         _store.ToggleLike(player.Playing);
     }
 
