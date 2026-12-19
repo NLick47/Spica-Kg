@@ -340,7 +340,9 @@ internal static class SpicaKgTheme
         };
 
         
-        Color hoverBg = scheme == ColorScheme.Light ? new Color(245, 245, 247) : c.Surface2;
+        // 亮色画布/面板/卡片都落在高亮度区间，(245,245,247) 在它们上面几乎看不出悬停；
+        // 取介于 Surface2 与 Surface3 之间的叠色，让侧栏、表格行、卡片和弹层的悬停反馈都可见。
+        Color hoverBg = scheme == ColorScheme.Light ? new Color(230, 233, 240) : c.Surface2;
 
         var tokens = new ThemeTokens
         {
@@ -536,11 +538,13 @@ internal static class SpicaKgTheme
             Marker = Look.Of(Color.Transparent, selected: c.Accent),
         });
 
+        // 歌曲行铺在画布上，亮色下需要比通用悬停再深一档才看得出整行高亮。
+        Color rowHoverBg = light ? new Color(220, 223, 231) : hoverBg;
         s.SetRow(V.Row, new RowStyle
         {
             Body = Look.Of(
                 Box(Color.Transparent, Color.Transparent, 0f, 16f),
-                hover: Box(hoverBg, Color.Transparent, 0f, 16f),
+                hover: Box(rowHoverBg, Color.Transparent, 0f, 16f),
                 selected: Box(Color.Transparent, c.LineStrong, 1f, 16f)),
             Title = Look.Of(Text(c.Text, 13f), selected: Text(c.Text, 13f, bold: true)),
             Secondary = Look.Of(Text(c.TextDim, 12f)),

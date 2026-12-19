@@ -76,13 +76,18 @@ internal static class PlaylistCard
             if (!ui.IsVisible(card)) continue;
             var st = ui.Action(Interaction.Mix(idBase, i), card, focusRadius: 22f);
             var r = card.Offset(0f, -3f * st.HoverT);
-            ui.Box(r, Outline(Color.Lerp(tok.Card.Background, tok.Nav.HoverBackground, st.HoverT), tok.Card.Border, 22f));
+            if (st.HoverT > 0.01f)
+                ui.Shadow(r, 22f, tok.Card.Shadow.MultiplyAlpha(0.45f * st.HoverT));
+            ui.Box(r, Outline(Color.Lerp(tok.Card.Background, tok.Nav.HoverBackground, st.HoverT),
+                Color.Lerp(tok.Card.Border, SpicaKgTheme.LineStrong, st.HoverT * 0.7f), 22f));
             DrawCover(ref ui, view, state, r.Inset(12f, 12f, 0f, 0f).Take(cover, cover), p, CoverRole.Card, SpicaKgTheme.Radius.Md);
-            ui.TextFit(p.Name, r.Inset(14f, 12f + cover + 8f, 0f, 0f).Take(cover - 4f, 20f), Txt(tok.BodyStrong.Color, 13f, bold: true));
+            string title = p.Name.Replace('\n', ' ').Replace('\r', ' ');
+            string owner = p.Owner.Replace('\n', ' ').Replace('\r', ' ');
+            ui.TextFit(title, r.Inset(14f, 12f + cover + 8f, 0f, 0f).Take(cover - 4f, 20f), Txt(tok.BodyStrong.Color, 13f, bold: true));
             
             var subRect = r.Inset(14f, 12f + cover + 28f, 0f, 0f).Take(cover - 4f, 18f);
-            if (p.SongIds.Length > 0) ui.TextFit($"{p.SongIds.Length} 首 · {p.Owner}", subRect, Txt(tok.Table.SecondaryText, 12f));
-            else ui.TextFit(p.Owner, subRect, Txt(tok.Table.SecondaryText, 12f));
+            if (p.SongIds.Length > 0) ui.TextFit($"{p.SongIds.Length} 首 · {owner}", subRect, Txt(tok.Table.SecondaryText, 12f));
+            else ui.TextFit(owner, subRect, Txt(tok.Table.SecondaryText, 12f));
             if (st.Clicked || st.Activated) view.Store.OpenPlaylist(p);
         }
     }
@@ -106,6 +111,8 @@ internal static class PlaylistCard
             var st = ui.Action(cardId, card, focusRadius: 22f);
             float hover = st.HoverT;
             var r = card.Offset(0f, -3f * hover);
+            if (hover > 0.01f)
+                ui.Shadow(r, 22f, tok.Card.Shadow.MultiplyAlpha(0.45f * hover));
             ui.Box(r, Outline(
                 Color.Lerp(tok.Card.Background, tok.Nav.HoverBackground, hover),
                 Color.Lerp(tok.Card.Border, SpicaKgTheme.LineStrong, hover * 0.7f), 22f));
@@ -123,9 +130,10 @@ internal static class PlaylistCard
 
             float titleY = 12f + cover + 8f;
             string title = p.Name.Replace('\n', ' ').Replace('\r', ' ');
+            string owner = p.Owner.Replace('\n', ' ').Replace('\r', ' ');
             ui.TextFit(title, r.Inset(14f, titleY, 0f, 0f).Take(cover - 4f, 20f),
                 Txt(tok.BodyStrong.Color, 13f, bold: true));
-            string sub = p.Tags.Length > 0 ? $"{p.Owner} · {p.Tags[0]}" : p.Owner;
+            string sub = p.Tags.Length > 0 ? $"{owner} · {p.Tags[0]}" : owner;
             ui.TextFit(sub, r.Inset(14f, titleY + 20f, 0f, 0f).Take(cover - 4f, 18f),
                 Txt(tok.Table.SecondaryText, 12f));
 

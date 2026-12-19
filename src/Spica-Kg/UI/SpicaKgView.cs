@@ -53,6 +53,9 @@ internal sealed partial class SpicaKgView
     private const int QueueIdBase = unchecked((int)0x8E00_0000);
     private const int DeleteDialogIdBase = unchecked((int)0x8F00_0000);
 
+    // 接口返回的歌单/专辑名可能带换行，单行文本区域里先折叠成空格，避免第二行压住副标题。
+    private static string SingleLine(string text) => text.Replace('\n', ' ').Replace('\r', ' ');
+
     private readonly AppStore _store;
     private readonly ViewAssets _assets;
     private readonly ViewContext _ctx;
@@ -280,7 +283,7 @@ internal sealed partial class SpicaKgView
             {
                 _songMenuLabelSource = playlist;
                 _songMenuLabelName = playlist.Name;
-                _songMenuRemoveLabel = $"从「{playlist.Name}」移除";
+                _songMenuRemoveLabel = $"从「{SingleLine(playlist.Name)}」移除";
             }
         }
         else
@@ -701,11 +704,11 @@ internal sealed partial class SpicaKgView
                 {
                     var rowLabel = Interaction.ResolveAnimated(nav.Label,
                         new VisualState { Hovered = st.Hovered }, st.HoverT, st.PressT);
-                    ui.TextFit(p.Name, RowText(row, 46f, MathF.Max(0f, maxSide - 78f)),
+                    ui.TextFit(SingleLine(p.Name), RowText(row, 46f, MathF.Max(0f, maxSide - 78f)),
                         rowLabel with { Color = rowLabel.Color.WithAlpha(t), AlignX = 0f });
                 }
                 else
-                    ui.TooltipFor(PlaylistIdBase + i, p.Name, row, st.Hovered, OverlayWidgets.TooltipPlacement.Right);
+                    ui.TooltipFor(PlaylistIdBase + i, SingleLine(p.Name), row, st.Hovered, OverlayWidgets.TooltipPlacement.Right);
                 if (st.Clicked || st.Activated) _store.OpenPlaylist(p);
                 row = row.Below(40f, 2f);
             }
@@ -1244,7 +1247,8 @@ internal sealed partial class SpicaKgView
             if (cur.Cover.Length == 0 && !_coverFading)
                 ui.Icon(IconId.Music, np.Center(22f, 22f), tok.Nav.SectionText);
             if (npSt.HoverT > 0.01f)
-                ui.Box(np, Outline(Color.Transparent, Color.White.WithAlpha(0.45f * npSt.HoverT), 14f));
+                ui.Box(np, Outline(Color.Transparent,
+                    (SpicaKgTheme.IsLight ? new Color(30, 30, 34, 51) : Color.White.WithAlpha(0.45f)).MultiplyAlpha(npSt.HoverT), 14f));
             
             if ((npSt.Clicked || npSt.Activated) && s.Playing >= 0) OpenDetail(ref ui);
 
@@ -1617,7 +1621,8 @@ internal sealed partial class SpicaKgView
             if (cur.Cover.Length == 0 && !_coverFading)
                 ui.Icon(IconId.Music, cover.Center(22f, 22f), tok.Nav.SectionText);
             if (coverSt.HoverT > 0.01f)
-                ui.Box(cover, Outline(Color.Transparent, Color.White.WithAlpha(0.45f * coverSt.HoverT), 12f));
+                ui.Box(cover, Outline(Color.Transparent,
+                    (SpicaKgTheme.IsLight ? new Color(30, 30, 34, 51) : Color.White.WithAlpha(0.45f)).MultiplyAlpha(coverSt.HoverT), 12f));
             if ((coverSt.Clicked || coverSt.Activated) && s.Playing >= 0) OpenDetail(ref ui);
 
             
@@ -1898,7 +1903,7 @@ internal sealed partial class SpicaKgView
                 {
                     var target = s.Mine[i];
                     _songMenuTargets[i] = target;
-                    _songMenuEntries[n++] = new MenuEntry(target.Name, _songMenuPlaylistActions[i]);
+                    _songMenuEntries[n++] = new MenuEntry(SingleLine(target.Name), _songMenuPlaylistActions[i]);
                 }
             }
         }
