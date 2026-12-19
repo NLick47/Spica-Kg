@@ -69,6 +69,8 @@ internal sealed partial class SpicaKgView
             Margin = 12f,
             Slide = 10f,
             Glass = SpicaKgTheme.PopoverGlass,
+            Modal = false,
+            ExemptAnchor = true,
             EnterSeconds = 0.16f,
             ExitSeconds = 0.12f,
         };

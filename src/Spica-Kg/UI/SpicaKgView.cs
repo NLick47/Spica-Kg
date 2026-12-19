@@ -449,9 +449,7 @@ internal sealed partial class SpicaKgView
                 deleteOptions, _deleteDialogContent);
             if (deleteResult.Dismissed) CloseDeletePlaylistDialog();
             if (!deleteResult.Visible) _deletePlaylistTarget = null;
-            _modalBlocking = playlistResult.Visible || deleteResult.Visible
-                || songMenuResult.Visible || loginResult.Visible
-                || volumeResult.Visible || qualityResult.Visible || queueResult.Visible;
+            _modalBlocking = _playlistDialogOpen || _deleteDialogOpen || _songMenuOpen;
 
             
             if (player.IsPlaying || player.Loading) ui.Context.RequestWakeAt(ui.Context.Now + 1.0 / 60.0);
@@ -512,10 +510,12 @@ internal sealed partial class SpicaKgView
             else _store.SeekBy(step * 5f);
         }
 
-        bool rowFocused = _activeTable is { } table && _rows.Selected >= 0
-            && focus == Interaction.Mix(table.InteractionId, _rows.Selected);
-        if (rowFocused && input.EnterPressed) _store.PlayFrom(_rows.Tracks, _rows.Selected);
-        if (input.SpacePressed && (!ctx.HasFocus || rowFocused)) _store.TogglePlay();
+        if (input.SpacePressed)
+        {
+            // 播放/暂停是全局空格键语义：不因刚才点过某个按钮而触发该按钮
+            _store.TogglePlay();
+            ctx.FocusedId = 0;
+        }
     }
 
     
@@ -1550,6 +1550,9 @@ internal sealed partial class SpicaKgView
                 OverlayWidgets.TooltipPlacement.Auto);
             if (lyrSt.Clicked || lyrSt.Activated)
             {
+                _queueOpen = false;
+                _volumeOpen = false;
+                _qualityOpen = false;
                 if (s.Playing < 0) ui.Notice("先播放一首歌");
                 else _store.SetLyricsPanel(!_store.LyricsPanel);
             }
@@ -1563,7 +1566,7 @@ internal sealed partial class SpicaKgView
                 ? BarButtons.IconButton(ref ui, PlayerIdBase + 33, desk, IconId.Lock, deskOn, 20f)
                 : BarButtons.TextButton(ref ui, PlayerIdBase + 33, desk, "词", deskOn);
             ui.TooltipFor(PlayerIdBase + 33,
-                deskLocked ? "解锁桌面歌词" : deskOn ? "关闭桌面歌词" : "开启桌面歌词",
+                deskLocked ? "关闭桌面歌词（已锁定）" : deskOn ? "关闭桌面歌词" : "开启桌面歌词",
                 desk, deskSt.Hovered, OverlayWidgets.TooltipPlacement.Auto);
             if (deskSt.Clicked || deskSt.Activated) ToggleDesktopLyrics(ref ui);
 
@@ -1704,6 +1707,7 @@ internal sealed partial class SpicaKgView
         if (_volumeOpen)
         {
             _qualityOpen = false;
+            _queueOpen = false;
             if (_loginOpen) CloseLogin();
         }
     }
@@ -1714,6 +1718,7 @@ internal sealed partial class SpicaKgView
         if (_qualityOpen)
         {
             _volumeOpen = false;
+            _queueOpen = false;
             if (_loginOpen) CloseLogin();
         }
     }
@@ -1721,11 +1726,9 @@ internal sealed partial class SpicaKgView
     
     private void ToggleDesktopLyrics(ref Ui ui)
     {
-        if (_store.DesktopLyricsLocked)
-        {
-            _store.SetDesktopLyricsLocked(false);
-            return;
-        }
+        _queueOpen = false;
+        _volumeOpen = false;
+        _qualityOpen = false;
         _store.SetDesktopLyrics(!_store.DesktopLyrics);
     }
 
@@ -1980,6 +1983,8 @@ internal sealed partial class SpicaKgView
             Margin = 12f,
             Slide = 10f,
             Glass = SpicaKgTheme.PopoverGlass,
+            Modal = false,
+            ExemptAnchor = true,
             EnterSeconds = 0.18f,
             ExitSeconds = 0.14f,
         };
@@ -2009,6 +2014,8 @@ internal sealed partial class SpicaKgView
         int rows = Math.Clamp(s.QueueCount, 1, 7);
         float listH = MathF.Min(rows * RowH, MathF.Max(RowH, maxH - fixedH));
         float panelH = MathF.Min(maxH, fixedH + listH);
+        var queueBtn = ui.RectOf("player-queue");
+        var queueAnchor = new Rect(queueBtn.X, bar.Y, MathF.Max(0f, bar.Right - 12f - queueBtn.X), bar.H);
         var options = PopoverOptions.Default with
         {
             Width = panelW,
@@ -2019,10 +2026,12 @@ internal sealed partial class SpicaKgView
             Margin = 12f,
             Slide = 8f,
             Glass = SpicaKgTheme.PopoverGlass,
+            Modal = false,
+            ExemptAnchor = true,
             EnterSeconds = 0.16f,
             ExitSeconds = 0.14f,
         };
-        return ui.Popover(QueueIdBase + 900, ref _queueOpen, bar.Inset(0f, 0f, 12f, 0f), options, _queuePopoverContent);
+        return ui.Popover(QueueIdBase + 900, ref _queueOpen, queueAnchor, options, _queuePopoverContent);
     }
 
     private void DrawQueuePopoverContent(ref Ui ui, in Rect pop)
@@ -2106,7 +2115,7 @@ internal sealed partial class SpicaKgView
         for (int i = 0; i < count; i++)
         {
             var row = ui.Line(RowH);
-            int track = s.Queue[i];
+            int track = s.QueueAt(i);
             if ((uint)track >= (uint)s.SongCount) continue;
             if (!ui.IsVisible(row)) continue;
             var song = s[track];
@@ -2189,6 +2198,8 @@ internal sealed partial class SpicaKgView
             Margin = 12f,
             Slide = 8f,
             Glass = SpicaKgTheme.PopoverGlass,
+            Modal = false,
+            ExemptAnchor = true,
             EnterSeconds = 0.18f,
             ExitSeconds = 0.14f,
         };

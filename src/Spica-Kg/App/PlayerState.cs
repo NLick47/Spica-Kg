@@ -76,8 +76,6 @@ public sealed partial class PlayerState
     public int Playing = -1;            
     public float Volume = 0.72f;
     public PlayMode Mode = PlayMode.Loop;
-    public readonly int[] Queue = new int[256];
-    public int QueueCount;
 
     public int Filter;                  
     public int DiscoverChannel;         
@@ -162,11 +160,6 @@ public sealed partial class PlayerState
     private int[] _historyGroups = [];                
     private string[] _historyLabels = [];             
     private int _historyGroupCount;
-    private readonly int[] _played = new int[64];      
-    private int _playedCount;
-    private int[] _context = Array.Empty<int>();        
-    private int[] _contextOriginal = Array.Empty<int>();
-
     
     private static readonly Song None = new("", "未在播放", "", "", 0, "", "", "", "", 0, false);
 
@@ -228,44 +221,25 @@ public sealed partial class PlayerState
         }
         SyncHistory();
 
-        
-        var queued = new List<int>();
-        if (local is not null)
+        float restoredPosition = 0f;
+        if (local?.Playback is { } snapshot && TryRestorePlayback(snapshot, out restoredPosition))
         {
-            foreach (var song in local.QueueSongs)
-            {
-                if (song is null) continue;
-                int track = AddSong(song);
-                if (!queued.Contains(track)) queued.Add(track);
-            }
-        }
-        if (local?.LastSong is { } lastSong) AddSong(lastSong);
-        int last = local is null ? -1 : IndexOf(local.LastSongId);
-        if (last >= 0)
-        {
-            Playing = last;
-            float duration = _songs[last].Duration;
-            float restored = Math.Clamp(local!.LastPosition, 0f, duration > 0f ? duration : local.LastPosition);
+            float duration = _songs[Playing].Duration;
+            float restored = Math.Clamp(restoredPosition, 0f, duration > 0f ? duration : MathF.Max(0f, restoredPosition));
             _clock?.Restore(restored);
         }
         else
         {
+            Playing = -1;
+            _contextOriginal = [];
+            _cycle = [];
+            _queue.Clear();
+            _back.Clear();
+            _forward.Clear();
+            _refillEnabled = false;
             _clock?.Reset();
         }
-        QueueCount = 0;
-        foreach (int track in queued)
-        {
-            if (track == Playing || QueueCount >= Queue.Length) continue;
-            Queue[QueueCount++] = track;
-        }
-        if (Playing >= 0)
-        {
-            // 退出恢复时没有保存原始列表，用当前歌和待播队列还原最小上下文，避免导航退回全曲库顺序
-            _context = new int[QueueCount + 1];
-            _context[0] = Playing;
-            for (int i = 0; i < QueueCount; i++) _context[i + 1] = Queue[i];
-            _contextOriginal = (int[])_context.Clone();
-        }
+
         if (Playing >= 0 && _songs[Playing].Id.Length > 0
             && catalog.Lyrics.TryGetValue(_songs[Playing].Id, out var catalogLines)
             && catalogLines.Length > 0)

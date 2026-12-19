@@ -469,6 +469,8 @@ internal sealed class DesktopLyrics : ISatelliteApp
 
         float show = ui.AnimValue(IdHover, _hover ? 1f : 0f, SpicaKgTheme.DesktopLyric.HoverHalfLife);
 
+        if (!_hover && show <= 0.001f) return;
+
         if (_locked)
         {
             if (_unlockArmed)
@@ -477,12 +479,9 @@ internal sealed class DesktopLyrics : ISatelliteApp
                     focusRadius: _unlockPill.H * 0.5f);
                 if (unlock.Clicked || unlock.Activated) _store.SetDesktopLyricsLocked(false);
             }
-            if (show < 0.02f) return;
             DrawUnlock(ref ui, show);
             return;
         }
-
-        if (show < 0.02f) return;
 
         using (ui.PushOpacity(show))
         {

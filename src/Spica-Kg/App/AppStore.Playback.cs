@@ -73,6 +73,7 @@ public sealed partial class AppStore
     {
         var player = Player;
         if (player is null || (uint)track >= (uint)player.SongCount) return;
+        _unplayable = 0;
         int[] single = [track];
         int first = player.PlayFrom(single, 0);
         if (first >= 0) StartTrack(first);
@@ -81,7 +82,11 @@ public sealed partial class AppStore
     
     private string EffectiveQuality => IsSignedIn ? _preferredQuality : QualityTier.Standard;
 
-    private void SyncPlayerQuality(PlayerState player) => player.Quality = EffectiveQuality;
+    private void SyncPlayerQuality(PlayerState player)
+    {
+        player.Quality = EffectiveQuality;
+        _stableQuality = player.Quality;
+    }
 
     public void SetQuality(string quality)
     {
@@ -94,11 +99,80 @@ public sealed partial class AppStore
             return;
         }
         if (player.Quality == tier) return;
+
+        string previous = _stableQuality;
+        CommitQuality(player, tier);
+        if (player.Playing < 0)
+        {
+            _stableQuality = tier;
+            return;
+        }
+
+        int track = player.Playing;
+        var song = player[track];
+        int request = ++_qualityRequest;
+        var cancel = ReplaceCancel(ref _qualityCancel);
+        var token = cancel.Token;
+
+        RunDetached("switch quality", async () =>
+        {
+            try
+            {
+                var result = await _backend.GetPlayUrlAsync(song, tier, token).ConfigureAwait(false);
+                Post(() =>
+                {
+                    if (request != _qualityRequest || !ReferenceEquals(player, Player)) return;
+                    if (player.Playing != track || !string.Equals(player.Current.Id, song.Id, StringComparison.Ordinal)) return;
+                    if (result is not { Url.Length: > 0 } resolved)
+                    {
+                        RevertQuality(player, previous, tier);
+                        Notice = $"「{song.Title}」无法切换到{QualityTier.Label(tier)}";
+                        return;
+                    }
+                    if (!string.Equals(resolved.ActualQuality, tier, StringComparison.OrdinalIgnoreCase))
+                    {
+                        string actualLabel = QualityTier.IsKnown(resolved.ActualQuality)
+                            ? QualityTier.Label(resolved.ActualQuality)
+                            : QualityTier.Label(tier);
+                        if (!string.Equals(actualLabel, QualityTier.Label(tier), StringComparison.Ordinal))
+                            Notice = $"「{song.Title}」暂无{QualityTier.Label(tier)}音质，已使用{actualLabel}";
+                    }
+                    _stableQuality = tier;
+                    StartTrack(track, keepPosition: true, play: player.IsPlaying, keepHistory: true,
+                        recordHistory: false, allowSkip: false, prefetchedUrl: resolved.Url);
+                });
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
+            {
+            }
+            catch (Exception ex)
+            {
+                Post(() =>
+                {
+                    if (request != _qualityRequest || !ReferenceEquals(player, Player)) return;
+                    if (player.Playing != track || !string.Equals(player.Current.Id, song.Id, StringComparison.Ordinal)) return;
+                    RevertQuality(player, previous, tier);
+                    Notice = Describe(ex);
+                });
+            }
+        });
+    }
+
+    private void CommitQuality(PlayerState player, string tier)
+    {
         _preferredQuality = tier;
         _prefs = _prefs with { Quality = tier };
         player.Quality = tier;
         _localDirty = true;
-        if (player.Playing >= 0) StartTrack(player.Playing, keepPosition: true, play: player.IsPlaying, keepHistory: true);
+    }
+
+    private void RevertQuality(PlayerState player, string previous, string attempted)
+    {
+        if (player.Quality != attempted) return;
+        _preferredQuality = previous;
+        _prefs = _prefs with { Quality = previous };
+        player.Quality = previous;
+        _localDirty = true;
     }
 
     
@@ -106,6 +180,7 @@ public sealed partial class AppStore
     {
         var player = Player;
         if (player is null) return;
+        _unplayable = 0;
         int first = player.PlayAll(tracks);
         if (first >= 0) StartTrack(first);
     }
@@ -115,6 +190,7 @@ public sealed partial class AppStore
     {
         var player = Player;
         if (player is null) return;
+        _unplayable = 0;
         int track = player.PlayFrom(tracks, index);
         if (track >= 0) StartTrack(track);
     }
@@ -164,7 +240,11 @@ public sealed partial class AppStore
         _localDirty = true;
     }
 
-    public void Next() => GoNext(manual: true);
+    public void Next()
+    {
+        _unplayable = 0;
+        GoNext(manual: true);
+    }
 
     private void GoNext(bool manual)
     {
@@ -174,7 +254,7 @@ public sealed partial class AppStore
         if (track < 0)
         {
             if (!manual) _clock.Hold(player.Current.Duration);
-            else Notice = "已经是最后一首";
+            else Notice = player.QueueCleared ? "播放队列已清空" : "已经是最后一首";
             return;
         }
         
@@ -192,11 +272,7 @@ public sealed partial class AppStore
     {
         var player = Player;
         if (player is null || player.Playing < 0) return;
-        if (player.Position > 3f)
-        {
-            Seek(0f);
-            return;
-        }
+        _unplayable = 0;
         int track = player.TakePrev();
         if (track >= 0) StartTrack(track, recordHistory: false);
     }
@@ -232,7 +308,18 @@ public sealed partial class AppStore
 
     public void AddToQueue(int track)
     {
-        if (Player is not { } player || !player.Enqueue(track)) return;
+        if (Player is not { } player) return;
+        if ((uint)track >= (uint)player.SongCount) return;
+        if (track == player.Playing)
+        {
+            Notice = "这首歌正在播放";
+            return;
+        }
+        if (!player.Enqueue(track))
+        {
+            Notice = "这首歌已在播放队列中";
+            return;
+        }
         _localDirty = true;
     }
 
@@ -258,6 +345,7 @@ public sealed partial class AppStore
     public void PlayQueueAt(int index)
     {
         if (Player is not { } player) return;
+        _unplayable = 0;
         int track = player.TakeQueueAt(index);
         if (track >= 0) StartTrack(track);
         _localDirty = true;
@@ -559,8 +647,6 @@ public sealed partial class AppStore
         _localDirty = false;
         _lastLocalSave = Environment.TickCount64;
         bool playing = player.Playing >= 0;
-        var queueSongs = new Song[player.QueueCount];
-        for (int i = 0; i < queueSongs.Length; i++) queueSongs[i] = player[player.Queue[i]];
         _local.Save(new LocalState(player.HistoryEntries, player.LikedIds, player.Mode, player.Volume)
         {
             FavoritePlaylists = player.FavoriteIds,
@@ -578,10 +664,7 @@ public sealed partial class AppStore
             ThemeLight = ThemeLight,
             Quality = _preferredQuality,
             PlaylistSort = player.PlaylistSort,
-            LastSongId = playing ? player.Current.Id : "",
-            LastSong = playing ? player.Current : null,
-            LastPosition = playing ? player.Position : 0f,
-            QueueSongs = queueSongs,
+            Playback = playing ? player.ExportPlaybackSnapshot(player.Position) : null,
             CheckInDay = _checkInDay,
             CheckInUserId = _checkInUserId,
             CheckInResult = _checkInResult,
@@ -589,51 +672,70 @@ public sealed partial class AppStore
     }
 
     private void StartTrack(int track, bool keepPosition = false, bool play = true, bool keepHistory = false,
-        bool recordHistory = true)
+        bool recordHistory = true, bool allowSkip = true, string? prefetchedUrl = null)
     {
         var player = Player;
         if (player is null || (uint)track >= (uint)player.SongCount) return;
 
         float position = keepPosition ? _clock.Position : 0f;
+        _stableQuality = player.Quality;
         player.SetPlaying(track, recordHistory);
         _clock.Begin(position, play);
+        _localDirty = true;
+
         int request = ++_trackRequest;
         var cancel = ReplaceCancel(ref _trackCancel);
         var token = cancel.Token;
+        ++_qualityRequest;
+        _qualityCancel?.Cancel();
+        _qualityCancel = null;
 
         var song = player[track];
         string quality = player.Quality;
         bool needLyrics = !player.HasLyrics(track);
 
+        void ApplyUrl(string url)
+        {
+            if (request != _trackRequest || !ReferenceEquals(player, Player)) return;
+            _unplayable = 0;
+            _clock.Attach(url, song.Duration);
+            if (!keepHistory)
+            {
+                player.AddHistory(song, DateTimeOffset.Now);
+                _historyUploadTrack = track;
+                _historyUploadSent = false;
+            }
+            _localDirty = true;
+            RequestCover(song.Cover, CoverSlot.Large);
+        }
+
+        if (prefetchedUrl is { Length: > 0 } readyUrl)
+        {
+            ApplyUrl(readyUrl);
+            if (needLyrics && request == _trackRequest && ReferenceEquals(player, Player))
+                FetchLyrics(player, song, track, request, token);
+            return;
+        }
+
         RunDetached("start track", async () =>
         {
             try
             {
-                string? url = await _backend.GetPlayUrlAsync(song, quality, token).ConfigureAwait(false);
+                var result = await _backend.GetPlayUrlAsync(song, quality, token).ConfigureAwait(false);
                 Post(() =>
                 {
                     if (request != _trackRequest || !ReferenceEquals(player, Player)) return;
-                    if (url is null)
+                    if (result is not { Url.Length: > 0 } resolved)
                     {
                         _clock.CancelPrepare();
-                        Notice = $"「{song.Title}」暂时无法播放" + (SkipUnplayable() ? "，已跳到下一首" : "");
+                        Notice = $"「{song.Title}」暂时无法播放"
+                            + (allowSkip && SkipUnplayable() ? "，已跳到下一首" : "");
                         return;
                     }
-                    _unplayable = 0;
-                    _clock.Attach(url, song.Duration);
-
-                    
-                    if (!keepHistory)
-                    {
-                        player.AddHistory(song, DateTimeOffset.Now);
-                        _historyUploadTrack = track;
-                        _historyUploadSent = false;
-                    }
-                    _localDirty = true;
-                    RequestCover(song.Cover, CoverSlot.Large);
+                    ApplyUrl(resolved.Url);
                 });
                 
-                if (url is not null && needLyrics && request == _trackRequest && ReferenceEquals(player, Player))
+                if (result is { Url.Length: > 0 } && needLyrics && request == _trackRequest && ReferenceEquals(player, Player))
                     FetchLyrics(player, song, track, request, token);
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested)
@@ -645,7 +747,7 @@ public sealed partial class AppStore
                 {
                     if (request != _trackRequest || !ReferenceEquals(player, Player)) return;
                     _clock.CancelPrepare();
-                    Notice = Describe(ex) + (SkipUnplayable() ? "，已跳到下一首" : "");
+                    Notice = Describe(ex) + (allowSkip && SkipUnplayable() ? "，已跳到下一首" : "");
                 });
             }
         });
@@ -657,7 +759,7 @@ public sealed partial class AppStore
     {
         var player = Player;
         if (player is null || ++_unplayable >= 4) return false;
-        int track = player.TakeNext(manual: true);
+        int track = player.TakeNext(manual: true, useForward: false);
         if (track < 0 || track == player.Playing) return false;
         StartTrack(track, recordHistory: false);
         return true;

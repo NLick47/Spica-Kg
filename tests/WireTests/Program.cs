@@ -59,6 +59,7 @@ internal static class Program
         await HttpWire();
         await CoverRetry();
         CheckInSpecs();
+        PlayUrlSpecs();
         Lyrics();
         return _failures == 0 ? 0 : 1;
     }
@@ -315,6 +316,84 @@ internal static class Program
         using var upgradeDuplicateDoc = JsonDocument.Parse("{\"status\":0,\"error_code\":297002,\"error_msg\":\"已经领取过升级vip奖励\"}");
         var upgradeDuplicate = KugouMusicBackend.ParseUpgradeResult(upgradeDuplicateDoc.RootElement);
         Check(!upgradeDuplicate.New && upgradeDuplicate.Already, "upgrade 297002 parsed as already claimed");
+    }
+
+    private static void PlayUrlSpecs()
+    {
+        var song = new Song("998877", "Song", "Artist", "Album", 200, "", "FLAC", "", "", 0, false,
+            "ABCDEF", "12345", "998877", "");
+        var spec = KugouMusicBackend.PlayUrlSpec(song, "flac");
+        Equal(spec.Method, "GET", "play url method");
+        Equal(spec.Path, "/v5/url", "play url path");
+        Equal(spec.Router, "trackercdn.kugou.com", "play url router");
+        Check(spec.Params.Contains(("hash", "abcdef")), "play url lowercase hash");
+        Check(spec.Params.Contains(("album_id", "12345")), "play url album id");
+        Check(spec.Params.Contains(("album_audio_id", "998877")), "play url album audio id");
+        Check(spec.Params.Contains(("kcard", "0")), "play url kcard param");
+        Check(spec.Params.Contains(("quality", "flac")), "play url quality param");
+
+        var idFallback = KugouMusicBackend.PlayUrlSpec(song with { MixSongId = "" }, "128");
+        Check(idFallback.Params.Contains(("album_audio_id", "998877")), "play url album audio id falls back to song id");
+        var invalidIds = KugouMusicBackend.PlayUrlSpec(song with { AlbumId = "x", MixSongId = "y" }, "128");
+        Check(invalidIds.Params.Contains(("album_id", "0"))
+            && invalidIds.Params.Contains(("album_audio_id", "0")), "play url invalid ids become 0");
+
+        using (var doc = JsonDocument.Parse(
+            "{\"status\":1,\"error_code\":0,\"url\":[\"https://fs.kugou.com/a.mp3\",\"https://b.mp3\"]}"))
+        {
+            var info = KugouMusicBackend.ParsePlayUrlResponse(doc.RootElement);
+            Check(info.HasUrl && info.Url == "https://fs.kugou.com/a.mp3" && info.Status == 1,
+                "play url response parses url array");
+        }
+        using (var doc = JsonDocument.Parse(
+            "{\"status\":1,\"backup_url\":\"https://backup.kugou.com/b.mp3\"}"))
+        {
+            var info = KugouMusicBackend.ParsePlayUrlResponse(doc.RootElement);
+            Check(info.HasUrl && info.Url == "https://backup.kugou.com/b.mp3", "play url response uses backup_url");
+        }
+        using (var doc = JsonDocument.Parse(
+            "{\"status\":0,\"error_code\":20028,\"message\":\"本次请求需要验证\",\"url\":[]}"))
+        {
+            var info = KugouMusicBackend.ParsePlayUrlResponse(doc.RootElement);
+            Check(!info.HasUrl && info.ErrorCode == 20028 && info.Message.Contains("验证"),
+                "play url response parses failure details");
+        }
+        using (var doc = JsonDocument.Parse(
+            "{\"status\":1,\"url\":[\"not-a-url\"]}"))
+        {
+            var info = KugouMusicBackend.ParsePlayUrlResponse(doc.RootElement);
+            Check(!info.HasUrl, "play url response rejects non-http url");
+        }
+
+        var verify = KugouMusicBackend.UserVerifySpec();
+        Check(verify.Base == KugouProtocol.Gateway && verify.Path == "/v1/user_verify"
+            && verify.Router == "trackercdngz.kugou.com" && verify.Params.Contains(("module_id", "51")),
+            "auth user verify spec");
+        var authorization = KugouMusicBackend.TrackAuthorizationSpec("abcd", "998877", "ua");
+        Check(authorization.Path == "/v1/authorization"
+            && authorization.Router == "trackercdngz.kugou.com"
+            && authorization.Params.Contains(("authorization", "ua"))
+            && authorization.Params.Contains(("album_audio_id", "998877"))
+            && authorization.Params.Contains(("clientver", "11561"))
+            && authorization.Params.Contains(("hash", "abcd")), "auth track authorization spec");
+        var authUrl = KugouMusicBackend.AuthPlayUrlSpec("abcd", "flac", "12345", "998877", "auth", "123", "key");
+        Check(authUrl.Path == "/tracker/v5/url" && authUrl.Sign == WireSign.None
+            && authUrl.Params.Contains(("album_id", "12345"))
+            && authUrl.Params.Contains(("album_audio_id", "998877"))
+            && authUrl.Params.Contains(("auth", "auth"))
+            && authUrl.Params.Contains(("open_time", "123"))
+            && authUrl.Params.Contains(("need_ogg", "1"))
+            && authUrl.Params.Contains(("module_id", "51"))
+            && authUrl.Params.Contains(("key", "key")), "auth play url spec");
+
+        var regInput = new List<(string Key, string Value)> { ("b", "2"), ("a", "1") };
+        Equal(KugouProtocol.SignRegister(regInput), KugouProtocol.Md5Str("1014121014"), "register signature");
+        using (var session = new KugouWireSession("{\"dfid\":\"dfid123\"}"))
+        {
+            Check(session.HasDfid, "wire session restores dfid");
+            using var state = JsonDocument.Parse(session.StateJson());
+            Equal(state.RootElement.GetProperty("dfid").GetString(), "dfid123", "wire state keeps dfid");
+        }
     }
 
     private static void Lyrics()

@@ -18,6 +18,7 @@ internal enum WireSign
     Default,
     Web,
     V5,
+    Register,
     None,
 }
 
@@ -48,15 +49,18 @@ internal sealed class KugouWireSession : IDisposable
     private string _userId = "0";
     private string _token = "";
     private string _t1 = "";
+    private string _dfid = "-";
     private readonly string _guid;
     private readonly string _mac;
     private readonly string _dev;
+    private readonly SemaphoreSlim _deviceGate = new(1, 1);
+    private long _deviceRegisterRetryAt;
     private bool _retired;
 
     
     public KugouWireSession(string stateJson)
     {
-        string userId = "", token = "", t1 = "", guid = "", mac = "", dev = "";
+        string userId = "", token = "", t1 = "", guid = "", mac = "", dev = "", dfid = "";
         try
         {
             using var document = JsonDocument.Parse(stateJson);
@@ -73,6 +77,7 @@ internal sealed class KugouWireSession : IDisposable
                         case "guid": guid = text; break;
                         case "mac": mac = text; break;
                         case "dev": dev = text; break;
+                        case "dfid": dfid = text; break;
                     }
                 }
             }
@@ -84,6 +89,7 @@ internal sealed class KugouWireSession : IDisposable
         _userId = userId.Length > 0 ? userId : "0";
         _token = token;
         _t1 = t1;
+        _dfid = dfid.Length > 0 ? dfid : "-";
         _guid = guid.Length > 0 ? guid : Convert.ToHexString(KugouProtocol.RandomBytes(16)).ToLowerInvariant();
         _mac = mac.Length > 0 ? mac : Convert.ToHexString(KugouProtocol.RandomBytes(16)).ToLowerInvariant();
         _dev = dev.Length > 0 ? dev : KugouProtocol.RandomString(16);
@@ -181,11 +187,132 @@ internal sealed class KugouWireSession : IDisposable
             writer.WriteString("guid", _guid);
             writer.WriteString("mac", _mac);
             writer.WriteString("dev", _dev);
+            writer.WriteString("dfid", _dfid);
             writer.WriteEndObject();
         });
     }
 
-    
+    public bool HasDfid => _dfid.Length > 0 && _dfid != "-";
+
+    public async Task<bool> EnsureDeviceRegisteredAsync(CancellationToken ct)
+    {
+        if (HasDfid) return true;
+        if (Environment.TickCount64 < _deviceRegisterRetryAt) return false;
+        await _deviceGate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (HasDfid) return true;
+            if (Environment.TickCount64 < _deviceRegisterRetryAt) return false;
+            // 优先当前 v3 注册机，失败回退 v2；签名优先 Android 盐，部分版本使用 1014 注册盐。
+            (string Path, WireSign Sign)[] attempts =
+            [
+                ("/risk/v3/r_register_dev", WireSign.Default),
+                ("/risk/v2/r_register_dev", WireSign.Default),
+                ("/risk/v3/r_register_dev", WireSign.Register),
+            ];
+            foreach (var (path, sign) in attempts)
+            {
+                ct.ThrowIfCancellationRequested();
+                if (await TryRegisterDeviceAsync(path, sign, ct).ConfigureAwait(false)) return true;
+            }
+            _deviceRegisterRetryAt = Environment.TickCount64 + 60_000;
+            return false;
+        }
+        finally
+        {
+            _deviceGate.Release();
+        }
+    }
+
+    private async Task<bool> TryRegisterDeviceAsync(string path, WireSign sign, CancellationToken ct)
+    {
+        var (userId, token, _) = SnapshotState();
+        string deviceJson = KugouJson.Build(writer =>
+        {
+            writer.WriteStartObject();
+            writer.WriteNumber("availableRamSize", 4983533568L);
+            writer.WriteNumber("availableRomSize", 48114719L);
+            writer.WriteNumber("availableSDSize", 48114717L);
+            writer.WriteString("basebandVer", "");
+            writer.WriteNumber("batteryLevel", 100);
+            writer.WriteNumber("batteryStatus", 3);
+            writer.WriteString("brand", "Redmi");
+            writer.WriteString("buildSerial", "unknown");
+            writer.WriteString("device", "marble");
+            writer.WriteString("imei", _guid);
+            writer.WriteString("imsi", "");
+            writer.WriteString("manufacturer", "Xiaomi");
+            writer.WriteString("uuid", _guid);
+            foreach (string sensor in new[]
+                     {
+                         "accelerometer", "gravity", "gyroscope", "light", "magnetic",
+                         "orientation", "pressure", "step_counter", "temperature",
+                     })
+            {
+                writer.WriteBoolean(sensor, false);
+                writer.WriteString(sensor + "Value", "");
+            }
+            writer.WriteEndObject();
+        });
+
+        try
+        {
+            var (cipher, aesKey) = KugouProtocol.PlaylistAesEncrypt(deviceJson);
+            string p = KugouProtocol.RsaEncryptPkcs1(Encoding.UTF8.GetBytes(KugouJson.Build(writer =>
+            {
+                writer.WriteStartObject();
+                writer.WriteString("aes", aesKey);
+                writer.WriteString("uid", userId);
+                writer.WriteString("token", token);
+                writer.WriteEndObject();
+            })));
+            var request = new WireRequest
+            {
+                Method = "POST",
+                Base = "https://userservice.kugou.com",
+                Path = path,
+                Body = cipher,
+                Sign = sign,
+            };
+            request.Params.Add(("part", "1"));
+            request.Params.Add(("platid", "1"));
+            request.Params.Add(("p", p));
+            using var attemptTimeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            attemptTimeout.CancelAfter(TimeSpan.FromSeconds(4));
+            byte[] raw;
+            try
+            {
+                raw = await SendRawAsync(request, attemptTimeout.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+            {
+                return false;
+            }
+            catch (BackendException)
+            {
+                return false;
+            }
+            using var response = KugouProtocol.PlaylistDecryptResponse(raw, aesKey);
+            var root = response.RootElement;
+            string dfid = "";
+            if (root.ValueKind == JsonValueKind.Object
+                && root.TryGetProperty("status", out var status) && status.TryGetInt32(out int statusValue) && statusValue == 1
+                && root.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.Object
+                && data.TryGetProperty("dfid", out var dfidValue) && dfidValue.ValueKind == JsonValueKind.String)
+                dfid = dfidValue.GetString() ?? "";
+            if (dfid.Length == 0 || dfid == "-") return false;
+            _dfid = dfid;
+            return true;
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
 
     
     public async Task<JsonDocument> QrKeyAsync(CancellationToken ct)
@@ -267,6 +394,7 @@ internal sealed class KugouWireSession : IDisposable
             writer.WriteString("guid", _guid);
             writer.WriteString("mac", _mac);
             writer.WriteString("dev", _dev);
+            writer.WriteString("dfid", _dfid);
             writer.WriteEndObject();
         });
     }
@@ -292,7 +420,7 @@ internal sealed class KugouWireSession : IDisposable
         string body = KugouJson.Build(writer =>
         {
             writer.WriteStartObject();
-            writer.WriteString("dfid", "-");
+            writer.WriteString("dfid", _dfid);
             writer.WriteString("p3", p3);
             writer.WriteNumber("plat", 1);
             writer.WriteString("t1", t1);
@@ -665,9 +793,11 @@ internal sealed class KugouWireSession : IDisposable
         if (IsRetired()) throw new BackendException("session closed");
         var (userId, token, _) = SnapshotState();
         string clienttime = (DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000).ToString(CultureInfo.InvariantCulture);
-        const string dfid = "-";
-        string mid = KugouProtocol.CalcMid(dfid);
-        string uuid = KugouProtocol.Md5Str(dfid + mid);
+        string dfid = _dfid;
+        // mid/uuid 保持与旧会话一致，避免已签发 token 因设备标识变化失效；dfid 则使用注册结果。
+        const string identitySeed = "-";
+        string mid = KugouProtocol.CalcMid(identitySeed);
+        string uuid = KugouProtocol.Md5Str(identitySeed + mid);
 
         var parameters = new List<(string Key, string Value)>(request.Params.Count + 8);
         parameters.AddRange(request.Params);
@@ -702,6 +832,7 @@ internal sealed class KugouWireSession : IDisposable
         {
             WireSign.None => "",
             WireSign.Web => KugouProtocol.Sign(KugouProtocol.WebSalt, parameters, ""),
+            WireSign.Register => KugouProtocol.SignRegister(parameters),
             _ => KugouProtocol.Sign(KugouProtocol.LiteSalt, parameters, body),
         };
 
@@ -735,7 +866,11 @@ internal sealed class KugouWireSession : IDisposable
             message.Headers.TryAddWithoutValidation("kg-rec", "1");
             message.Headers.TryAddWithoutValidation("kg-rf", "B9EDA08A64250DEFFBCADDEE00F8F25F");
             if (token.Length > 0)
-                message.Headers.TryAddWithoutValidation("Cookie", "userid=" + userId + "; token=" + token);
+            {
+                string cookie = "userid=" + userId + "; token=" + token;
+                if (HasDfid) cookie += "; dfid=" + dfid;
+                message.Headers.TryAddWithoutValidation("Cookie", cookie);
+            }
             foreach (var (key, value) in request.Headers) message.Headers.TryAddWithoutValidation(key, value);
             if (postBody is not null) message.Content = new ByteArrayContent(postBody);
             return message;

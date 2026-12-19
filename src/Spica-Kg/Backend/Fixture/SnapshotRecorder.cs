@@ -122,8 +122,8 @@ public static class SnapshotRecorder
             ct.ThrowIfCancellationRequested();
             try
             {
-                string? url = await backend.GetPlayUrlAsync(song, QualityTier.Standard, ct).ConfigureAwait(false);
-                if (!string.IsNullOrEmpty(url)) data.PlayUrls[song.Id] = url;
+                var result = await backend.GetPlayUrlAsync(song, QualityTier.Standard, ct).ConfigureAwait(false);
+                if (result is { Url.Length: > 0 } resolved) data.PlayUrls[song.Id] = resolved.Url;
             }
             catch (Exception ex)
             {

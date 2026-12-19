@@ -5,9 +5,46 @@ using SpicaKg.Playback;
 
 namespace SpicaKg.App;
 
+public enum QueueOrigin : byte
+{
+    Context,
+    ManualFront,
+    ManualTail,
+}
+
+public readonly record struct QueueEntrySnapshot(int Track, QueueOrigin Origin);
+
+public sealed record PlaybackSnapshot(
+    Song[] Songs,
+    int[] Source,
+    int[] Cycle,
+    QueueEntrySnapshot[] Upcoming,
+    int[] Back,
+    int[] Forward,
+    int Playing,
+    PlayMode Mode,
+    float Position,
+    bool RefillEnabled);
+
 public sealed partial class PlayerState
 {
-    
+    private readonly record struct QueueEntry(int Track, QueueOrigin Origin);
+
+    private readonly List<QueueEntry> _queue = new();
+    private readonly List<int> _back = new();
+    private readonly List<int> _forward = new();
+    private int[] _contextOriginal = [];
+    private int[] _cycle = [];
+    private bool _refillEnabled;
+    private const int MaxNavigationHistory = 256;
+
+    public int QueueCount => _queue.Count;
+
+    public int QueueAt(int index) => _queue[index].Track;
+
+    public QueueOrigin QueueOriginAt(int index) => _queue[index].Origin;
+
+    public bool QueueCleared => !_refillEnabled && _contextOriginal.Length == 0;
 
     // 只保存当前播放曲目的歌词：切歌后旧歌词自然被替换，不随播放历史无限累积
     public bool HasLyrics(int song)
@@ -26,7 +63,7 @@ public sealed partial class PlayerState
         if ((uint)song < (uint)_songs.Count && _lyricsLines is { Length: > 0 }
             && string.Equals(_lyricsSongId, _songs[song].Id, StringComparison.Ordinal))
             return _lyricsLines;
-        
+
         if (_fallback is null || _fallbackSong != song)
         {
             _fallback = FallbackLyrics(_songs[song]);
@@ -71,7 +108,6 @@ public sealed partial class PlayerState
         return k;
     }
 
-    
     public float LyricCursor(int index)
     {
         var lines = LyricsOf(Playing);
@@ -97,64 +133,65 @@ public sealed partial class PlayerState
         return (float)Math.Clamp((pos - start) / (stop - start), 0.0, 1.0) * line.Text.Length;
     }
 
-    
-
-    
     public void SetPlaying(int track, bool recordHistory = true)
     {
         if ((uint)track >= (uint)_songs.Count) return;
-        if (recordHistory && Playing >= 0 && Playing != track) PushPlayed(Playing);
+        if (recordHistory && Playing >= 0 && Playing != track) PushBack(Playing);
         Playing = track;
-        RemoveFromQueue(track);
+        RemoveFromQueueTrack(track);
         LyricBias = 0f;
     }
 
-    
     public int PlayAll(ReadOnlySpan<int> tracks)
     {
-        if (tracks.Length == 0 || (uint)tracks[0] >= (uint)_songs.Count) return -1;
-        int first = tracks[0];
-        SetPlaying(first);
-        BeginContext(tracks, 0);
-        return first;
+        if (tracks.Length == 0) return -1;
+        return PlayFrom(tracks, 0);
     }
 
-    
     public int PlayFrom(ReadOnlySpan<int> tracks, int index)
     {
         if (tracks.Length == 0 || (uint)index >= (uint)tracks.Length) return -1;
         int track = tracks[index];
         if ((uint)track >= (uint)_songs.Count) return -1;
-        SetPlaying(track);
         BeginContext(tracks, index);
+        SetPlaying(track, recordHistory: false);
         return track;
     }
 
-    // 保存本次播放的上下文快照：列表页排序/过滤、搜索结果替换或打开别的歌单都不应影响正在播放的上下文。
-    // 随机模式下当前歌固定排在新一轮首位，其余歌曲洗牌后顺序写入上下文和待播队列。
-    private void BeginContext(ReadOnlySpan<int> tracks, int currentIndex)
+    private void BeginContext(ReadOnlySpan<int> tracks, int index)
     {
         _contextOriginal = tracks.ToArray();
-        _context = Mode == PlayMode.Shuffle
-            ? BuildShuffledOrder(_contextOriginal, tracks[currentIndex])
-            : (int[])_contextOriginal.Clone();
-        RefillQueueFromContext();
+        _queue.Clear();
+        _back.Clear();
+        _forward.Clear();
+        _refillEnabled = true;
+
+        int current = tracks[index];
+        if (Mode == PlayMode.Shuffle)
+        {
+            _cycle = BuildShuffledOrder(_contextOriginal, current);
+        }
+        else if (Mode == PlayMode.Sequential)
+        {
+            _cycle = new int[_contextOriginal.Length - index];
+            for (int i = 0; i < _cycle.Length; i++) _cycle[i] = _contextOriginal[index + i];
+        }
+        else
+        {
+            _cycle = Rotate(_contextOriginal, index);
+        }
+
+        for (int i = 1; i < _cycle.Length; i++)
+            _queue.Add(new QueueEntry(_cycle[i], QueueOrigin.Context));
     }
 
-    private void RefillQueueFromContext()
+    private static int[] Rotate(int[] source, int start)
     {
-        QueueCount = 0;
-        int at = IndexIn(_context, Playing);
-        if (at < 0) return;
-        if (Mode == PlayMode.Sequential)
-        {
-            // 顺序播放不预排回绕到列表开头的歌曲，播到最后一首后停住
-            for (int i = at + 1; i < _context.Length && QueueCount < Queue.Length; i++)
-                Queue[QueueCount++] = _context[i];
-            return;
-        }
-        for (int step = 1; step < _context.Length && QueueCount < Queue.Length; step++)
-            Queue[QueueCount++] = _context[(at + step) % _context.Length];
+        if (source.Length == 0) return [];
+        start = ((start % source.Length) + source.Length) % source.Length;
+        var rotated = new int[source.Length];
+        for (int i = 0; i < source.Length; i++) rotated[i] = source[(start + i) % source.Length];
+        return rotated;
     }
 
     private static int[] BuildShuffledOrder(ReadOnlySpan<int> tracks, int current)
@@ -176,80 +213,150 @@ public sealed partial class PlayerState
         return order;
     }
 
-    
     public void PlayNext(int track)
     {
         if ((uint)track >= (uint)_songs.Count || track == Playing) return;
-        RemoveFromQueue(track);
-        RemoveFromContext(track);
-        int n = Math.Min(QueueCount, Queue.Length - 1);
-        for (int i = n; i > 0; i--) Queue[i] = Queue[i - 1];
-        Queue[0] = track;
-        QueueCount = n + 1;
+        _forward.Clear();
+        RemoveTrackFromContext(track);
+        RemoveFromQueueTrack(track);
+        _queue.Insert(0, new QueueEntry(track, QueueOrigin.ManualFront));
     }
 
-    
     public bool Enqueue(int track)
     {
-        if ((uint)track >= (uint)_songs.Count || track == Playing || QueueCount >= Queue.Length) return false;
-        if (Array.IndexOf(Queue, track, 0, QueueCount) >= 0) return false;
-        Queue[QueueCount++] = track;
+        if ((uint)track >= (uint)_songs.Count || track == Playing) return false;
+        if (IndexIn(_contextOriginal, track) >= 0) return false;
+        for (int i = 0; i < _queue.Count; i++)
+            if (_queue[i].Track == track) return false;
+        _forward.Clear();
+        _queue.Add(new QueueEntry(track, QueueOrigin.ManualTail));
         return true;
     }
 
-    
-    
-    public int TakeNext(bool manual = false)
+    public int TakeNext(bool manual = false, bool useForward = true)
     {
         if (_songs.Count == 0 || Playing < 0) return -1;
         if (Mode == PlayMode.Single && !manual) return Playing;
-        if (QueueCount > 0)
+        if (!useForward) _forward.Clear();
+
+        if (useForward && _forward.Count > 0)
         {
-            int song = Queue[0];
-            for (int i = 1; i < QueueCount; i++) Queue[i - 1] = Queue[i];
-            QueueCount--;
+            int forward = _forward[^1];
+            _forward.RemoveAt(_forward.Count - 1);
+            return forward;
+        }
+
+        if (_queue.Count > 0)
+        {
+            int song = _queue[0].Track;
+            _queue.RemoveAt(0);
             return song;
         }
 
-        var context = _context;
-        if (context.Length == 0) return -1;
-        int at = IndexIn(context, Playing);
-        if (at >= 0)
+        if (!_refillEnabled || _contextOriginal.Length == 0) return -1;
+        if (Mode == PlayMode.Sequential) return -1;
+
+        if (Mode == PlayMode.Shuffle)
         {
-            if (at + 1 < context.Length) return context[at + 1];
-            if (Mode == PlayMode.Sequential) return -1;
-            if (Mode == PlayMode.Shuffle)
-            {
-                // 一轮随机播完：以当前歌为界重新洗牌下一轮
-                _context = BuildShuffledOrder(_contextOriginal, Playing);
-                RefillQueueFromContext();
-                if (QueueCount > 0)
-                {
-                    int song = Queue[0];
-                    for (int i = 1; i < QueueCount; i++) Queue[i - 1] = Queue[i];
-                    QueueCount--;
-                    return song;
-                }
-                return Playing;
-            }
-            return context[0];
+            _cycle = BuildShuffledOrder(_contextOriginal, Playing);
+            if (_cycle.Length <= 1) return _cycle.Length == 1 ? _cycle[0] : -1;
+            for (int i = 1; i < _cycle.Length; i++)
+                _queue.Add(new QueueEntry(_cycle[i], QueueOrigin.Context));
+            int next = _queue[0].Track;
+            _queue.RemoveAt(0);
+            return next;
         }
-        // 当前歌来自手动插队且不在上下文里：不跨到全局曲库顺序
-        return Mode == PlayMode.Sequential ? -1 : context[0];
+
+        if (_cycle.Length == 0) return -1;
+        if (_cycle.Length == 1) return _cycle[0];
+        for (int i = 1; i < _cycle.Length; i++)
+            _queue.Add(new QueueEntry(_cycle[i], QueueOrigin.Context));
+        return _cycle[0];
     }
 
-    
     public int TakePrev()
     {
         if (_songs.Count == 0 || Playing < 0) return -1;
-        if (_playedCount > 0) return _played[--_playedCount];
 
-        var context = _context;
-        if (context.Length == 0) return -1;
-        int at = IndexIn(context, Playing);
-        if (at < 0) return Mode == PlayMode.Sequential ? -1 : context[^1];
-        if (at == 0) return Mode == PlayMode.Sequential ? -1 : context[^1];
-        return context[at - 1];
+        if (_back.Count > 0)
+        {
+            int previous = _back[^1];
+            _back.RemoveAt(_back.Count - 1);
+            if (IndexIn(_cycle, previous) >= 0)
+            {
+                // 回到上下文内的曲目时重建后续队列，避免与当前待播队列重复/遗漏
+                if (Mode == PlayMode.Loop || Mode == PlayMode.Single)
+                {
+                    int pos = IndexIn(_cycle, previous);
+                    if (pos > 0) _cycle = Rotate(_cycle, pos);
+                }
+                _forward.Clear();
+                RebuildContextUpcoming(previous);
+                return previous;
+            }
+            if (previous != Playing) PushForward(Playing);
+            return previous;
+        }
+
+        if (_cycle.Length == 0 || _contextOriginal.Length == 0) return -1;
+
+        int at = IndexIn(_cycle, Playing);
+        int track;
+        if (Mode == PlayMode.Sequential)
+        {
+            if (at <= 0) return -1;
+            track = _cycle[at - 1];
+        }
+        else
+        {
+            if (at > 0) track = _cycle[at - 1];
+            else track = _cycle[^1];
+        }
+
+        _forward.Clear();
+        if (Mode == PlayMode.Loop || Mode == PlayMode.Single)
+        {
+            int pos = IndexIn(_cycle, track);
+            if (pos > 0) _cycle = Rotate(_cycle, pos);
+        }
+        // 上下文内回退后由 RebuildContextUpcoming 接管后续顺序；
+        // 非上下文曲目（手动队列等）才走 Forward 前进历史。
+        RebuildContextUpcoming(track);
+        return track;
+    }
+
+    private void RebuildContextUpcoming(int current)
+    {
+        var front = new List<QueueEntry>();
+        var tail = new List<QueueEntry>();
+        for (int i = 0; i < _queue.Count; i++)
+        {
+            var entry = _queue[i];
+            if (entry.Origin == QueueOrigin.ManualFront) front.Add(entry);
+            else if (entry.Origin == QueueOrigin.ManualTail) tail.Add(entry);
+        }
+
+        _queue.Clear();
+        _queue.AddRange(front);
+
+        int at = IndexIn(_cycle, current);
+        if (at >= 0 && _cycle.Length > 0)
+        {
+            if (Mode == PlayMode.Loop || Mode == PlayMode.Single)
+            {
+                for (int i = at + 1; i < _cycle.Length; i++)
+                    _queue.Add(new QueueEntry(_cycle[i], QueueOrigin.Context));
+                for (int i = 0; i < at; i++)
+                    _queue.Add(new QueueEntry(_cycle[i], QueueOrigin.Context));
+            }
+            else
+            {
+                // Sequential 与 Shuffle 当前轮不回绕；Shuffle 在队尾后再开新一轮
+                for (int i = at + 1; i < _cycle.Length; i++)
+                    _queue.Add(new QueueEntry(_cycle[i], QueueOrigin.Context));
+            }
+        }
+        _queue.AddRange(tail);
     }
 
     public void CycleMode() => SetMode(Mode switch
@@ -263,55 +370,138 @@ public sealed partial class PlayerState
     public void SetMode(PlayMode mode)
     {
         if (Mode == mode) return;
-        bool shuffleChanged = (Mode == PlayMode.Shuffle) != (mode == PlayMode.Shuffle);
         Mode = mode;
-        if (!shuffleChanged || Playing < 0 || _contextOriginal.Length == 0
-            || IndexIn(_contextOriginal, Playing) < 0) return;
-        _context = Mode == PlayMode.Shuffle
-            ? BuildShuffledOrder(_contextOriginal, Playing)
-            : (int[])_contextOriginal.Clone();
-        RefillQueueFromContext();
+        _forward.Clear();
+        if (!_refillEnabled || _contextOriginal.Length == 0) return;
+
+        var front = new List<QueueEntry>();
+        var tail = new List<QueueEntry>();
+        for (int i = 0; i < _queue.Count; i++)
+        {
+            var entry = _queue[i];
+            if (entry.Origin == QueueOrigin.ManualFront) front.Add(entry);
+            else if (entry.Origin == QueueOrigin.ManualTail) tail.Add(entry);
+        }
+
+        int current = Playing;
+        int sourceIndex = IndexIn(_contextOriginal, current);
+        if (Mode == PlayMode.Shuffle)
+        {
+            _cycle = BuildShuffledOrder(_contextOriginal, current);
+            RebuildQueueForMode(front, _cycle.AsSpan(1), tail);
+            return;
+        }
+        if (Mode == PlayMode.Sequential)
+        {
+            if (sourceIndex >= 0)
+            {
+                _cycle = _contextOriginal[sourceIndex..];
+                RebuildQueueForMode(front, _cycle.AsSpan(1), tail);
+            }
+            else
+            {
+                _cycle = [];
+                RebuildQueueForMode(front, [], tail);
+            }
+            return;
+        }
+
+        if (sourceIndex >= 0)
+        {
+            _cycle = Rotate(_contextOriginal, sourceIndex);
+            RebuildQueueForMode(front, _cycle.AsSpan(1), tail);
+        }
+        else
+        {
+            _cycle = (int[])_contextOriginal.Clone();
+            RebuildQueueForMode(front, _cycle, tail);
+        }
     }
 
-    
+    private void RebuildQueueForMode(List<QueueEntry> front, ReadOnlySpan<int> contextTracks, List<QueueEntry> tail)
+    {
+        _queue.Clear();
+        _queue.AddRange(front);
+        for (int i = 0; i < contextTracks.Length; i++)
+            _queue.Add(new QueueEntry(contextTracks[i], QueueOrigin.Context));
+        _queue.AddRange(tail);
+    }
 
     public bool RemoveQueueAt(int index)
     {
-        if ((uint)index >= (uint)QueueCount) return false;
-        int track = Queue[index];
-        RemoveQueueEntryAt(index);
-        RemoveFromContext(track);
+        if ((uint)index >= (uint)_queue.Count) return false;
+        var entry = _queue[index];
+        _queue.RemoveAt(index);
+        _forward.Clear();
+        if (entry.Origin == QueueOrigin.Context) RemoveTrackFromContext(entry.Track);
         return true;
     }
 
     public bool MoveQueue(int from, int to)
     {
-        if ((uint)from >= (uint)QueueCount || (uint)to >= (uint)QueueCount || from == to) return false;
-        int track = Queue[from];
-        if (from < to) for (int i = from; i < to; i++) Queue[i] = Queue[i + 1];
-        else for (int i = from; i > to; i--) Queue[i] = Queue[i - 1];
-        Queue[to] = track;
+        if ((uint)from >= (uint)_queue.Count || (uint)to >= (uint)_queue.Count || from == to) return false;
+        var entry = _queue[from];
+        _queue.RemoveAt(from);
+        _queue.Insert(to, entry);
+        _forward.Clear();
+        SyncCycleWithQueueOrder();
         return true;
+    }
+
+    // 移动队列时把上下文项的当前顺序同步回本轮 Cycle：
+    // 保证本轮后续、上一曲/下一曲和下一轮循环都按用户调整后的顺序走。
+    private void SyncCycleWithQueueOrder()
+    {
+        if (_cycle.Length == 0) return;
+        var contextTracks = new List<int>(_cycle.Length);
+        for (int i = 0; i < _queue.Count; i++)
+            if (_queue[i].Origin == QueueOrigin.Context) contextTracks.Add(_queue[i].Track);
+
+        int prefix = _cycle.Length - contextTracks.Count;
+        if (prefix < 0) return;
+        for (int i = 0; i < contextTracks.Count; i++)
+        {
+            if (IndexIn(_cycle.AsSpan(prefix), contextTracks[i]) < 0) return;
+        }
+
+        var next = new int[_cycle.Length];
+        for (int i = 0; i < prefix; i++) next[i] = _cycle[i];
+        for (int i = 0; i < contextTracks.Count; i++) next[prefix + i] = contextTracks[i];
+        _cycle = next;
     }
 
     public int TakeQueueAt(int index)
     {
-        if ((uint)index >= (uint)QueueCount) return -1;
-        int track = Queue[index];
-        RemoveQueueEntryAt(index);
+        if ((uint)index >= (uint)_queue.Count) return -1;
+        for (int i = 0; i < index; i++)
+        {
+            if (_queue[i].Origin == QueueOrigin.Context) RemoveTrackFromContext(_queue[i].Track);
+        }
+        int track = _queue[index].Track;
+        _queue.RemoveRange(0, index + 1);
+        _forward.Clear();
         return track;
     }
 
-    private void RemoveQueueEntryAt(int index)
+    public void ClearQueue()
     {
-        for (int i = index + 1; i < QueueCount; i++) Queue[i - 1] = Queue[i];
-        QueueCount--;
+        _queue.Clear();
+        _contextOriginal = [];
+        _cycle = [];
+        _refillEnabled = false;
+        _forward.Clear();
     }
 
-    private void RemoveFromContext(int track)
+    private void RemoveFromQueueTrack(int track)
     {
-        _context = RemoveTrack(_context, track);
+        for (int i = _queue.Count - 1; i >= 0; i--)
+            if (_queue[i].Track == track) _queue.RemoveAt(i);
+    }
+
+    private void RemoveTrackFromContext(int track)
+    {
         _contextOriginal = RemoveTrack(_contextOriginal, track);
+        _cycle = RemoveTrack(_cycle, track);
     }
 
     private static int[] RemoveTrack(int[] tracks, int track)
@@ -327,9 +517,18 @@ public sealed partial class PlayerState
         return next;
     }
 
-    public void ClearQueue() => QueueCount = 0;
+    private void PushBack(int track)
+    {
+        if (_back.Count == MaxNavigationHistory) _back.RemoveAt(0);
+        _back.Add(track);
+    }
 
-    
+    private void PushForward(int track)
+    {
+        if (_forward.Count == MaxNavigationHistory) _forward.RemoveAt(0);
+        _forward.Add(track);
+    }
+
     private static int IndexIn(ReadOnlySpan<int> tracks, int track)
     {
         for (int i = 0; i < tracks.Length; i++)
@@ -337,19 +536,107 @@ public sealed partial class PlayerState
         return -1;
     }
 
-    private void PushPlayed(int track)
+    public PlaybackSnapshot? ExportPlaybackSnapshot(float position)
     {
-        if (_playedCount == _played.Length) Array.Copy(_played, 1, _played, 0, _played.Length - 1);
-        else _playedCount++;
-        _played[_playedCount - 1] = track;
+        if (Playing < 0 || (uint)Playing >= (uint)_songs.Count) return null;
+
+        var pool = new List<Song>();
+        var map = new Dictionary<int, int>();
+        int Map(int track)
+        {
+            if ((uint)track >= (uint)_songs.Count) return -1;
+            if (map.TryGetValue(track, out int existing)) return existing;
+            int slot = pool.Count;
+            pool.Add(_songs[track]);
+            map[track] = slot;
+            return slot;
+        }
+
+        int playingSlot = Map(Playing);
+        int[] MapArray(ReadOnlySpan<int> tracks)
+        {
+            var list = new List<int>(tracks.Length);
+            for (int i = 0; i < tracks.Length; i++)
+            {
+                int slot = Map(tracks[i]);
+                if (slot >= 0) list.Add(slot);
+            }
+            return list.ToArray();
+        }
+
+        var upcoming = new QueueEntrySnapshot[_queue.Count];
+        for (int i = 0; i < upcoming.Length; i++)
+        {
+            int slot = Map(_queue[i].Track);
+            upcoming[i] = new QueueEntrySnapshot(slot, _queue[i].Origin);
+        }
+
+        int[] sourceSlots = MapArray(_contextOriginal);
+        int[] cycleSlots = MapArray(_cycle);
+        int[] backSlots = MapArray(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_back));
+        int[] forwardSlots = MapArray(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_forward));
+        return new PlaybackSnapshot(
+            pool.ToArray(),
+            sourceSlots,
+            cycleSlots,
+            upcoming,
+            backSlots,
+            forwardSlots,
+            playingSlot,
+            Mode,
+            MathF.Max(0f, position),
+            _refillEnabled);
     }
 
-    private void RemoveFromQueue(int song)
+    private bool TryRestorePlayback(PlaybackSnapshot snapshot, out float position)
     {
-        int w = 0;
-        for (int i = 0; i < QueueCount; i++)
-            if (Queue[i] != song) Queue[w++] = Queue[i];
-        QueueCount = w;
-    }
+        position = 0f;
+        if (snapshot.Songs.Length == 0 || (uint)snapshot.Playing >= (uint)snapshot.Songs.Length)
+            return false;
 
+        var map = new int[snapshot.Songs.Length];
+        for (int i = 0; i < map.Length; i++)
+        {
+            var song = snapshot.Songs[i];
+            map[i] = song is null ? -1 : AddSong(song);
+        }
+        if (map[snapshot.Playing] < 0) return false;
+
+        int[] MapTracks(int[]? source)
+        {
+            if (source is null || source.Length == 0) return [];
+            var list = new List<int>(source.Length);
+            for (int i = 0; i < source.Length; i++)
+            {
+                int at = source[i];
+                if ((uint)at < (uint)map.Length && map[at] >= 0) list.Add(map[at]);
+            }
+            return list.ToArray();
+        }
+
+        _contextOriginal = MapTracks(snapshot.Source);
+        _cycle = MapTracks(snapshot.Cycle);
+        _queue.Clear();
+        if (snapshot.Upcoming is not null)
+        {
+            for (int i = 0; i < snapshot.Upcoming.Length; i++)
+            {
+                var entry = snapshot.Upcoming[i];
+                if ((uint)entry.Track >= (uint)map.Length || map[entry.Track] < 0) continue;
+                _queue.Add(new QueueEntry(map[entry.Track], entry.Origin));
+            }
+        }
+        _back.Clear();
+        var back = MapTracks(snapshot.Back);
+        for (int i = 0; i < back.Length; i++) _back.Add(back[i]);
+        _forward.Clear();
+        var forward = MapTracks(snapshot.Forward);
+        for (int i = 0; i < forward.Length; i++) _forward.Add(forward[i]);
+
+        _refillEnabled = snapshot.RefillEnabled;
+        if (Enum.IsDefined(snapshot.Mode)) Mode = snapshot.Mode;
+        Playing = map[snapshot.Playing];
+        position = snapshot.Position;
+        return true;
+    }
 }

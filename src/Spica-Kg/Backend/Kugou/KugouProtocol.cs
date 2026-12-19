@@ -325,6 +325,14 @@ internal static class KugouProtocol
     
 
     
+    public static string SignRegister(List<(string Key, string Value)> parameters)
+    {
+        var values = new List<string>(parameters.Count);
+        for (int i = 0; i < parameters.Count; i++) values.Add(parameters[i].Value);
+        values.Sort(StringComparer.Ordinal);
+        return Md5Str("1014" + string.Concat(values) + "1014");
+    }
+
     public static string Sign(string salt, List<(string Key, string Value)> parameters, string body)
     {
         
