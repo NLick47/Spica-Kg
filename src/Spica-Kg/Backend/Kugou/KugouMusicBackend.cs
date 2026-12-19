@@ -666,7 +666,12 @@ public sealed class KugouMusicBackend : IMusicBackend, IDisposable
             try
             {
                 Directory.CreateDirectory(CoverCacheDir);
-                await KugouWireSession.CoverAsync(url, path, ct).ConfigureAwait(false);
+                string? error = await KugouWireSession.CoverAsync(url, path, ct).ConfigureAwait(false);
+                if (error is not null)
+                {
+                    Console.Error.WriteLine($"[Kugou] cover skipped: {error}");
+                    return null;
+                }
                 CacheJanitor.NoteNewFile();
                 return path;
             }
@@ -1037,8 +1042,13 @@ public sealed class KugouMusicBackend : IMusicBackend, IDisposable
             }
             return null;
         }
-        catch (BackendException)
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"[Kugou] playlist cover skipped: {ex.Message}");
             return null;
         }
     }

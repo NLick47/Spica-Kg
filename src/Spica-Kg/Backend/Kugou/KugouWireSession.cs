@@ -502,21 +502,31 @@ internal sealed class KugouWireSession : IDisposable
     private static long _coverTempSeq;
 
     
-    public static async Task CoverAsync(string url, string path, CancellationToken ct)
+    // 封面是可选资源：网络/服务失败以错误文本返回，不通过异常驱动流程
+    public static async Task<string?> CoverAsync(string url, string path, CancellationToken ct)
     {
-        byte[] bytes = await DownloadAsync(url, ct).ConfigureAwait(false);
-        if (bytes.Length == 0)
-            throw new BackendException("cover: empty image");
+        if (!TryCreateHttpUri(url, out Uri? uri))
+            return "http: invalid url";
+
+        var (bytes, error) = await SendBytesWithRetryAsync(
+            () => CreateImageRequest(uri!), MaxImageBodyBytes, retryTransient: true, ct).ConfigureAwait(false);
+        if (error is not null) return error;
+        if (bytes is null || bytes.Length == 0) return "cover: empty image";
 
         string temp = path + "." + Interlocked.Increment(ref _coverTempSeq).ToString(CultureInfo.InvariantCulture) + ".tmp";
         try
         {
             await File.WriteAllBytesAsync(temp, bytes, ct).ConfigureAwait(false);
         }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            TryDelete(temp);
+            throw;
+        }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             TryDelete(temp);
-            throw new BackendException($"png write: {ex.Message}");
+            return $"png write: {ex.Message}";
         }
         try
         {
@@ -525,8 +535,9 @@ internal sealed class KugouWireSession : IDisposable
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             TryDelete(temp);
-            throw new BackendException($"png rename: {ex.Message}");
+            return $"png rename: {ex.Message}";
         }
+        return null;
     }
 
     private static void TryDelete(string path)
@@ -535,33 +546,78 @@ internal sealed class KugouWireSession : IDisposable
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
     }
 
-    private static async Task<byte[]> DownloadAsync(string url, CancellationToken ct)
+    private const int MaxHttpRetries = 2;
+
+    private static bool TryCreateHttpUri(string url, out Uri? uri)
     {
-        using var message = new HttpRequestMessage(HttpMethod.Get, url);
+        if (Uri.TryCreate(url, UriKind.Absolute, out uri)
+            && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps))
+            return true;
+        uri = null;
+        return false;
+    }
+
+    private static bool IsTransientStatus(int code)
+        => code is 408 or 425 or 429 || code >= 500;
+
+    private static bool IsTransientException(Exception ex)
+        => ex is HttpRequestException or IOException or SocketException;
+
+    private static Task RetryDelayAsync(int retry, CancellationToken ct)
+        => Task.Delay(TimeSpan.FromMilliseconds(200 * retry), ct);
+
+    private static HttpRequestMessage CreateImageRequest(Uri uri)
+    {
+        var message = new HttpRequestMessage(HttpMethod.Get, uri);
         message.Headers.TryAddWithoutValidation("User-Agent", KugouProtocol.UserAgent);
-        try
+        return message;
+    }
+
+    // 所有 HTTP 请求共用的重试与异常归类入口：瞬时错误最多重试 MaxHttpRetries 次，
+    // 返回错误文本而不是抛出预期异常，调用方决定抛出 BackendException 还是降级处理。
+    private static async Task<(byte[]? Bytes, string? Error)> SendBytesWithRetryAsync(
+        Func<HttpRequestMessage> requestFactory, long maxBytes, bool retryTransient, CancellationToken ct)
+    {
+        for (int attempt = 0; ; attempt++)
         {
-            using var response = await SharedHttp.Value.SendAsync(
-                message, HttpCompletionOption.ResponseContentRead, ct).ConfigureAwait(false);
-            int code = (int)response.StatusCode;
-            if (code >= 400) throw new BackendException($"http: status code {code}");
-            return await ReadBodyAsync(response, MaxImageBodyBytes, ct).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (BackendException)
-        {
-            throw;
-        }
-        catch (OperationCanceledException)
-        {
-            throw new BackendException("请求超时");
-        }
-        catch (Exception ex) when (IsHttpError(ex))
-        {
-            throw new BackendException($"http: {ex.Message}");
+            ct.ThrowIfCancellationRequested();
+            try
+            {
+                using var message = requestFactory();
+                using var response = await SharedHttp.Value.SendAsync(
+                    message, HttpCompletionOption.ResponseContentRead, ct).ConfigureAwait(false);
+                int code = (int)response.StatusCode;
+                if (code >= 400)
+                {
+                    if (retryTransient && IsTransientStatus(code) && attempt < MaxHttpRetries)
+                    {
+                        await RetryDelayAsync(attempt + 1, ct).ConfigureAwait(false);
+                        continue;
+                    }
+                    return (null, $"http: status code {code}");
+                }
+                return (await ReadBodyAsync(response, maxBytes, ct).ConfigureAwait(false), null);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (BackendException ex)
+            {
+                return (null, ex.Message);
+            }
+            catch (OperationCanceledException)
+            {
+                return (null, "请求超时");
+            }
+            catch (Exception ex) when (retryTransient && IsTransientException(ex) && attempt < MaxHttpRetries)
+            {
+                await RetryDelayAsync(attempt + 1, ct).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (IsHttpError(ex))
+            {
+                return (null, $"http: {ex.Message}");
+            }
         }
     }
 
@@ -662,57 +718,42 @@ internal sealed class KugouWireSession : IDisposable
         }
 
         string url = request.Base.TrimEnd('/') + "/" + request.Path.TrimStart('/') + "?" + query;
-        using var message = new HttpRequestMessage(new HttpMethod(request.Method), url);
-        if (!string.IsNullOrEmpty(request.Router))
-            message.Headers.TryAddWithoutValidation("x-router", request.Router);
-        message.Headers.TryAddWithoutValidation("User-Agent", KugouProtocol.UserAgent);
-        message.Headers.TryAddWithoutValidation("dfid", dfid);
-        message.Headers.TryAddWithoutValidation("mid", mid);
         string? paramTime = Find(parameters, "clienttime");
-        if (paramTime is not null) message.Headers.TryAddWithoutValidation("clienttime", paramTime);
-        message.Headers.TryAddWithoutValidation("kg-rc", "1");
-        message.Headers.TryAddWithoutValidation("kg-thash", "5d816a0");
-        message.Headers.TryAddWithoutValidation("kg-rec", "1");
-        message.Headers.TryAddWithoutValidation("kg-rf", "B9EDA08A64250DEFFBCADDEE00F8F25F");
-        if (token.Length > 0)
-            message.Headers.TryAddWithoutValidation("Cookie", "userid=" + userId + "; token=" + token);
-        foreach (var (key, value) in request.Headers) message.Headers.TryAddWithoutValidation(key, value);
-        if (request.Method == "POST")
+        byte[]? postBody = request.Method == "POST" ? Encoding.UTF8.GetBytes(body) : null;
+
+        HttpRequestMessage CreateMessage()
         {
-            message.Content = new ByteArrayContent(Encoding.UTF8.GetBytes(body));
+            var message = new HttpRequestMessage(new HttpMethod(request.Method), url);
+            if (!string.IsNullOrEmpty(request.Router))
+                message.Headers.TryAddWithoutValidation("x-router", request.Router);
+            message.Headers.TryAddWithoutValidation("User-Agent", KugouProtocol.UserAgent);
+            message.Headers.TryAddWithoutValidation("dfid", dfid);
+            message.Headers.TryAddWithoutValidation("mid", mid);
+            if (paramTime is not null) message.Headers.TryAddWithoutValidation("clienttime", paramTime);
+            message.Headers.TryAddWithoutValidation("kg-rc", "1");
+            message.Headers.TryAddWithoutValidation("kg-thash", "5d816a0");
+            message.Headers.TryAddWithoutValidation("kg-rec", "1");
+            message.Headers.TryAddWithoutValidation("kg-rf", "B9EDA08A64250DEFFBCADDEE00F8F25F");
+            if (token.Length > 0)
+                message.Headers.TryAddWithoutValidation("Cookie", "userid=" + userId + "; token=" + token);
+            foreach (var (key, value) in request.Headers) message.Headers.TryAddWithoutValidation(key, value);
+            if (postBody is not null) message.Content = new ByteArrayContent(postBody);
+            return message;
         }
 
-        try
-        {
-            using var response = await SharedHttp.Value.SendAsync(
-                message, HttpCompletionOption.ResponseContentRead, ct).ConfigureAwait(false);
-            int code = (int)response.StatusCode;
-            if (code >= 400) throw new BackendException($"http: status code {code}");
-            return await ReadBodyAsync(response, MaxApiBodyBytes, ct).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (BackendException)
-        {
-            throw;
-        }
-        catch (OperationCanceledException)
-        {
-            throw new BackendException("请求超时");
-        }
-        catch (Exception ex) when (IsHttpError(ex))
-        {
-            throw new BackendException($"http: {ex.Message}");
-        }
+        // 只对无副作用的 GET 请求自动重试瞬时失败
+        var (bytes, error) = await SendBytesWithRetryAsync(
+            CreateMessage, MaxApiBodyBytes, retryTransient: request.Method == "GET", ct).ConfigureAwait(false);
+        if (error is not null) throw new BackendException(error);
+        return bytes!;
     }
 
     private const long MaxApiBodyBytes = 16 * 1024 * 1024;
     private const long MaxImageBodyBytes = 16 * 1024 * 1024;
 
     private static bool IsHttpError(Exception ex)
-        => ex is HttpRequestException or IOException or OperationCanceledException or InvalidOperationException or UriFormatException;
+        => ex is HttpRequestException or IOException or SocketException or OperationCanceledException
+            or InvalidOperationException or UriFormatException;
 
     private static async Task<byte[]> ReadBodyAsync(HttpResponseMessage response, long maxBytes, CancellationToken ct)
     {

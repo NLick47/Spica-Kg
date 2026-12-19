@@ -57,6 +57,7 @@ internal static class Program
         PlaylistCrypto();
         FinishAuthMerge();
         await HttpWire();
+        await CoverRetry();
         CheckInSpecs();
         Lyrics();
         return _failures == 0 ? 0 : 1;
@@ -525,5 +526,82 @@ internal static class Program
         await slowServer;
         slowListener.Stop();
         Check(disposeCanceled, "wire dispose cancels in-flight request");
+    }
+
+    private static async Task CoverRetry()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), "spica-wire-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var listener = new TcpListener(IPAddress.Loopback, 0);
+            listener.Start();
+            int port = ((IPEndPoint)listener.LocalEndpoint).Port;
+            int requests = 0;
+            var server = Task.Run(async () =>
+            {
+                for (int i = 0; i < 3; i++)
+                {
+                    using var client = await listener.AcceptTcpClientAsync();
+                    Interlocked.Increment(ref requests);
+                    using var stream = client.GetStream();
+                    var buffer = new byte[4096];
+                    _ = await stream.ReadAsync(buffer);
+                    (int code, string reason, byte[] body) = i < 2
+                        ? (500, "Internal Server Error", Encoding.ASCII.GetBytes("err"))
+                        : (200, "OK", Encoding.ASCII.GetBytes("img"));
+                    string head = $"HTTP/1.1 {code} {reason}\r\nContent-Type: image/jpeg\r\n" +
+                                  $"Content-Length: {body.Length}\r\nConnection: close\r\n\r\n";
+                    await stream.WriteAsync(Encoding.ASCII.GetBytes(head));
+                    await stream.WriteAsync(body);
+                }
+            });
+            string path = Path.Combine(dir, "cover.png");
+            string? error = await KugouWireSession.CoverAsync(
+                $"http://127.0.0.1:{port}/cover.jpg", path, CancellationToken.None);
+            await server;
+            listener.Stop();
+            Equal(error, null, "cover retry succeeds after two 500");
+            Equal(requests, 3, "cover retry uses two retries");
+            Check(File.Exists(path) && Encoding.ASCII.GetString(File.ReadAllBytes(path)) == "img",
+                "cover file written after retry");
+
+            var failing = new TcpListener(IPAddress.Loopback, 0);
+            failing.Start();
+            int failPort = ((IPEndPoint)failing.LocalEndpoint).Port;
+            int failRequests = 0;
+            var failCts = new CancellationTokenSource();
+            var failServer = Task.Run(async () =>
+            {
+                try
+                {
+                    while (!failCts.IsCancellationRequested)
+                    {
+                        using var client = await failing.AcceptTcpClientAsync(failCts.Token);
+                        Interlocked.Increment(ref failRequests);
+                        using var stream = client.GetStream();
+                        var buffer = new byte[4096];
+                        _ = await stream.ReadAsync(buffer);
+                        byte[] response = Encoding.ASCII.GetBytes(
+                            "HTTP/1.1 500 Internal Server Error\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                        await stream.WriteAsync(response);
+                    }
+                }
+                catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException or SocketException)
+                {
+                }
+            });
+            string? failError = await KugouWireSession.CoverAsync(
+                $"http://127.0.0.1:{failPort}/x.jpg", Path.Combine(dir, "fail.png"), CancellationToken.None);
+            Equal(failError, "http: status code 500", "cover persistent 500 returns error");
+            Equal(failRequests, 3, "cover retries at most twice");
+            failCts.Cancel();
+            failing.Stop();
+            await failServer;
+        }
+        finally
+        {
+            try { Directory.Delete(dir, recursive: true); } catch { }
+        }
     }
 }
