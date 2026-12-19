@@ -42,7 +42,9 @@ internal static partial class Program
         QueueOrderTests();
         QueueModeTests();
         ManualQueueTests();
+        ManualQueueLimitTests();
         QueuePersistenceTests();
+        ContextSelectionSurvivesSnapshotRestore();
         PlaybackErrorTests();
         TemporaryPlaybackTests();
         QualitySwitchTransactionTests();
@@ -67,6 +69,8 @@ internal static partial class Program
         LiveBufferingFreezesConfirmedTime();
         SongMetadataRefresh();
         LocalStorageLayout();
+        SessionStorageRules();
+        PlaybackSnapshotWriteAmplification();
         SearchHistoryRules();
         DesktopLyricsPrefs();
         QualityFallbackByAuth();
@@ -76,6 +80,7 @@ internal static partial class Program
         if (OperatingSystem.IsMacOS()) MacPlayerSeeksBeforePlaying();
         if (OperatingSystem.IsMacOS()) MacClockSeekStaysSynced();
         if (OperatingSystem.IsMacOS()) MacNowPlayingUpdates();
+        if (OperatingSystem.IsMacOS()) MacTrayTextEncoding();
         if (OperatingSystem.IsWindows()) WindowsPlayerSeeksBeforePlaying();
         if (OperatingSystem.IsWindows()) WindowsClockSeeksStaySynced();
         Console.WriteLine(_failures == 0 ? "all playback tests passed" : $"{_failures} failure(s)");

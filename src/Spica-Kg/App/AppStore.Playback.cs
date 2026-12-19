@@ -397,6 +397,9 @@ public sealed partial class AppStore
         if (Player is { } player) Seek(player.Position + delta);
     }
 
+    private static string ManualQueueFullNotice =>
+        $"手动播放队列已满（最多 {PlayerState.MaxManualQueue} 首）";
+
     public void PlayNext(int track)
     {
         var player = Player;
@@ -406,7 +409,13 @@ public sealed partial class AppStore
             Notice = "这首歌正在播放";
             return;
         }
-        player.PlayNext(track);
+        var result = player.PlayNext(track);
+        if (result == QueueAddResult.Full)
+        {
+            Notice = ManualQueueFullNotice;
+            return;
+        }
+        if (result != QueueAddResult.Added) return;
         _localDirty = true;
     }
 
@@ -419,7 +428,13 @@ public sealed partial class AppStore
             Notice = "这首歌正在播放";
             return;
         }
-        if (!player.Enqueue(track))
+        var result = player.Enqueue(track);
+        if (result == QueueAddResult.Full)
+        {
+            Notice = ManualQueueFullNotice;
+            return;
+        }
+        if (result != QueueAddResult.Added)
         {
             Notice = "无法添加到播放队列";
             return;
@@ -431,15 +446,28 @@ public sealed partial class AppStore
     {
         if (Player is not { } player) return;
         int added = 0;
+        bool full = false;
         for (int i = 0; i < tracks.Length; i++)
-            if (player.Enqueue(tracks[i])) added++;
+        {
+            var result = player.Enqueue(tracks[i]);
+            if (result == QueueAddResult.Added)
+            {
+                added++;
+                continue;
+            }
+            if (result != QueueAddResult.Full) continue;
+            full = true;
+            break;
+        }
         if (added == 0)
         {
-            Notice = "没有可添加的歌曲";
+            Notice = full ? ManualQueueFullNotice : "没有可添加的歌曲";
             return;
         }
         _localDirty = true;
-        Notice = $"已添加 {added} 首到播放队列";
+        Notice = full
+            ? $"已添加 {added} 首到播放队列，已达上限 {PlayerState.MaxManualQueue} 首"
+            : $"已添加 {added} 首到播放队列";
     }
 
     public void ClearManualQueue()

@@ -30,6 +30,7 @@ internal static partial class Program
             },
         };
         string path = Path.Combine(Path.GetTempPath(), $"spica-storage-layout-{Environment.ProcessId}.json");
+        string songsPath = Path.ChangeExtension(path, ".songs.json");
         try
         {
             var store = new FileLocalStateStore(path);
@@ -40,19 +41,27 @@ internal static partial class Program
             using (var doc = JsonDocument.Parse(json))
             {
                 var root = doc.RootElement;
-                int songCount = 0;
-                foreach (var _ in root.GetProperty("Songs").EnumerateObject()) songCount++;
-                Check(root.GetProperty("Version").GetInt32() == 5, "状态文件使用新版本结构");
-                Check(songCount == 1, "歌曲元数据按 Id 去重保存");
+                Check(root.GetProperty("Version").GetInt32() == 6, "状态文件使用新版本结构");
+                Check(!root.TryGetProperty("Songs", out _), "状态文件不重复保存歌曲元数据");
                 Check(!root.GetProperty("History")[0].TryGetProperty("Song", out _)
                     && root.GetProperty("History")[0].GetProperty("SongId").GetString() == "s1",
                     "历史记录只保存歌曲引用");
                 var playback = root.GetProperty("Playback");
                 Check(playback.GetProperty("Playing").GetString() == "s1"
                     && playback.GetProperty("ResumeAnchor").GetString() == "s1"
+                    && playback.GetProperty("ContextMask").GetString() == "1"
+                    && !playback.TryGetProperty("ContextQueue", out _)
                     && !playback.TryGetProperty("Songs", out _),
                     "播放快照以歌曲 Id 引用保存且不重复歌曲对象");
             }
+            int songCount = 0;
+            using (var songsDoc = JsonDocument.Parse(File.ReadAllText(songsPath)))
+            {
+                var songsRoot = songsDoc.RootElement;
+                Check(songsRoot.GetProperty("Version").GetInt32() == 6, "歌曲元数据文件版本与状态文件一致");
+                foreach (var _ in songsRoot.GetProperty("Songs").EnumerateObject()) songCount++;
+            }
+            Check(songCount == 1, "歌曲元数据按 Id 去重保存到独立文件");
             var loaded = store.Load();
             Check(MathF.Abs(loaded.Volume - 0.5f) < 0.001f, "连续保存后落盘最新快照");
             Check(loaded.History.Length == 1 && loaded.Playback is not null
@@ -67,6 +76,7 @@ internal static partial class Program
         finally
         {
             try { File.Delete(path); } catch { }
+            try { File.Delete(songsPath); } catch { }
         }
         string legacyPath = Path.Combine(Path.GetTempPath(), $"spica-storage-legacy-{Environment.ProcessId}.json");
         try
@@ -78,6 +88,95 @@ internal static partial class Program
         finally
         {
             try { File.Delete(legacyPath); } catch { }
+        }
+    }
+
+    private static void PlaybackSnapshotWriteAmplification()
+    {
+        const int SongCount = 1000;
+        var songs = MakeSongs(SongCount);
+        var catalog = new Catalog(songs, [], [], [], [], [], new Dictionary<string, LyricLine[]>());
+        var player = new PlayerState(catalog, new DailyRecommend("", "", []));
+        var tracks = new int[SongCount];
+        for (int i = 0; i < SongCount; i++) tracks[i] = i;
+        int first = player.PlayFrom(tracks, 0, "大歌单");
+        player.SetPlaying(first, recordHistory: false);
+        var snapshot = player.ExportPlaybackSnapshot(30f);
+        Check(snapshot is not null, "写放大测试前置：导出续播快照");
+        var local = new LocalState([], [], PlayMode.Loop, 0.72f) { Playback = snapshot };
+        string path = Path.Combine(Path.GetTempPath(), $"spica-write-size-{Environment.ProcessId}.json");
+        string songsPath = Path.ChangeExtension(path, ".songs.json");
+        try
+        {
+            var store = new FileLocalStateStore(path);
+            store.Save(local);
+            store.Flush();
+            long stateBytes = new FileInfo(path).Length;
+            long songsBytes = new FileInfo(songsPath).Length;
+            string stateJson = File.ReadAllText(path);
+            Check(!stateJson.Contains("\"Songs\"", StringComparison.Ordinal)
+                && stateBytes * 3 < songsBytes,
+                "续播状态写入不重复携带大歌单歌曲元数据",
+                $"state={stateBytes} songs={songsBytes}");
+
+            var loaded = store.Load();
+            var restoredPlayer = new PlayerState(
+                new Catalog([], [], [], [], [], [], new Dictionary<string, LyricLine[]>()),
+                new DailyRecommend("", "", []), loaded);
+            Check(restoredPlayer.Playing == 0 && restoredPlayer.QueueCount == SongCount - 1
+                && restoredPlayer[restoredPlayer.QueueAt(0)].Id == "s1"
+                && restoredPlayer[restoredPlayer.QueueAt(SongCount - 2)].Id == "s" + (SongCount - 1),
+                "拆分存储后仍能完整恢复大歌单续播快照");
+        }
+        finally
+        {
+            try { File.Delete(path); } catch { }
+            try { File.Delete(songsPath); } catch { }
+        }
+    }
+
+    private static void SessionStorageRules()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"spica-session-{Environment.ProcessId}.json");
+        try
+        {
+            var store = new FileSessionStore(path);
+            var session = new AuthSession("42", "tok", "refresh", DateTimeOffset.MaxValue,
+                new UserProfile("42", "测试", "测"), "state");
+            store.SaveAsync(session).GetAwaiter().GetResult();
+            Check(!File.Exists(path + ".tmp"), "会话保存不遗留临时文件");
+            var loaded = store.LoadAsync().GetAwaiter().GetResult();
+            Check(loaded is not null && loaded.UserId == "42" && loaded.Token == "tok",
+                "会话保存后可读回");
+
+            string before = File.ReadAllText(path);
+            using (var cts = new CancellationTokenSource())
+            {
+                cts.Cancel();
+                bool canceled = false;
+                try { store.SaveAsync(session with { Token = "new" }, cts.Token).GetAwaiter().GetResult(); }
+                catch (OperationCanceledException) { canceled = true; }
+                Check(canceled, "取消的会话保存向调用方抛出取消");
+            }
+            Check(File.ReadAllText(path) == before, "取消的会话保存不破坏已有会话文件");
+
+            using (var cts = new CancellationTokenSource())
+            {
+                cts.Cancel();
+                bool canceled = false;
+                try { store.ClearAsync(cts.Token).GetAwaiter().GetResult(); }
+                catch (OperationCanceledException) { canceled = true; }
+                Check(canceled && File.Exists(path), "取消的会话清除保留文件并传出取消");
+            }
+
+            store.ClearAsync().GetAwaiter().GetResult();
+            Check(!File.Exists(path) && store.LoadAsync().GetAwaiter().GetResult() is null,
+                "清除会话后读回为空");
+        }
+        finally
+        {
+            try { File.Delete(path); } catch { }
+            try { File.Delete(path + ".tmp"); } catch { }
         }
     }
 

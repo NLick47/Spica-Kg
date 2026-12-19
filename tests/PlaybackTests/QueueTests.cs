@@ -576,6 +576,7 @@ internal static partial class Program
             finally
             {
                 try { File.Delete(path); } catch { }
+                try { File.Delete(Path.ChangeExtension(path, ".songs.json")); } catch { }
             }
 
             var restored = new AppStore(backend, new NullSessions(), local, new ScriptedAudioPlayer());
@@ -593,6 +594,66 @@ internal static partial class Program
             restored.Next();
             Check(CurrentId(restored) == "s3", "重启后上下文顺序保持");
         }
+    }
+
+    private static void ManualQueueLimitTests()
+    {
+        var backend = new FakeBackend();
+        backend.UseSongs(MakeSongs(3));
+        var store = NewStore(backend, new ScriptedAudioPlayer());
+        var player = store.Player!;
+        int extra = player.AddSong(MakeSong("x", "Extra"));
+        store.PlayFrom(player.Daily.Tracks, 0);
+        int contextTrack = player.IndexOf("s1");
+        int contextQueued = player.ContextQueueCount;
+
+        for (int i = 0; i < PlayerState.MaxManualQueue; i++) store.AddToQueue(extra);
+        Check(player.ManualQueueCount == PlayerState.MaxManualQueue, "手动队列可达到上限",
+            player.ManualQueueCount.ToString());
+        store.AddToQueue(extra);
+        Check(player.ManualQueueCount == PlayerState.MaxManualQueue
+            && store.TakeNotice() is { } full && full.Contains("已满"),
+            "手动队列达到上限后拒绝追加");
+        store.PlayNext(contextTrack);
+        Check(player.ManualQueueCount == PlayerState.MaxManualQueue && player.QueueAt(0) == extra
+            && player.ContextQueueCount == contextQueued
+            && store.TakeNotice() is { } playFull && playFull.Contains("已满"),
+            "手动队列满时下一首播放新曲目被拒绝且不影响上下文队列");
+        store.PlayNext(extra);
+        Check(player.ManualQueueCount == 1 && player.QueueAt(0) == extra,
+            "手动队列满时下一首播放已有曲目仍可前置");
+
+        store.ClearManualQueue();
+        int[] batch = new int[PlayerState.MaxManualQueue + 10];
+        Array.Fill(batch, extra);
+        store.AddAllToQueue(batch);
+        Check(player.ManualQueueCount == PlayerState.MaxManualQueue
+            && store.TakeNotice() is { } partial
+            && partial.Contains(PlayerState.MaxManualQueue.ToString()) && partial.Contains("上限"),
+            "批量入队到上限后停止并提示数量");
+        store.AddAllToQueue(batch);
+        Check(player.ManualQueueCount == PlayerState.MaxManualQueue
+            && store.TakeNotice() is { } batchFull && batchFull.Contains("已满"),
+            "批量入队已满时不再追加");
+
+        var savedSong = MakeSong("cap", "Cap Song");
+        var manual = new QueueEntrySnapshot[PlayerState.MaxManualQueue + 10];
+        Array.Fill(manual, new QueueEntrySnapshot(0, false));
+        var saved = new LocalState([], [], PlayMode.Loop, 0.72f)
+        {
+            Playback = new PlaybackSnapshot([savedSong], [], [], manual, [], [], [], 0,
+                PlayMode.Loop, 10f, false),
+        };
+        var local = new MemoryLocalStateStore();
+        local.Save(saved);
+        var capBackend = new FakeBackend();
+        capBackend.UseSongs(MakeSongs(1));
+        var restored = new AppStore(capBackend, new NullSessions(), local, new ScriptedAudioPlayer());
+        restored.Start();
+        WaitFor(restored, () => restored.Content == LoadState.Ready, "手动队列超限快照恢复就绪");
+        Check(restored.Player!.ManualQueueCount == PlayerState.MaxManualQueue
+            && restored.Player.QueueCount == PlayerState.MaxManualQueue,
+            "恢复超过上限的手动队列时截断到上限");
     }
 
     private static void QueuePersistenceTests()
@@ -644,6 +705,7 @@ internal static partial class Program
             finally
             {
                 try { File.Delete(path); } catch { }
+                try { File.Delete(Path.ChangeExtension(path, ".songs.json")); } catch { }
             }
         }
 
@@ -718,6 +780,48 @@ internal static partial class Program
                 "恢复的空闲队列点播放可正常开始");
             restored.Next();
             Check(CurrentId(restored) == "s2", "恢复的空闲队列继续播放后续曲目");
+        }
+    }
+
+    private static void ContextSelectionSurvivesSnapshotRestore()
+    {
+        var backend = new FakeBackend();
+        backend.UseSongs(MakeSongs(4));
+        string path = Path.Combine(Path.GetTempPath(), $"spica-context-mask-{Environment.ProcessId}.json");
+        string songsPath = Path.ChangeExtension(path, ".songs.json");
+        try
+        {
+            var local = new FileLocalStateStore(path);
+            var store = new AppStore(backend, new NullSessions(), local, new ScriptedAudioPlayer());
+            store.Start();
+            WaitFor(store, () => store.Content == LoadState.Ready, "选择掩码快照测试内容就绪");
+            var player = store.Player!;
+            store.PlayFrom(player.Daily.Tracks, 0);
+            store.PlayNext(player.IndexOf("s2"));
+            store.Next();
+            Check(CurrentId(store) == "s2" && player.ContextQueueCount == 2,
+                "选择掩码前置：手动提前播放上下文曲目后剩余队列保持原序");
+            store.Flush(force: true);
+            var loaded = local.Load().Playback;
+            Check(loaded is not null && loaded.ContextQueue.Length == 2,
+                "选择掩码从压缩表示重建派生队列");
+
+            var restored = new AppStore(backend, new NullSessions(), local, new ScriptedAudioPlayer());
+            restored.Start();
+            WaitFor(restored, () => restored.Content == LoadState.Ready, "选择掩码快照恢复就绪");
+            Check(CurrentId(restored) == "s2" && restored.Player!.ContextQueueCount == 2,
+                "重启后保留手动提前播放后的上下文剩余队列");
+            restored.Next();
+            Check(CurrentId(restored) == "s1", "掩码恢复后先播原队列首项");
+            restored.Next();
+            Check(CurrentId(restored) == "s3", "掩码恢复后继续原队列次项");
+            restored.Next();
+            Check(CurrentId(restored) == "s0", "掩码恢复后上下文正常回绕");
+        }
+        finally
+        {
+            try { File.Delete(path); } catch { }
+            try { File.Delete(songsPath); } catch { }
         }
     }
 
@@ -825,6 +929,7 @@ internal static partial class Program
             finally
             {
                 try { File.Delete(snapshotPath); } catch { }
+                try { File.Delete(Path.ChangeExtension(snapshotPath, ".songs.json")); } catch { }
             }
             var restored = new AppStore(backend, new NullSessions(), local, new ScriptedAudioPlayer());
             restored.Start();

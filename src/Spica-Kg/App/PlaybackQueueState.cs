@@ -6,6 +6,8 @@ namespace SpicaKg.App;
 
 public readonly record struct QueueEntrySnapshot(int Track, bool SuppressContextSlot);
 
+public enum QueueAddResult { Added, AlreadyPlaying, InvalidTrack, Full }
+
 public sealed record PlaybackSnapshot(
     Song[] Songs,
     int[] Source,
@@ -53,6 +55,7 @@ internal sealed class PlaybackQueueState
     private bool _isTemporary;
     private int _resumeAnchor = -1;
     private const int MaxNavigationHistory = 256;
+    internal const int MaxManualQueue = 500;
 
     public int Playing { get; internal set; } = -1;
     public PlayMode Mode { get; internal set; } = PlayMode.Loop;
@@ -128,14 +131,17 @@ internal sealed class PlaybackQueueState
         Playing = track;
     }
 
-    public void PlayNext(int track)
+    public QueueAddResult PlayNext(int track)
     {
-        if (track == Playing) return;
+        if (track == Playing) return QueueAddResult.AlreadyPlaying;
+        if (!ContainsManualQueueTrack(track) && _manualQueue.Count >= MaxManualQueue)
+            return QueueAddResult.Full;
         _forward.Clear();
         bool inContext = IndexIn(_contextOriginal, track) >= 0;
         RemoveManualQueueTrack(track);
         if (inContext) RemoveContextQueueTrack(track);
         _manualQueue.Insert(0, new ManualEntry(track, inContext));
+        return QueueAddResult.Added;
     }
 
     public void DropUnplayable(int track)
@@ -146,14 +152,15 @@ internal sealed class PlaybackQueueState
         RemoveManualQueueTrack(track);
     }
 
-    public bool Enqueue(int track)
+    public QueueAddResult Enqueue(int track)
     {
-        if (track == Playing) return false;
+        if (track == Playing) return QueueAddResult.AlreadyPlaying;
+        if (_manualQueue.Count >= MaxManualQueue) return QueueAddResult.Full;
         _forward.Clear();
         bool inContext = IndexIn(_contextOriginal, track) >= 0;
         if (inContext) RemoveContextQueueTrack(track);
         _manualQueue.Add(new ManualEntry(track, inContext));
-        return true;
+        return QueueAddResult.Added;
     }
 
     public int TakeNext(bool manual = false, bool useForward = true)
@@ -431,7 +438,8 @@ internal sealed class PlaybackQueueState
         _contextQueue.Clear();
         if (state.ManualQueue is not null)
         {
-            for (int i = 0; i < state.ManualQueue.Length; i++)
+            int count = Math.Min(state.ManualQueue.Length, MaxManualQueue);
+            for (int i = 0; i < count; i++)
             {
                 var entry = state.ManualQueue[i];
                 _manualQueue.Add(new ManualEntry(entry.Track, entry.SuppressContextSlot));
@@ -550,6 +558,13 @@ internal sealed class PlaybackQueueState
         for (int i = 0; i < remainingOrder.Count; i++) next[at++] = remainingOrder[i];
         if (at != _cycle.Length) return;
         _cycle = next;
+    }
+
+    private bool ContainsManualQueueTrack(int track)
+    {
+        for (int i = _manualQueue.Count - 1; i >= 0; i--)
+            if (_manualQueue[i].Track == track) return true;
+        return false;
     }
 
     private void RemoveManualQueueTrack(int track)

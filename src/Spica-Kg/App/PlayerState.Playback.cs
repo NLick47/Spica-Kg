@@ -7,6 +7,8 @@ namespace SpicaKg.App;
 
 public sealed partial class PlayerState
 {
+    public const int MaxManualQueue = PlaybackQueueState.MaxManualQueue;
+
     public bool HasLyrics(int song)
         => (uint)song < (uint)_songs.Count && _lyricsLines is { Length: > 0 }
            && string.Equals(_lyricsSongId, _songs[song].Id, StringComparison.Ordinal);
@@ -133,17 +135,17 @@ public sealed partial class PlayerState
         return track;
     }
 
-    public void PlayNext(int track)
+    public QueueAddResult PlayNext(int track)
     {
-        if ((uint)track >= (uint)_songs.Count) return;
-        _queue.PlayNext(track);
+        if ((uint)track >= (uint)_songs.Count) return QueueAddResult.InvalidTrack;
+        return _queue.PlayNext(track);
     }
 
     public void DropUnplayable(int track) => _queue.DropUnplayable(track);
 
-    public bool Enqueue(int track)
+    public QueueAddResult Enqueue(int track)
     {
-        if ((uint)track >= (uint)_songs.Count) return false;
+        if ((uint)track >= (uint)_songs.Count) return QueueAddResult.InvalidTrack;
         return _queue.Enqueue(track);
     }
 

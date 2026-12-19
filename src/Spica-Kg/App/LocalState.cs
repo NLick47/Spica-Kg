@@ -42,17 +42,24 @@ public interface ILocalStateStore
 
 public sealed class FileLocalStateStore : ILocalStateStore
 {
-    private const int SchemaVersion = 5;
+    private const int SchemaVersion = 6;
     private readonly string _path;
+    private readonly string _songsPath;
     private readonly bool _forceEmpty;
     private readonly object _gate = new();
     private LocalState? _pending;
     private bool _writing;
     private Task _writeTask = Task.CompletedTask;
+    private Dictionary<string, Song>? _storedSongs;
+    private Dictionary<string, Song>? _committedSongs;
 
     public FileLocalStateStore(string? path = null, bool forceEmpty = false)
-        => (_path, _forceEmpty) = (path ?? Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".spica-kg", "state.json"), forceEmpty);
+    {
+        _path = path ?? Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".spica-kg", "state.json");
+        _songsPath = Path.ChangeExtension(_path, ".songs.json");
+        _forceEmpty = forceEmpty;
+    }
 
     public LocalState Load()
     {
@@ -64,7 +71,15 @@ public sealed class FileLocalStateStore : ILocalStateStore
             var stored = JsonSerializer.Deserialize(File.ReadAllText(_path),
                 StoredLocalStateJsonContext.Default.StoredLocalState);
             if (stored is null || stored.Version != SchemaVersion) return LocalState.Empty;
-            return FromStored(stored);
+            var songs = new Dictionary<string, Song>(StringComparer.Ordinal);
+            if (File.Exists(_songsPath))
+            {
+                var storedSongs = JsonSerializer.Deserialize(File.ReadAllText(_songsPath),
+                    StoredLocalStateJsonContext.Default.StoredSongs);
+                if (storedSongs is null || storedSongs.Version != SchemaVersion) return LocalState.Empty;
+                if (storedSongs.Songs is not null) songs = storedSongs.Songs;
+            }
+            return FromStored(stored, songs);
         }
         catch (Exception ex)
         {
@@ -123,10 +138,14 @@ public sealed class FileLocalStateStore : ILocalStateStore
             {
                 string? dir = Path.GetDirectoryName(_path);
                 if (dir is not null) Directory.CreateDirectory(dir);
+                var needed = new Dictionary<string, Song>(StringComparer.Ordinal);
+                var stored = ToStored(state, needed);
+                WriteSongsIfNeeded(needed);
                 string temp = _path + ".tmp";
                 File.WriteAllText(temp, JsonSerializer.Serialize(
-                    ToStored(state), StoredLocalStateJsonContext.Default.StoredLocalState));
+                    stored, StoredLocalStateJsonContext.Default.StoredLocalState));
                 File.Move(temp, _path, overwrite: true);
+                _committedSongs = needed;
             }
             catch (Exception ex)
             {
@@ -135,9 +154,66 @@ public sealed class FileLocalStateStore : ILocalStateStore
         }
     }
 
-    private static StoredLocalState ToStored(LocalState state)
+    private void WriteSongsIfNeeded(Dictionary<string, Song> needed)
     {
-        var songs = new Dictionary<string, Song>(StringComparer.Ordinal);
+        _storedSongs ??= LoadStoredSongs();
+        if (_committedSongs is null)
+        {
+            var merged = MergeSongs(_storedSongs, needed);
+            if (!SongsEqual(merged, _storedSongs)) WriteSongs(merged);
+            return;
+        }
+        if (SongsEqual(needed, _committedSongs) && SongsEqual(_storedSongs, _committedSongs)) return;
+        var target = MergeSongs(_committedSongs, needed);
+        if (SongsEqual(target, _storedSongs)) return;
+        WriteSongs(target);
+    }
+
+    private Dictionary<string, Song> LoadStoredSongs()
+    {
+        try
+        {
+            if (!File.Exists(_songsPath)) return new Dictionary<string, Song>(StringComparer.Ordinal);
+            var stored = JsonSerializer.Deserialize(File.ReadAllText(_songsPath),
+                StoredLocalStateJsonContext.Default.StoredSongs);
+            if (stored is null || stored.Version != SchemaVersion) return new Dictionary<string, Song>(StringComparer.Ordinal);
+            return stored.Songs ?? new Dictionary<string, Song>(StringComparer.Ordinal);
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"[State] songs load failed: {ex.Message}");
+            return new Dictionary<string, Song>(StringComparer.Ordinal);
+        }
+    }
+
+    private void WriteSongs(Dictionary<string, Song> songs)
+    {
+        string temp = _songsPath + ".tmp";
+        File.WriteAllText(temp, JsonSerializer.Serialize(
+            new StoredSongs { Version = SchemaVersion, Songs = songs },
+            StoredLocalStateJsonContext.Default.StoredSongs));
+        File.Move(temp, _songsPath, overwrite: true);
+        _storedSongs = songs;
+    }
+
+    private static Dictionary<string, Song> MergeSongs(Dictionary<string, Song> baseline, Dictionary<string, Song> updated)
+    {
+        var merged = new Dictionary<string, Song>(baseline, StringComparer.Ordinal);
+        foreach (var pair in updated) merged[pair.Key] = pair.Value;
+        return merged;
+    }
+
+    private static bool SongsEqual(Dictionary<string, Song> left, Dictionary<string, Song> right)
+    {
+        if (ReferenceEquals(left, right)) return true;
+        if (left.Count != right.Count) return false;
+        foreach (var pair in left)
+            if (!right.TryGetValue(pair.Key, out var song) || !song.Equals(pair.Value)) return false;
+        return true;
+    }
+
+    private static StoredLocalState ToStored(LocalState state, Dictionary<string, Song> songs)
+    {
         void Keep(Song? song)
         {
             if (song is not null && song.Id.Length > 0) songs[song.Id] = song;
@@ -185,13 +261,18 @@ public sealed class FileLocalStateStore : ILocalStateStore
                     });
                 }
             }
+            string contextMask = "";
+            string[]? contextFallback = null;
+            if (!TryEncodeContextMask(pb, out contextMask))
+                contextFallback = MapIds(pb.ContextQueue);
             playback = new StoredPlayback
             {
                 Playing = IdAt(pb.Playing),
                 Source = MapIds(pb.Source),
                 Cycle = MapIds(pb.Cycle),
                 ManualQueue = manual.ToArray(),
-                ContextQueue = MapIds(pb.ContextQueue),
+                ContextMask = contextMask,
+                ContextFallback = contextFallback,
                 Back = MapIds(pb.Back),
                 Forward = MapIds(pb.Forward),
                 Mode = pb.Mode,
@@ -233,15 +314,36 @@ public sealed class FileLocalStateStore : ILocalStateStore
                 FavoritePlaylists = state.FavoritePlaylists,
                 FavoriteAlbums = state.FavoriteAlbums,
             },
-            Songs = songs,
             History = history.ToArray(),
             Playback = playback,
         };
     }
 
-    private static LocalState FromStored(StoredLocalState stored)
+    private static bool TryEncodeContextMask(PlaybackSnapshot pb, out string mask)
     {
-        var songs = stored.Songs ?? new Dictionary<string, Song>();
+        mask = "";
+        if (pb.ContextQueue is null || pb.ContextQueue.Length == 0) return true;
+        if (pb.Cycle is null || pb.Cycle.Length == 0) return false;
+        var chars = new char[pb.Cycle.Length];
+        Array.Fill(chars, '0');
+        int start = 0;
+        for (int q = 0; q < pb.ContextQueue.Length; q++)
+        {
+            int slot = pb.ContextQueue[q];
+            if (pb.Songs is null || (uint)slot >= (uint)pb.Songs.Length || pb.Songs[slot] is null) continue;
+            int at = -1;
+            for (int i = start; i < pb.Cycle.Length; i++)
+                if (pb.Cycle[i] == slot) { at = i; break; }
+            if (at < 0) return false;
+            chars[at] = '1';
+            start = at + 1;
+        }
+        mask = new string(chars);
+        return true;
+    }
+
+    private static LocalState FromStored(StoredLocalState stored, Dictionary<string, Song> songs)
+    {
         Song? Find(string? id)
         {
             if (string.IsNullOrEmpty(id) || !songs.TryGetValue(id, out var song)) return null;
@@ -277,8 +379,8 @@ public sealed class FileLocalStateStore : ILocalStateStore
                 foreach (string id in pb.Cycle) Collect(id);
             if (pb.ManualQueue is not null)
                 foreach (var entry in pb.ManualQueue) Collect(entry.SongId);
-            if (pb.ContextQueue is not null)
-                foreach (string id in pb.ContextQueue) Collect(id);
+            if (pb.ContextFallback is not null)
+                foreach (string id in pb.ContextFallback) Collect(id);
             if (pb.Back is not null)
                 foreach (string id in pb.Back) Collect(id);
             if (pb.Forward is not null)
@@ -299,6 +401,26 @@ public sealed class FileLocalStateStore : ILocalStateStore
                 }
                 return list.ToArray();
             }
+            var cycleSlots = new int[pb.Cycle?.Length ?? 0];
+            if (pb.Cycle is not null)
+                for (int i = 0; i < pb.Cycle.Length; i++) cycleSlots[i] = Slot(pb.Cycle[i]);
+            int[] contextQueue;
+            if (!string.IsNullOrEmpty(pb.ContextMask))
+            {
+                var list = new List<int>();
+                int count = Math.Min(pb.ContextMask.Length, cycleSlots.Length);
+                for (int i = 0; i < count; i++)
+                    if (pb.ContextMask[i] == '1' && cycleSlots[i] >= 0) list.Add(cycleSlots[i]);
+                contextQueue = list.ToArray();
+            }
+            else if (pb.ContextFallback is not null)
+            {
+                contextQueue = MapSlots(pb.ContextFallback);
+            }
+            else
+            {
+                contextQueue = [];
+            }
             var manual = new List<QueueEntrySnapshot>();
             if (pb.ManualQueue is not null)
             {
@@ -316,7 +438,7 @@ public sealed class FileLocalStateStore : ILocalStateStore
                     MapSlots(pb.Source),
                     MapSlots(pb.Cycle),
                     manual.ToArray(),
-                    MapSlots(pb.ContextQueue),
+                    contextQueue,
                     MapSlots(pb.Back),
                     MapSlots(pb.Forward),
                     Slot(pb.Playing),
@@ -370,6 +492,7 @@ public sealed class MemoryLocalStateStore : ILocalStateStore
 }
 
 [JsonSerializable(typeof(StoredLocalState))]
+[JsonSerializable(typeof(StoredSongs))]
 internal partial class StoredLocalStateJsonContext : JsonSerializerContext
 {
 }
@@ -379,9 +502,14 @@ internal sealed class StoredLocalState
     public int Version { get; set; }
     public StoredPrefs? Prefs { get; set; }
     public StoredLibrary? Library { get; set; }
-    public Dictionary<string, Song>? Songs { get; set; }
     public StoredHistoryEntry[]? History { get; set; }
     public StoredPlayback? Playback { get; set; }
+}
+
+internal sealed class StoredSongs
+{
+    public int Version { get; set; }
+    public Dictionary<string, Song>? Songs { get; set; }
 }
 
 internal sealed class StoredPrefs
@@ -431,7 +559,9 @@ internal sealed class StoredPlayback
     public string[]? Source { get; set; }
     public string[]? Cycle { get; set; }
     public StoredQueueEntry[]? ManualQueue { get; set; }
-    public string[]? ContextQueue { get; set; }
+    public string? ContextMask { get; set; } = "";
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string[]? ContextFallback { get; set; }
     public string[]? Back { get; set; }
     public string[]? Forward { get; set; }
     public PlayMode Mode { get; set; }
