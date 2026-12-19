@@ -69,8 +69,8 @@ internal static partial class Program
         WaitFor(store, () => store.Content == LoadState.Ready && store.CheckInDay.Length == 10, "自动签到完成");
 
         Check(backend.CheckInCalls == 1, "恢复登录后自动签到一次", backend.CheckInCalls.ToString());
-        Check(store.CheckedInToday && store.CheckInResult.Contains("+24"), "签到结果记录为今日已完成");
-        Check(store.TakeNotice() is { } notice && notice.Contains("+24"), "首次签到成功给出提示");
+        Check(store.CheckedInToday && store.CheckInResult.Contains("签到成功"), "签到结果记录为今日已完成");
+        Check(store.TakeNotice() is { } notice && notice.Contains("签到成功"), "首次签到成功给出提示");
         store.Flush(force: true);
         var persisted = local.Load();
         Check(persisted.CheckInDay == store.CheckInDay && persisted.CheckInUserId == "42"

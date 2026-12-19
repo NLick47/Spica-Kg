@@ -82,7 +82,7 @@ public sealed partial class AppStore
                     else
                     {
                         _checkInResult = result.Summary;
-                        if (result.Completed)
+                        if (result.Settled)
                         {
                             _checkInDay = day;
                             _checkInUserId = userId;

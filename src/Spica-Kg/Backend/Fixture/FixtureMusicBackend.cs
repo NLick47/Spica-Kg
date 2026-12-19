@@ -53,8 +53,7 @@ public sealed class FixtureMusicBackend : IMusicBackend, IDisposable
 
     public Task<DailyCheckInResult> CheckInAsync(CancellationToken ct = default)
         => Task.FromResult(new DailyCheckInResult(
-            Claimed: false, AlreadyClaimed: true, Upgraded: false, AlreadyUpgraded: true,
-            UpgradeHours: 0, ClaimMessage: "今日已领取", UpgradeMessage: "今日升级奖励已领取"));
+            Claimed: false, AlreadyClaimed: true, Message: "今日已领取"));
 
     public async Task<Catalog> GetCatalogAsync(CancellationToken ct = default)
     {

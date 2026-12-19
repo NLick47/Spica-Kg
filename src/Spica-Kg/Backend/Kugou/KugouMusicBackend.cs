@@ -231,82 +231,39 @@ public sealed class KugouMusicBackend : IMusicBackend, IDisposable
 
     public async Task<DailyCheckInResult> CheckInAsync(CancellationToken ct = default)
     {
-        string userId;
         KugouWireSession wire;
         lock (_stateGate)
         {
             if (_wire is null || _token.Length == 0 || _userId.Length == 0 || _userId == "0")
                 throw new BackendException("请先登录");
-            userId = _userId;
             wire = _wire;
         }
 
-        string day = BeijingDate(DateTimeOffset.UtcNow);
-        bool claimed = false, alreadyClaimed = false;
-        bool upgraded = false, alreadyUpgraded = false;
-        int hours = 0;
-        string claimMessage, upgradeMessage;
-
         try
         {
-            using var doc = await wire.RequestAsync(DailyVipClaimSpec(day), ct).ConfigureAwait(false);
-            (claimed, alreadyClaimed, claimMessage) = ParseClaimResult(doc.RootElement);
+            using var doc = await wire.RequestAsync(DailyVipClaimSpec(), ct).ConfigureAwait(false);
+            var (claimed, alreadyClaimed, message) = ParseClaimResult(doc.RootElement);
+            return new DailyCheckInResult(claimed, alreadyClaimed, message);
         }
         catch (BackendException ex)
         {
-            claimMessage = $"领取今日 VIP 失败：{ex.Message}";
+            return new DailyCheckInResult(false, false, $"领取今日 VIP 失败：{ex.Message}");
         }
-
-        try
-        {
-            using var doc = await wire.RequestAsync(DailyVipUpgradeSpec(userId), ct).ConfigureAwait(false);
-            (upgraded, alreadyUpgraded, hours, upgradeMessage) = ParseUpgradeResult(doc.RootElement);
-        }
-        catch (BackendException ex)
-        {
-            upgradeMessage = $"升级概念版 VIP 失败：{ex.Message}";
-        }
-
-        return new DailyCheckInResult(
-            claimed, alreadyClaimed, upgraded, alreadyUpgraded, hours,
-            claimMessage, upgradeMessage);
     }
 
-    internal static string BeijingDate(DateTimeOffset now)
-        => now.ToOffset(TimeSpan.FromHours(8)).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-
-    internal static WireRequest DailyVipClaimSpec(string day) => new Spec("POST", "/youth/v1/recharge/receive_vip_listen_song")
-        .Object("params")
-            .Text("source_id", "90139")
-            .Text("receive_day", day)
-        .End()
-        .Build();
-
-    internal static WireRequest DailyVipUpgradeSpec(string userId) => new Spec("POST", "/youth/v1/listen_song/upgrade_vip_reward")
-        .Object("params")
-            .Text("kugouid", userId)
-            .Text("ad_type", "1")
-        .End()
-        .Build();
+    internal static WireRequest DailyVipClaimSpec()
+        => new Spec("POST", "/youth/v1/recharge/receive_vip_listen_song").Build();
 
     internal static (bool New, bool Already, string Message) ParseClaimResult(JsonElement root)
     {
         if (Status(root) == 1) return (true, false, "已领取今日 VIP");
         if (ErrorCode(root) == 131001) return (false, true, "今日已领取");
-        return (false, false, Failure(root, "领取今日 VIP 失败"));
-    }
-
-    internal static (bool New, bool Already, int Hours, string Message) ParseUpgradeResult(JsonElement root)
-    {
-        if (Status(root) == 1)
+        if (ErrorCode(root) == 130011)
         {
-            int hours = root.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.Object
-                ? Number(data, "recharge_hours")
-                : 0;
-            return (true, false, hours, hours > 0 ? $"概念版 VIP +{hours} 小时" : "已升级概念版 VIP");
+            string message = Text(root, "error_msg");
+            return (false, false, message.Length > 0 ? message : "没有听歌记录");
         }
-        if (ErrorCode(root) == 297002) return (false, true, 0, "今日升级奖励已领取");
-        return (false, false, 0, Failure(root, "升级概念版 VIP 失败"));
+        return (false, false, Failure(root, "领取今日 VIP 失败"));
     }
 
     public async Task<Catalog> GetCatalogAsync(CancellationToken ct = default)

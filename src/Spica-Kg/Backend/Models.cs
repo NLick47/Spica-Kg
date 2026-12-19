@@ -107,31 +107,14 @@ public sealed record DailyRecommend(string Date, string Title, Song[] Songs, str
 public sealed record DailyCheckInResult(
     bool Claimed,
     bool AlreadyClaimed,
-    bool Upgraded,
-    bool AlreadyUpgraded,
-    int UpgradeHours,
-    string ClaimMessage,
-    string UpgradeMessage)
+    string Message)
 {
-    public bool ClaimSettled => Claimed || AlreadyClaimed;
-    public bool UpgradeSettled => Upgraded || AlreadyUpgraded;
-    public bool Completed => ClaimSettled && UpgradeSettled;
-    public bool Changed => Claimed || Upgraded;
+    public bool Settled => Claimed || AlreadyClaimed;
+    public bool Changed => Claimed;
 
-    public string Summary
-    {
-        get
-        {
-            if (Completed)
-            {
-                if (!Changed) return "今日已签到";
-                if (Upgraded && UpgradeHours > 0) return $"签到成功，概念版 VIP +{UpgradeHours} 小时";
-                return "签到成功";
-            }
-            if (!ClaimSettled && !UpgradeSettled) return $"签到未完成：{ClaimMessage}；{UpgradeMessage}";
-            return $"签到未完成：{(!ClaimSettled ? ClaimMessage : UpgradeMessage)}";
-        }
-    }
+    public string Summary => Settled
+        ? (Claimed ? "签到成功" : "今日已签到")
+        : $"签到未完成：{Message}";
 }
 
 public sealed record PersonalFmResult(Song[] Songs, string Mode = "normal");

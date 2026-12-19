@@ -240,17 +240,10 @@ internal static class Program
 
     private static void CheckInSpecs()
     {
-        var claim = KugouMusicBackend.DailyVipClaimSpec("2026-12-17");
+        var claim = KugouMusicBackend.DailyVipClaimSpec();
         Check(claim.Method == "POST" && claim.Path == "/youth/v1/recharge/receive_vip_listen_song",
             "daily vip claim endpoint");
-        Check(claim.Params.Contains(("source_id", "90139"))
-            && claim.Params.Contains(("receive_day", "2026-12-17")), "daily vip claim params");
-
-        var upgrade = KugouMusicBackend.DailyVipUpgradeSpec("42");
-        Check(upgrade.Method == "POST" && upgrade.Path == "/youth/v1/listen_song/upgrade_vip_reward",
-            "daily vip upgrade endpoint");
-        Check(upgrade.Params.Contains(("kugouid", "42")) && upgrade.Params.Contains(("ad_type", "1")),
-            "daily vip upgrade params");
+        Check(claim.Params.Count == 0 && claim.Body is null, "daily vip claim sends no business params or body");
 
         using var claimedDoc = JsonDocument.Parse("{\"status\":1,\"error_code\":0}");
         var claimed = KugouMusicBackend.ParseClaimResult(claimedDoc.RootElement);
@@ -260,13 +253,10 @@ internal static class Program
         var duplicate = KugouMusicBackend.ParseClaimResult(duplicateDoc.RootElement);
         Check(!duplicate.New && duplicate.Already, "claim 131001 parsed as already claimed");
 
-        using var upgradeDoc = JsonDocument.Parse("{\"status\":1,\"error_code\":0,\"data\":{\"recharge_hours\":24}}");
-        var upgraded = KugouMusicBackend.ParseUpgradeResult(upgradeDoc.RootElement);
-        Check(upgraded.New && !upgraded.Already && upgraded.Hours == 24, "upgrade status 1 parsed with hours");
-
-        using var upgradeDuplicateDoc = JsonDocument.Parse("{\"status\":0,\"error_code\":297002,\"error_msg\":\"已经领取过升级vip奖励\"}");
-        var upgradeDuplicate = KugouMusicBackend.ParseUpgradeResult(upgradeDuplicateDoc.RootElement);
-        Check(!upgradeDuplicate.New && upgradeDuplicate.Already, "upgrade 297002 parsed as already claimed");
+        using var noListenDoc = JsonDocument.Parse("{\"status\":0,\"error_code\":130011,\"error_msg\":\"没有听歌记录\"}");
+        var noListen = KugouMusicBackend.ParseClaimResult(noListenDoc.RootElement);
+        Check(!noListen.New && !noListen.Already && noListen.Message == "没有听歌记录",
+            "claim 130011 parsed as missing listen record");
     }
 
     private static void PlayUrlSpecs()

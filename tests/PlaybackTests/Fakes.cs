@@ -265,8 +265,7 @@ internal sealed class FakeBackend : IMusicBackend
     private int _checkInCalls;
     public int CheckInCalls => Volatile.Read(ref _checkInCalls);
     public DailyCheckInResult CheckInResponse { get; set; } = new(
-        Claimed: true, AlreadyClaimed: false, Upgraded: true, AlreadyUpgraded: false,
-        UpgradeHours: 24, ClaimMessage: "已领取今日 VIP", UpgradeMessage: "概念版 VIP +24 小时");
+        Claimed: true, AlreadyClaimed: false, Message: "已领取今日 VIP");
 
     public Task<DailyCheckInResult> CheckInAsync(CancellationToken ct = default)
     {
