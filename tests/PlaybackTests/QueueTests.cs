@@ -857,47 +857,73 @@ internal static partial class Program
             int loadsBefore = audio.LoadCount;
 
             backend.HoldUrl = true;
+            float frozenAt = player.Position;
             store.SetQuality("320");
             Check(player.Quality == "320", "音质切换先乐观提交显示");
             WaitFor(store, () => backend.LastQuality == "320", "音质切换请求发出");
-            Check(audio.LoadCount == loadsBefore && audio.State == PlaybackState.Playing,
-                "音质切换取地址期间保持原播放不动");
+            Check(player.Loading && audio.LoadCount == loadsBefore
+                && audio.State != PlaybackState.Playing
+                && MathF.Abs(player.Position - frozenAt) < 0.001f,
+                "音质切换取地址期间停止旧音源并冻结规范时间");
             backend.ReleaseUrlFailure();
             WaitFor(store, () => player.Quality == "flac", "音质切换失败回滚偏好");
-            Check(CurrentId(store) == "id1" && audio.LoadCount == loadsBefore,
-                "音质切换失败不切歌且不重新加载");
+            WaitStep(store, () => audio.State == PlaybackState.Playing && player.IsPlaying,
+                "音质切换失败恢复旧音源播放");
+            Check(CurrentId(store) == "id1" && audio.LoadCount == loadsBefore + 1
+                && audio.LastStartAt is { } failedStart && Math.Abs(failedStart - frozenAt) < 0.002,
+                "音质切换失败不切歌并从冻结位置恢复旧音源");
             Check(store.TakeNotice() is { } failed && failed.Contains("无法切换"), "音质切换失败给出提示");
             store.Flush(force: true);
             Check(local.Load().Quality == "flac", "音质切换失败恢复持久化偏好");
 
+            int loadsAfterFailure = audio.LoadCount;
             backend.HoldUrl = true;
+            float before128 = player.Position;
             store.SetQuality("128");
+            Check(player.Loading && audio.State != PlaybackState.Playing
+                && MathF.Abs(player.Position - before128) < 0.001f,
+                "切换标准音质立即进入冻结准备态");
             WaitFor(store, () => backend.LastQuality == "128", "切换标准音质请求");
             backend.ReleaseUrl();
-            WaitFor(store, () => audio.LoadCount == loadsBefore + 1, "音质切换成功后重新加载");
-            Check(player.Quality == "128", "音质切换成功更新偏好");
+            WaitFor(store, () => audio.LoadCount == loadsAfterFailure + 1, "音质切换成功后重新加载");
+            WaitStep(store, () => audio.State == PlaybackState.Playing && player.IsPlaying,
+                "标准音质开始播放");
+            Check(player.Quality == "128" && audio.LastStartAt is { } start128
+                && Math.Abs(start128 - before128) < 0.002,
+                "音质切换成功更新偏好并从冻结位置继续");
             store.Flush(force: true);
             Check(local.Load().Quality == "128", "音质切换成功落盘");
 
+            int loadsAfter128 = audio.LoadCount;
             backend.HoldUrl = true;
+            float beforeFlac = player.Position;
             store.SetQuality("flac");
             WaitFor(store, () => backend.LastQuality == "flac", "切换无损请求");
             backend.ReleaseUrl(actualQuality: "320");
-            WaitFor(store, () => audio.LoadCount == loadsBefore + 2, "降级回退后重新加载");
+            WaitFor(store, () => audio.LoadCount == loadsAfter128 + 1, "降级回退后重新加载");
+            Check(audio.LastStartAt is { } startFlac && Math.Abs(startFlac - beforeFlac) < 0.002,
+                "降级回退也从同一冻结位置加载");
             Check(player.Quality == "flac" && store.TakeNotice() is { } degraded
                 && degraded.Contains("无损") && degraded.Contains("高品"),
                 "后端音质降级保留偏好并提示实际音质");
+            WaitStep(store, () => audio.State == PlaybackState.Playing && player.IsPlaying,
+                "降级音源开始播放");
 
+            int loadsBeforeError = audio.LoadCount;
             backend.HoldUrl = true;
+            float beforeHigh = player.Position;
             store.SetQuality("high");
             Check(player.Quality == "high", "音质异常测试前置：乐观提交 Hi-Res");
             WaitFor(store, () => backend.LastQuality == "high", "Hi-Res 请求发出");
-            int loadsBeforeError = audio.LoadCount;
             backend.ReleaseUrlException("timeout");
             WaitFor(store, () => player.Quality == "flac", "音质请求异常回滚偏好");
-            Check(audio.LoadCount == loadsBeforeError && CurrentId(store) == "id1"
+            WaitStep(store, () => audio.State == PlaybackState.Playing && player.IsPlaying,
+                "音质请求异常恢复旧音源");
+            Check(audio.LoadCount == loadsBeforeError + 1 && CurrentId(store) == "id1"
+                && audio.LastStartAt is { } failedHighStart
+                && Math.Abs(failedHighStart - beforeHigh) < 0.002
                 && store.TakeNotice() is { } errorNotice && errorNotice.Contains("网络异常"),
-                "音质请求异常不切歌不重载并提示网络异常");
+                "音质请求异常回滚偏好并从冻结位置恢复并提示网络异常");
         }
     }
 }

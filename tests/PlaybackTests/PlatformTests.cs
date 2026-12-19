@@ -99,6 +99,73 @@ internal static partial class Program
         Check(!session.Available, "macOS Now Playing 释放后不可用");
     }
 
+    private static void MacClockSeekStaysSynced()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"spica-clock-seek-{Environment.ProcessId}.wav");
+        try
+        {
+            WriteSilentWav(path, seconds: 4, sampleRate: 8000);
+            using var player = new MacAudioPlayer();
+            var clock = new PlaybackClock(player);
+            clock.Begin(0, true);
+            clock.Attach(new Uri(path).AbsoluteUri, 4.0);
+            var sw = Stopwatch.StartNew();
+            while (sw.ElapsedMilliseconds < 2500 && (!clock.IsLive || clock.Position < 0.25f))
+            {
+                clock.Tick();
+                Thread.Sleep(8);
+            }
+            Check(clock.IsLive && MathF.Abs(clock.Position - (float)player.Position) < 0.02f,
+                "mac 真实播放器起播后时钟与播放器位置一致");
+
+            clock.Seek(1.2f);
+            Check(clock.IsPreparing && MathF.Abs(clock.Position - 1.2f) < 0.001f,
+                "mac 真实播放器定位期间时钟冻结在目标");
+            sw.Restart();
+            bool settled = false;
+            while (sw.ElapsedMilliseconds < 2000)
+            {
+                clock.Tick();
+                if (clock.IsLive && MathF.Abs(clock.Position - 1.2f) < 0.2f)
+                {
+                    settled = true;
+                    break;
+                }
+                Thread.Sleep(8);
+            }
+            Check(settled && MathF.Abs(clock.Position - (float)player.Position) < 0.02f,
+                "mac 真实播放器定位完成后时钟与播放器位置一致",
+                $"state={clock.IsLive} pos={clock.Position:F3} audio={player.Position:F3} audioState={player.State}");
+
+            clock.Seek(0.6f);
+            clock.Seek(1.8f);
+            sw.Restart();
+            bool doubleSettled = false;
+            while (sw.ElapsedMilliseconds < 2000)
+            {
+                clock.Tick();
+                if (clock.IsLive && MathF.Abs(clock.Position - 1.8f) < 0.2f)
+                {
+                    doubleSettled = true;
+                    break;
+                }
+                Thread.Sleep(8);
+            }
+            Check(doubleSettled && MathF.Abs(clock.Position - (float)player.Position) < 0.02f,
+                "mac 真实播放器连续定位后时钟与播放器位置一致",
+                $"state={clock.IsLive} pos={clock.Position:F3} audio={player.Position:F3} audioState={player.State}");
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine("FAIL mac clock seek test: " + ex.Message);
+            _failures++;
+        }
+        finally
+        {
+            try { File.Delete(path); } catch { }
+        }
+    }
+
     private static void MacPlayerSeeksBeforePlaying()
     {
         string path = Path.Combine(Path.GetTempPath(), $"spica-playback-test-{Environment.ProcessId}.wav");

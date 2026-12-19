@@ -21,6 +21,8 @@ internal static partial class ObjC
 
     public static readonly IntPtr NsString;
     public static readonly IntPtr NsUrl;
+    public static readonly IntPtr NsDictionary;
+    public static readonly IntPtr NsNumber;
     public static readonly IntPtr NsAutoreleasePool;
     public static readonly IntPtr AvUrlAsset;
     public static readonly IntPtr AvPlayerItem;
@@ -29,6 +31,8 @@ internal static partial class ObjC
     public static readonly IntPtr StringWithUtf8;
     public static readonly IntPtr Utf8String;
     public static readonly IntPtr UrlWithString;
+    public static readonly IntPtr DictionaryWithObjectForKey;
+    public static readonly IntPtr NumberWithBool;
     public static readonly IntPtr AssetWithUrl;
     public static readonly IntPtr PlayerItemWithAsset;
     public static readonly IntPtr PlayerWithItem;
@@ -61,6 +65,8 @@ internal static partial class ObjC
 
         NsString = Class("NSString");
         NsUrl = Class("NSURL");
+        NsDictionary = Class("NSDictionary");
+        NsNumber = Class("NSNumber");
         NsAutoreleasePool = Class("NSAutoreleasePool");
         AvUrlAsset = Class("AVURLAsset");
         AvPlayerItem = Class("AVPlayerItem");
@@ -69,6 +75,8 @@ internal static partial class ObjC
         StringWithUtf8 = Selector("stringWithUTF8String:");
         Utf8String = Selector("UTF8String");
         UrlWithString = Selector("URLWithString:");
+        DictionaryWithObjectForKey = Selector("dictionaryWithObject:forKey:");
+        NumberWithBool = Selector("numberWithBool:");
         AssetWithUrl = Selector("URLAssetWithURL:options:");
         PlayerItemWithAsset = Selector("playerItemWithAsset:");
         PlayerWithItem = Selector("playerWithPlayerItem:");
@@ -111,6 +119,13 @@ internal static partial class ObjC
     public static IntPtr Send(IntPtr self, IntPtr selector, IntPtr argument) => objc_msgSend(self, selector, argument);
 
     public static IntPtr Send(IntPtr self, IntPtr selector, IntPtr first, IntPtr second) => objc_msgSend(self, selector, first, second);
+
+    public static IntPtr PreciseTimingOptions()
+    {
+        IntPtr value = objc_msgSendBool(NsNumber, NumberWithBool, 1);
+        IntPtr key = NsStringFrom("AVURLAssetPreferPreciseDurationAndTimingKey");
+        return Send(NsDictionary, DictionaryWithObjectForKey, value, key);
+    }
 
     public static void SendFloat(IntPtr self, IntPtr selector, float value) => objc_msgSendFloat(self, selector, value);
 
@@ -184,6 +199,9 @@ internal static partial class ObjC
 
     [LibraryImport(LibObjC, EntryPoint = "objc_msgSend")]
     private static partial void objc_msgSendFloat(IntPtr self, IntPtr selector, float value);
+
+    [LibraryImport(LibObjC, EntryPoint = "objc_msgSend")]
+    private static partial IntPtr objc_msgSendBool(IntPtr self, IntPtr selector, byte value);
 
     [LibraryImport(LibObjC, EntryPoint = "objc_msgSend")]
     private static partial void objcMsgSendTime(IntPtr self, IntPtr selector, in CMTime time);

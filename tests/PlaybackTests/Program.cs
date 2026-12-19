@@ -48,6 +48,18 @@ internal static partial class Program
         QualitySwitchTransactionTests();
         QualitySwitchKeepsLyricProgress();
         SourceSwapTimelineNeverRegresses();
+        SourceOffsetMapsCanonicalTimeline();
+        SourceMisalignmentIsReconciled();
+        UnpositionableSourceFailsExplicitly();
+        QualitySwitchDuringPrepareAppliesSeekAndPause();
+        QualityLoadFailureRollsBackSource();
+        InitialSourceSwitchCancelsStaleRequest();
+        InitialQualityFailureRetriesPreviousQuality();
+        SeekIsTransactionalAndLyricsFollowTarget();
+        RepeatedAndPausedSeeksUseLatestTarget();
+        SeekRetriesAndFailsExplicitly();
+        StaleIntermediateSeekIsRejected();
+        LiveBufferingFreezesConfirmedTime();
         SongMetadataRefresh();
         LocalStorageLayout();
         SearchHistoryRules();
@@ -57,6 +69,7 @@ internal static partial class Program
         AudioPlayerSelection();
         AppUpdateCheckerTests();
         if (OperatingSystem.IsMacOS()) MacPlayerSeeksBeforePlaying();
+        if (OperatingSystem.IsMacOS()) MacClockSeekStaysSynced();
         if (OperatingSystem.IsMacOS()) MacNowPlayingUpdates();
         if (OperatingSystem.IsWindows()) WindowsPlayerSeeksBeforePlaying();
         Console.WriteLine(_failures == 0 ? "all playback tests passed" : $"{_failures} failure(s)");

@@ -212,29 +212,31 @@ public sealed unsafe class WindowsAudioPlayer : IAudioPlayer
             return;
         }
 
-        if (current < _positionFloor) current = _positionFloor;
-        _position = current;
-
         if (api->IsEnded(_engine) != 0)
         {
+            _position = current;
             State = PlaybackState.Ended;
             return;
         }
         if (!_wantPlaying)
         {
+            _position = current;
             State = PlaybackState.Paused;
             return;
         }
         if (api->IsPaused(_engine) == 0 && ready >= 2)
         {
+            _position = current;
             State = PlaybackState.Playing;
             return;
         }
-        if (api->IsPaused(_engine) != 0 && Duration > 0 && _position >= Duration - 0.35)
+        if (api->IsPaused(_engine) != 0 && Duration > 0 && current >= Duration - 0.35)
         {
+            _position = current;
             State = PlaybackState.Ended;
             return;
         }
+        _position = Math.Max(current, _positionFloor);
         State = PlaybackState.Loading;
     }
 

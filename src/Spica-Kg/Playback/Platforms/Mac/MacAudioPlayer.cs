@@ -89,7 +89,7 @@ public sealed unsafe class MacAudioPlayer : IAudioPlayer
                 Fail("播放地址无效");
                 return;
             }
-            IntPtr asset = ObjC.Send(ObjC.AvUrlAsset, ObjC.AssetWithUrl, nsUrl, IntPtr.Zero);
+            IntPtr asset = ObjC.Send(ObjC.AvUrlAsset, ObjC.AssetWithUrl, nsUrl, ObjC.PreciseTimingOptions());
             IntPtr item = ObjC.Send(ObjC.AvPlayerItem, ObjC.PlayerItemWithAsset, asset);
             IntPtr player = ObjC.Send(ObjC.AvPlayer, ObjC.PlayerWithItem, item);
             if (item == IntPtr.Zero || player == IntPtr.Zero)
@@ -229,23 +229,22 @@ public sealed unsafe class MacAudioPlayer : IAudioPlayer
             return;
         }
 
-        if (current < _positionFloor) current = _positionFloor;
-        _position = current;
-
         if (!_wantPlaying)
         {
+            _position = current;
             State = PlaybackState.Paused;
             return;
         }
 
-        
         long control = ObjC.SendIntegerResult(_player, ObjC.TimeControlStatus);
         if (control == 2)
         {
+            _position = current;
             State = PlaybackState.Playing;
             return;
         }
-        
+        _position = Math.Max(current, _positionFloor);
+
         if (control == 0 && ObjC.SendFloatResult(_player, ObjC.Rate) == 0f
             && Duration > 0 && _position >= Duration - 0.35)
         {

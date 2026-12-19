@@ -187,6 +187,9 @@ internal sealed partial class SpicaKgView
     private bool _scrubActive;
     private int _scrubId;
     private float _scrubProgress;
+    private float _scrubDuration;
+    private int _scrubTrack = -1;
+    private bool _scrubOwnerSeen;
     private float _detailMouseX = -1f, _detailMouseY = -1f;
     
     private string _detailTitle = "";
@@ -302,6 +305,7 @@ internal sealed partial class SpicaKgView
     {
         ui.HandleFocusNavigation();
         _store.Pump();
+        _scrubOwnerSeen = false;
         float w = ui.Context.ViewportW, h = ui.Context.ViewportH;
         var frame = new Rect(0f, 0f, w, h);
 
@@ -456,6 +460,7 @@ internal sealed partial class SpicaKgView
             if (player.IsPlaying || player.Loading) ui.Context.RequestWakeAt(ui.Context.Now + 1.0 / 60.0);
         }
 
+        if (_scrubActive && !_scrubOwnerSeen) CommitScrub();
         _windowChrome.Draw(ref ui);
         ui.EndFrame();
     }
@@ -2362,18 +2367,21 @@ internal sealed partial class SpicaKgView
 
     
     private float DisplayPosition(PlayerState s, int seekId)
-        => _scrubActive && _scrubId == seekId && s.Current.Duration > 0f
-            ? _scrubProgress * s.Current.Duration
+        => _scrubActive && _scrubId == seekId && _scrubDuration > 0f
+            ? _scrubProgress * _scrubDuration
             : s.Position;
 
     private void CommitScrub()
     {
         if (!_scrubActive) return;
         float progress = _scrubProgress;
+        float duration = _scrubDuration;
+        int track = _scrubTrack;
         _scrubActive = false;
         _scrubId = 0;
-        float duration = _state.Current.Duration;
-        if (duration > 0f) _store.Seek(progress * duration);
+        _scrubDuration = 0f;
+        _scrubTrack = -1;
+        if (duration > 0f && _state.Playing == track) _store.Seek(progress * duration);
     }
 
     // 隐藏主窗口时清掉依赖鼠标位置的临时交互状态；页面与滚动位置等用户可见状态保留。
@@ -2390,10 +2398,11 @@ internal sealed partial class SpicaKgView
     {
         var s = _state;
         float duration = s.Current.Duration;
-        
-        if (_scrubActive && _scrubId != id) CommitScrub();
         if (_scrubActive && _scrubId == id)
+        {
+            _scrubOwnerSeen = true;
             progress = _scrubProgress;
+        }
         else
             progress = duration > 0f ? Math.Clamp(s.Position / duration, 0f, 1f) : 0f;
 
@@ -2402,9 +2411,13 @@ internal sealed partial class SpicaKgView
         var st = ui.SliderInput(id, ref progress, hit, focusable: true, step: step);
         if (st.Held)
         {
+            if (_scrubActive && _scrubId != id) CommitScrub();
             _scrubActive = true;
             _scrubId = id;
             _scrubProgress = progress;
+            _scrubDuration = duration;
+            _scrubTrack = s.Playing;
+            _scrubOwnerSeen = true;
         }
         else if (_scrubActive && _scrubId == id)
         {

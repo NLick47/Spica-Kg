@@ -17,7 +17,7 @@ using SpicaKg.Playback;
 internal sealed class ScriptedAudioPlayer : IAudioPlayer
 {
     public PlaybackState State { get; private set; } = PlaybackState.Idle;
-    public string? Error => null;
+    public string? Error { get; private set; }
     public double Position { get; private set; }
     public double Duration { get; private set; }
     public float Volume { get; set; } = 0.72f;
@@ -27,6 +27,8 @@ internal sealed class ScriptedAudioPlayer : IAudioPlayer
     public int LoadCount;
     public double? LastStartAt;
     public bool? LastAutoPlay;
+    public string? LastUrl;
+    public string? FailUrl;
     public int SeekCount;
 
     private bool _wantPlaying;
@@ -40,8 +42,18 @@ internal sealed class ScriptedAudioPlayer : IAudioPlayer
         LoadCount++;
         LastStartAt = startAt;
         LastAutoPlay = autoPlay;
+        LastUrl = url;
         Duration = durationHint;
         Position = startAt;
+        Error = null;
+        if (FailUrl is not null && string.Equals(url, FailUrl, StringComparison.Ordinal))
+        {
+            State = PlaybackState.Failed;
+            Error = "load failed";
+            _wantPlaying = false;
+            _positioned = false;
+            return;
+        }
         State = PlaybackState.Loading;
         _wantPlaying = autoPlay;
         _positioned = startAt <= 0.0005;
@@ -124,6 +136,325 @@ internal sealed class ScriptedAudioPlayer : IAudioPlayer
             Position = Duration;
             State = PlaybackState.Ended;
         }
+    }
+
+    public void Dispose() => Stop();
+}
+
+internal sealed class MispositionedAudioPlayer : IAudioPlayer
+{
+    private bool _wantPlaying;
+
+    public PlaybackState State { get; private set; } = PlaybackState.Idle;
+    public string? Error => null;
+    public double Position { get; private set; }
+    public double Duration { get; private set; }
+    public float Volume { get; set; } = 0.72f;
+    public int SeekCount;
+
+    public void Load(string url, double durationHint, double startAt, bool autoPlay)
+    {
+        Duration = durationHint;
+        Position = 0;
+        _wantPlaying = autoPlay;
+        State = PlaybackState.Loading;
+    }
+
+    public void Play()
+    {
+        _wantPlaying = true;
+        if (State == PlaybackState.Paused) State = PlaybackState.Playing;
+    }
+
+    public void Pause()
+    {
+        _wantPlaying = false;
+        if (State == PlaybackState.Playing) State = PlaybackState.Paused;
+    }
+
+    public void Seek(double seconds)
+    {
+        SeekCount++;
+        Position = seconds;
+    }
+
+    public void Stop()
+    {
+        State = PlaybackState.Idle;
+        Position = 0;
+        _wantPlaying = false;
+    }
+
+    public void Pump()
+    {
+        if (State == PlaybackState.Loading)
+        {
+            State = _wantPlaying ? PlaybackState.Playing : PlaybackState.Paused;
+            return;
+        }
+        if (State == PlaybackState.Playing) Position += 0.016;
+    }
+
+    public void Dispose() => Stop();
+}
+
+internal sealed class UnpositionableAudioPlayer : IAudioPlayer
+{
+    private bool _wantPlaying;
+
+    public PlaybackState State { get; private set; } = PlaybackState.Idle;
+    public string? Error => State == PlaybackState.Failed ? "seek ignored" : null;
+    public double Position { get; private set; }
+    public double Duration { get; private set; }
+    public float Volume { get; set; } = 0.72f;
+
+    public void Load(string url, double durationHint, double startAt, bool autoPlay)
+    {
+        Duration = durationHint;
+        Position = 0;
+        _wantPlaying = autoPlay;
+        State = PlaybackState.Loading;
+    }
+
+    public void Play()
+    {
+        _wantPlaying = true;
+        if (State == PlaybackState.Paused) State = PlaybackState.Playing;
+    }
+
+    public void Pause()
+    {
+        _wantPlaying = false;
+        if (State == PlaybackState.Playing) State = PlaybackState.Paused;
+    }
+
+    public void Seek(double seconds)
+    {
+    }
+
+    public void Stop()
+    {
+        State = PlaybackState.Idle;
+        Position = 0;
+        _wantPlaying = false;
+    }
+
+    public void Pump()
+    {
+        if (State == PlaybackState.Loading)
+        {
+            State = _wantPlaying ? PlaybackState.Playing : PlaybackState.Paused;
+            return;
+        }
+        if (State == PlaybackState.Playing) Position += 0.016;
+    }
+
+    public void Dispose() => Stop();
+}
+
+internal sealed class DelayedSeekAudioPlayer : IAudioPlayer
+{
+    public PlaybackState State { get; private set; } = PlaybackState.Idle;
+    public string? Error => null;
+    public double Position { get; private set; }
+    public double Duration { get; private set; }
+    public float Volume { get; set; } = 0.72f;
+
+    public int LoadFrames = 2;
+    public int SeekFrames = 3;
+    public int SeekFailuresRemaining;
+    public bool IgnoreAllSeeks;
+    public double LoadingReportedPosition = double.NaN;
+    public int LoadCount;
+    public int SeekCount;
+
+    private bool _wantPlaying;
+    private bool _loadingLoad;
+    private bool _seeking;
+    private bool _buffering;
+    private int _frames;
+    private int _bufferFrames;
+    private double _bufferReported;
+    private double _bufferResume;
+    private double _startAt;
+    private double _target;
+    private double _oldPosition;
+
+    public void Load(string url, double durationHint, double startAt, bool autoPlay)
+    {
+        LoadCount++;
+        Duration = durationHint;
+        _startAt = startAt;
+        _target = startAt;
+        _wantPlaying = autoPlay;
+        _loadingLoad = true;
+        _seeking = false;
+        _buffering = false;
+        _frames = LoadFrames;
+        Position = startAt;
+        State = PlaybackState.Loading;
+    }
+
+    public void Play()
+    {
+        _wantPlaying = true;
+        if (State == PlaybackState.Paused) State = PlaybackState.Playing;
+    }
+
+    public void Pause()
+    {
+        _wantPlaying = false;
+        if (State == PlaybackState.Playing) State = PlaybackState.Paused;
+    }
+
+    public void Seek(double seconds)
+    {
+        SeekCount++;
+        if (IgnoreAllSeeks) return;
+        if (SeekFailuresRemaining > 0)
+        {
+            SeekFailuresRemaining--;
+            return;
+        }
+        _oldPosition = Position;
+        _target = seconds;
+        _seeking = true;
+        _loadingLoad = false;
+        _buffering = false;
+        _frames = SeekFrames;
+        State = PlaybackState.Loading;
+    }
+
+    public void Stop()
+    {
+        State = PlaybackState.Idle;
+        Position = 0;
+        _wantPlaying = false;
+        _loadingLoad = false;
+        _seeking = false;
+        _buffering = false;
+    }
+
+    public void StartBuffering(int frames, double reportedPosition, double resumeAt)
+    {
+        _buffering = true;
+        _bufferFrames = frames;
+        _bufferReported = reportedPosition;
+        _bufferResume = resumeAt;
+        State = PlaybackState.Loading;
+    }
+
+    public void Pump()
+    {
+        if (State == PlaybackState.Idle || State == PlaybackState.Failed || State == PlaybackState.Ended) return;
+        if (_buffering)
+        {
+            Position = _bufferReported;
+            if (--_bufferFrames <= 0)
+            {
+                _buffering = false;
+                Position = _bufferResume;
+                State = _wantPlaying ? PlaybackState.Playing : PlaybackState.Paused;
+            }
+            return;
+        }
+        if (State == PlaybackState.Loading)
+        {
+            if (_seeking)
+            {
+                Position = double.IsNaN(LoadingReportedPosition) ? _oldPosition : LoadingReportedPosition;
+                if (--_frames > 0) return;
+                _seeking = false;
+                Position = _target;
+                State = _wantPlaying ? PlaybackState.Playing : PlaybackState.Paused;
+                return;
+            }
+            if (_loadingLoad)
+            {
+                Position = _startAt;
+                if (--_frames > 0) return;
+                _loadingLoad = false;
+                State = _wantPlaying ? PlaybackState.Playing : PlaybackState.Paused;
+                return;
+            }
+        }
+        if (State == PlaybackState.Playing) Position += 0.016;
+    }
+
+    public void Dispose() => Stop();
+}
+
+internal sealed class StaleIntermediateSeekPlayer : IAudioPlayer
+{
+    private bool _wantPlaying;
+    private bool _seeking;
+    private double _pendingTarget;
+    private int _seekTicks;
+
+    public PlaybackState State { get; private set; } = PlaybackState.Idle;
+    public string? Error => null;
+    public double Position { get; private set; }
+    public double Duration { get; private set; }
+    public float Volume { get; set; } = 0.72f;
+    public int SeekCount;
+
+    public void Load(string url, double durationHint, double startAt, bool autoPlay)
+    {
+        Duration = durationHint;
+        Position = startAt;
+        _wantPlaying = autoPlay;
+        State = autoPlay ? PlaybackState.Playing : PlaybackState.Paused;
+    }
+
+    public void Play()
+    {
+        _wantPlaying = true;
+        if (State == PlaybackState.Paused) State = PlaybackState.Playing;
+    }
+
+    public void Pause()
+    {
+        _wantPlaying = false;
+        if (State == PlaybackState.Playing) State = PlaybackState.Paused;
+    }
+
+    public void Seek(double seconds)
+    {
+        SeekCount++;
+        if (SeekCount == 1)
+        {
+            _pendingTarget = seconds;
+            _seeking = true;
+            _seekTicks = 5;
+            State = PlaybackState.Loading;
+            return;
+        }
+        Position = _pendingTarget;
+        State = _wantPlaying ? PlaybackState.Playing : PlaybackState.Paused;
+        _pendingTarget = seconds;
+        _seeking = true;
+        _seekTicks = 2;
+    }
+
+    public void Stop()
+    {
+        State = PlaybackState.Idle;
+        Position = 0;
+        _wantPlaying = false;
+        _seeking = false;
+    }
+
+    public void Pump()
+    {
+        if (_seeking)
+        {
+            if (--_seekTicks > 0) return;
+            _seeking = false;
+            Position = _pendingTarget;
+            State = _wantPlaying ? PlaybackState.Playing : PlaybackState.Paused;
+            return;
+        }
+        if (State == PlaybackState.Playing) Position += 0.016;
     }
 
     public void Dispose() => Stop();
@@ -233,11 +564,17 @@ internal sealed class FakeBackend : IMusicBackend
         DailySongs.AddRange(songs);
     }
 
+    public Func<string, string>? UrlForQuality { get; set; }
+
+    private string UrlFor(string? quality)
+        => UrlForQuality?.Invoke(quality ?? "128") ?? "http://fake/audio";
+
     public void ReleaseUrl(string? actualQuality = null)
     {
         var gate = _urlGate;
         _urlGate = null;
-        gate?.TrySetResult(new PlayUrlResult("http://fake/audio", actualQuality ?? LastQuality ?? "128"));
+        string quality = actualQuality ?? LastQuality ?? "128";
+        gate?.TrySetResult(new PlayUrlResult(UrlFor(LastQuality), quality));
     }
 
     public void ReleaseUrlFailure()
@@ -308,7 +645,7 @@ internal sealed class FakeBackend : IMusicBackend
         Interlocked.Increment(ref _playUrlCalls);
         Volatile.Write(ref _lastQuality, quality);
         if (FailingSongIds.Contains(song.Id)) return null;
-        if (_urlGate is not { } gate) return new PlayUrlResult("http://fake/audio", quality);
+        if (_urlGate is not { } gate) return new PlayUrlResult(UrlFor(quality), quality);
         var canceled = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         using var registration = ct.Register(static state =>
             ((TaskCompletionSource<bool>)state!).TrySetResult(true), canceled);

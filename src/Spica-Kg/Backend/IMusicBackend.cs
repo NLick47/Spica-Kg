@@ -7,7 +7,10 @@ namespace SpicaKg.Backend;
 
 
 
-public readonly record struct PlayUrlResult(string Url, string ActualQuality);
+public readonly record struct PlayUrlResult(string Url, string ActualQuality)
+{
+    public double SourceOffsetSeconds { get; init; }
+}
 
 public interface IMusicBackend
 {
