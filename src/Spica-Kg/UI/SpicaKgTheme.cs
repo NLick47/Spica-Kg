@@ -528,9 +528,11 @@ internal static class SpicaKgTheme
                     Border = Color.Transparent, BorderWidth = 0f, Radius = 12f, Padding = 0f,
                 }),
             Icon = Look.Of(c.TextDim, hover: c.Text, selected: c.Accent),
+            // 选中态只做颜色/底色/图标强调，不切换字重：小字号在 100%/125% 缩放下
+            // 常规体切粗体会出现明显的字形跳变，且 Windows 微软雅黑粗体偏重
             Label = Look.Of(Text(c.TextDim, 13f),
                 hover: Text(c.Text, 13f),
-                selected: Text(c.Text, 13f, bold: true)),
+                selected: Text(c.Text, 13f)),
             Marker = Look.Of(Color.Transparent, selected: c.Accent),
         });
 
