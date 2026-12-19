@@ -1,29 +1,56 @@
 # Spica-Kg
 
-Spica-Kg 是基于 [SpicaUI](https://github.com/NLick47/SpicaUI) 构建的酷狗概念版桌面客户端，目前支持 macOS 和 Windows。
-
-[SpicaUI](https://github.com/NLick47/SpicaUI) 是一个用 C# 写的即时模式 UI 框架，追求极致的渲染效率和极小的框架体积。
+Spica-Kg 是一个基于 [SpicaUI](https://github.com/NLick47/SpicaUI) 的酷狗概念版桌面客户端，支持 macOS 和 Windows
 
 ## 截图
 
-主界面：左侧导航、每日推荐列表、右侧歌词栏和底部播放条。
+![](docs/screenshots/home.webp)
 
-![Spica-Kg 主界面](docs/screenshots/home.webp)
+![](docs/screenshots/lyrics.webp)
 
-播放页：歌词、翻译和唱片封面。
+## 本地存储位置
 
-![Spica-Kg 播放页](docs/screenshots/lyrics.webp)
+所有本地数据都保存在用户目录下的 `.spica-kg` 文件夹中：
 
-## 功能
+- macOS：`~/.spica-kg/`
+- Windows：`%USERPROFILE%\.spica-kg\`，一般是 `C:\Users\<用户名>\.spica-kg\`
 
-- 账号：酷狗概念版扫码登录，登录后自动完成每日签到
-- 内容：每日推荐、探索发现（频道 / 歌单 / 榜单）、私人 FM（红心 / 小众 / 速览）、搜索（歌曲 / 歌单 / 专辑 / 歌手）、播放历史
-- 歌单与收藏：新建和删除歌单、收藏歌单、批量管理、排序和增删歌曲，支持收藏专辑和查看歌手页
-- 播放：macOS 使用 AVPlayer，Windows 使用 Media Foundation；支持切歌、拖动进度、音量、循环 / 单曲 / 随机 / 顺序播放、播放队列和音质切换（标准 / 高品 / 无损 / Hi-Res）
-- 歌词：歌词栏和播放页同步显示歌词与翻译，支持可拖动、锁定后鼠标穿透的桌面歌词悬浮窗
-- 外观：浅色 / 深色主题，切换时带有撕裂光效过渡；窗口最小尺寸 800×560
-- 桌面集成：macOS / Windows 托盘常驻和自绘托盘菜单；macOS 菜单栏歌词状态条与系统「正在播放」（控制中心 / 锁屏 / 媒体键）；Windows 接入系统媒体控制（SMTC）
-- 本地数据：封面缓存自动清理，可用 `config.example.json` 或环境变量调整
+文件夹里的内容：
+
+- `state.json`：播放历史、喜欢 / 收藏、搜索历史、播放队列与续播状态、播放模式、音量、主题、歌词和桌面歌词设置、签到记录等
+- `session.json`：登录会话
+- `config.json`：可选的配置文件，用来调整封面缓存策略
+- `covers/`：封面缓存图片
+
+## 配置文件
+
+可以把仓库里的 `config.example.json` 复制到本地存储目录并改名为 `config.json`，按需调整封面缓存：
+
+```json
+{
+  "coverCache": {
+    "cleanup": "auto",
+    "maxMB": 512,
+    "keepMB": 384,
+    "maxFiles": 3000,
+    "keepFiles": 2400,
+    "ttlDays": 180,
+    "recentProtectDays": 7,
+    "removeLegacy": true,
+    "verbose": false
+  }
+}
+```
+
+- `cleanup`：清理方式；`auto` 表示启动时清理并在新增缓存文件后增量清理，`startup` 只在启动时清理，`off` 关闭清理
+- `maxMB`：封面缓存占用的最大空间，单位 MB，超过后会触发清理
+- `keepMB`：清理后希望保留的缓存大小，单位 MB
+- `maxFiles`：封面缓存文件数的上限
+- `keepFiles`：清理后希望保留的文件数量
+- `ttlDays`：封面多久没有被访问后可以清理，`0` 表示不按时间清理
+- `recentProtectDays`：因为空间或文件数超限而清理时，最近多少天内访问过的文件尽量保留
+- `removeLegacy`：是否清理旧版本遗留的封面缓存目录
+- `verbose`：清理时是否在终端输出清理信息
 
 ## 运行
 
@@ -41,7 +68,7 @@ dotnet run --project src/Spica-Kg -c Release
 git submodule update --init --recursive
 ```
 
-首次启动会显示登录二维码，用酷狗概念版 App 扫码即可。登录会话、播放状态和封面缓存保存在 `~/.spica-kg/` 下。
+首次启动会显示登录二维码，用酷狗概念版 App 扫码即可
 
 ## 离线运行与测试
 
@@ -60,7 +87,7 @@ dotnet build src/Spica-Kg/Spica-Kg.csproj -c Debug
 tools/spica-scenarios.sh
 ```
 
-加 `--record` 可以重新记录本地基线。响应式布局检查：
+加 `--record` 可以重新记录本地基线；响应式布局检查：
 
 ```bash
 dotnet build src/Spica-Kg/Spica-Kg.csproj -c Release
@@ -80,19 +107,6 @@ Windows 自包含发布（默认输出到 `dist/Spica-Kg-win-x64`）：
 ```bash
 tools/publish-windows.sh
 ```
-
-## 发布 CI
-
-`.github/workflows/release.yml` 支持在 Actions 中手动触发：
-
-- `version` 填 `x.y.z`（可带 `v` 前缀）；留空则在最新 `vX.Y.Z` 标签上把 patch 位 +0.0.1，没有标签时从 `0.1.0` 开始；Release 标签使用 `v` 前缀（如版本 `0.2.0` 对应标签 `v0.2.0`）
-- 开启 `dry_run` 时只构建并上传 Actions artifact，不创建 GitHub Release
-- 产物：`Spica-Kg-<version>-win-x64.zip`、`Spica-Kg-<version>-macos-arm64.dmg`、`Spica-Kg-<version>-macos-x64.dmg`
-- macOS 会打包为 `Spica-Kg.app`，执行 ad-hoc `codesign` 签名并校验后再生成 dmg；本地可用 `tools/package-macos.sh VERSION PUBLISH_DIR OUT_DIR` 复现
-
-## 配置文件
-
-可以复制 `config.example.json` 到 `~/.spica-kg/config.json`，调整封面缓存的清理策略、容量和保留天数；对应的环境变量见 `src/Spica-Kg/Backend/Kugou/CoverCacheOptions.cs`。
 
 ## 许可证
 
