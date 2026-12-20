@@ -336,4 +336,99 @@ internal static partial class Program
             try { File.Delete(songsPath); } catch { }
         }
     }
+
+    private static void SettingsPreferences()
+    {
+        Check(LocalState.Empty.CheckUpdates, "启动时检查更新默认开启");
+        Check(LocalState.Empty.ThemeLight is null, "主题默认跟随系统");
+
+        var local = new MemoryLocalStateStore();
+        var cacheBackend = new FakeBackend();
+        var store = new AppStore(cacheBackend, new NullSessions(), local, new ScriptedAudioPlayer());
+        Check(store.ShowPageSkeleton(Page.Daily) && !store.ShowPageSkeleton(Page.Settings),
+            "设置页加载时不平铺歌曲列表骨架");
+        store.Start();
+        WaitFor(store, () => store.Content == LoadState.Ready, "content ready");
+        Check(store.CheckUpdates && store.ThemeLight is null, "设置初始值来自本机状态");
+        Check(store.CanConfigureCoverCache && store.CoverCacheEnabled && store.CoverCacheLimitMB == 512,
+            "封面缓存设置初始值来自后端");
+        Check(store.SetCoverCacheEnabled(false) && !store.CoverCacheEnabled, "封面缓存开关立即生效");
+        Check(cacheBackend.CoverCacheClearCalls == 1, "关闭封面缓存时由后端清理磁盘缓存");
+        Check(store.SetCoverCacheLimitMB(1024)
+            && !store.CoverCacheEnabled && store.CoverCacheLimitMB == 1024, "缓存上限立即生效并保留开关状态");
+        Check(store.SetCoverCacheEnabled(true)
+            && store.CoverCacheEnabled && store.CoverCacheLimitMB == 1024, "重新开启缓存保留上限设置");
+        Check(store.ClearCoverCache() == 0 && cacheBackend.CoverCacheClearCalls == 3, "清理封面缓存走后端统一入口");
+        store.SetThemeLight(true);
+        Check(store.ThemeLight == true, "主题切换为浅色");
+        store.SetThemeLight(false);
+        Check(store.ThemeLight == false, "主题切换为深色");
+        store.SetThemeLight(null);
+        Check(store.ThemeLight is null, "主题可恢复跟随系统");
+        store.SetCheckUpdates(false);
+        Check(!store.CheckUpdates, "关闭启动时检查更新");
+        store.Flush(force: true);
+        var persisted = local.Load();
+        Check(persisted.ThemeLight is null && !persisted.CheckUpdates, "主题与更新开关落盘");
+
+        string path = Path.Combine(Path.GetTempPath(), $"spica-settings-{Environment.ProcessId}.json");
+        string songsPath = Path.ChangeExtension(path, ".songs.json");
+        try
+        {
+            var file = new FileLocalStateStore(path);
+            file.Save(new LocalState([], [], PlayMode.Loop, 0.72f) { ThemeLight = true, CheckUpdates = false });
+            file.Flush();
+            var loaded = new FileLocalStateStore(path).Load();
+            Check(loaded.ThemeLight == true && !loaded.CheckUpdates, "状态文件保存并恢复主题与更新开关");
+
+            var reset = new FileLocalStateStore(path);
+            reset.Save(new LocalState([], [], PlayMode.Loop, 0.72f) { ThemeLight = null, CheckUpdates = true });
+            reset.Flush();
+            var restored = new FileLocalStateStore(path).Load();
+            Check(restored.ThemeLight is null && restored.CheckUpdates, "状态文件保存并恢复跟随系统与更新开关");
+
+            File.WriteAllText(path, """{"Version":6,"Prefs":{}}""");
+            var legacy = new FileLocalStateStore(path).Load();
+            Check(legacy.CheckUpdates && legacy.ThemeLight is null, "旧状态文件缺少设置字段时使用默认值");
+        }
+        finally
+        {
+            try { File.Delete(path); } catch { }
+            try { File.Delete(songsPath); } catch { }
+        }
+    }
+
+    private static void LocalDataCacheMaintenance()
+    {
+        const string Managed = "0123456789abcdef.png";
+        const string ManagedTemp = "0123456789abcdef.png.123.tmp";
+        string root = Path.Combine(Path.GetTempPath(), $"spica-localdata-{Environment.ProcessId}");
+        string? previous = Environment.GetEnvironmentVariable("SPICA_KG_STATE_DIR");
+        try
+        {
+            if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+            string covers = Path.Combine(root, "covers");
+            Directory.CreateDirectory(covers);
+            File.WriteAllBytes(Path.Combine(covers, Managed), new byte[100]);
+            File.WriteAllBytes(Path.Combine(covers, ManagedTemp), new byte[10]);
+            File.WriteAllBytes(Path.Combine(covers, "user-photo.png"), new byte[50]);
+            Environment.SetEnvironmentVariable("SPICA_KG_STATE_DIR", root);
+            Check(CoverCacheLocation.DefaultDirectory == covers, "封面缓存目录固定跟随数据目录");
+            Check(CoverCacheLocation.IsManagedCoverFile(Managed) && !CoverCacheLocation.IsManagedCoverFile("user-photo.png")
+                && CoverCacheLocation.IsManagedTempFile(ManagedTemp) && !CoverCacheLocation.IsManagedTempFile("user.tmp"),
+                "封面缓存文件命名过滤");
+
+            var usage = LocalData.MeasureCoverCache();
+            Check(usage.Files == 1 && usage.Bytes == 100, "统计封面缓存占用忽略用户文件");
+            Check(LocalData.ClearCoverCache() == 2, "清理封面缓存删除受管封面与临时文件");
+            Check(File.Exists(Path.Combine(covers, "user-photo.png")), "清理封面缓存保留目录中的用户文件");
+            usage = LocalData.MeasureCoverCache();
+            Check(usage.Files == 0 && usage.Bytes == 0, "清理后封面缓存占用归零");
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("SPICA_KG_STATE_DIR", previous);
+            try { if (Directory.Exists(root)) Directory.Delete(root, recursive: true); } catch { }
+        }
+    }
 }

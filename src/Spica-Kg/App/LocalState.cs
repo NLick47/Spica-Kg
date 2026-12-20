@@ -19,6 +19,7 @@ public sealed record LocalState(HistoryEntry[] History, string[] LikedIds, PlayM
     public string Quality { get; init; } = QualityTier.Lossless;
     public int PlaylistSort { get; init; }
     public bool? ThemeLight { get; init; }
+    public bool CheckUpdates { get; init; } = true;
     public PlaybackSnapshot? Playback { get; init; }
     public bool DesktopLyrics { get; init; }
     public bool TrayLyrics { get; init; } = true;
@@ -295,6 +296,7 @@ public sealed class FileLocalStateStore : ILocalStateStore
                 Quality = state.Quality,
                 PlaylistSort = state.PlaylistSort,
                 ThemeLight = state.ThemeLight,
+                CheckUpdates = state.CheckUpdates,
                 SidebarCollapsed = state.SidebarCollapsed,
                 LyricsPanel = state.LyricsPanel,
                 LyricsTranslation = state.LyricsTranslation,
@@ -468,6 +470,7 @@ public sealed class FileLocalStateStore : ILocalStateStore
             Quality = prefs.Quality ?? QualityTier.Lossless,
             PlaylistSort = prefs.PlaylistSort,
             ThemeLight = prefs.ThemeLight,
+            CheckUpdates = prefs.CheckUpdates,
             Playback = playback,
             DesktopLyrics = prefs.DesktopLyrics,
             TrayLyrics = prefs.TrayLyrics,
@@ -522,6 +525,7 @@ internal sealed class StoredPrefs
     public string? Quality { get; set; } = QualityTier.Lossless;
     public int PlaylistSort { get; set; }
     public bool? ThemeLight { get; set; }
+    public bool CheckUpdates { get; set; } = true;
     public bool SidebarCollapsed { get; set; }
     public bool LyricsPanel { get; set; } = true;
     public bool LyricsTranslation { get; set; } = true;

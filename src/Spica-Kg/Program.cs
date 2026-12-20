@@ -14,7 +14,6 @@ internal static class Program
     {
         MinWindowWidth = 800,
         MinWindowHeight = 560,
-        // Spica-Kg 自绘窗口边框和标题栏按钮（macOS 保留系统红绿灯，窗口仍由应用铺满）
         OverlayChrome = true,
         TransparentWindow = ChromeStyle.TransparentWindow,
         WindowCornerRadius = ChromeStyle.CornerRadius,
@@ -22,7 +21,6 @@ internal static class Program
 
     private static void Main(string[] args)
     {
-        // 兜底：任何遗漏的后台任务异常只记录日志，不让进程因未观察异常退出
         TaskScheduler.UnobservedTaskException += (_, e) =>
         {
             Console.Error.WriteLine("[task] unobserved exception: " + e.Exception.GetBaseException().Message);

@@ -131,8 +131,6 @@ internal static partial class ObjC
 
     public static void SendTime(IntPtr self, IntPtr selector, in CMTime time)
     {
-        // arm64 的 AAPCS64 把大于 16 字节的结构体按「引用拷贝」传参，和 C# in 指针一致；
-        // x86_64 SysV 按值压栈，必须声明成按值传参让 JIT 按平台 ABI 摆放参数。
         if (RuntimeInformation.ProcessArchitecture == Architecture.X64)
             objcMsgSendTimeX64(self, selector, time);
         else
@@ -152,8 +150,6 @@ internal static partial class ObjC
 
     public static CMTime SendTimeResult(IntPtr self, IntPtr selector)
     {
-        // CMTime 是 24 字节结构体：arm64 由 objc_msgSend 经 x8 间接返回；
-        // x86_64 必须走 objc_msgSend_stret（隐藏返回指针由调用方传入）。
         if (RuntimeInformation.ProcessArchitecture == Architecture.X64)
             return objcMsgSendTimeResultStret(self, selector);
         return objcMsgSendTimeResult(self, selector);

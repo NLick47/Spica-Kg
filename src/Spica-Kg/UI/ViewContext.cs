@@ -18,8 +18,6 @@ internal readonly struct ViewContext
     }
 
     
-    // 统一封面入口：按显示角色决定解码档位和下载档位，避免页面直接请求大图。
-    // 列表/网格循环必须先确认区域可见（ui.IsVisible），屏幕外不要触发取图与请求。
     public AtlasRect? Cover(string cover, CoverRole role)
     {
         if (cover.Length == 0) return null;

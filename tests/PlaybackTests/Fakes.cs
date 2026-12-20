@@ -608,8 +608,26 @@ internal sealed class GlitchLoadPlayer : IAudioPlayer
     public void Dispose() => Stop();
 }
 
-internal sealed class FakeBackend : IMusicBackend
+internal sealed class FakeBackend : IMusicBackend, ICoverCacheControl
 {
+    public bool CoverCacheEnabled { get; private set; } = true;
+    public int CoverCacheLimitMB { get; private set; } = 512;
+    public int CoverCacheClearCalls { get; private set; }
+
+    public bool SetCoverCache(bool enabled, int maxMB)
+    {
+        CoverCacheEnabled = enabled;
+        CoverCacheLimitMB = Math.Clamp(maxMB, 64, 2048);
+        if (!enabled) ClearCoverCache();
+        return true;
+    }
+
+    public int ClearCoverCache()
+    {
+        CoverCacheClearCalls++;
+        return 0;
+    }
+
     private TaskCompletionSource<PlayUrlResult?>? _urlGate;
     public bool HoldUrl
     {

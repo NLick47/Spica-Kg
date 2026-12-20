@@ -12,7 +12,6 @@ internal sealed class ViewAssets
     private const float LgCornerRatio = 59f / 512f;
     private const float SmCornerRatio = 36.5f / 128f;
     private const int LgTarget = 512;
-    // 列表卡片只按实际显示尺寸解码，避免大尺寸封面占满图集预算导致反复回收/解码闪烁
     private const int MdTarget = 320;
     private const int SmTarget = 128;
     private const int AvatarTarget = 96;
@@ -34,7 +33,24 @@ internal sealed class ViewAssets
 
     public int LoadedCovers => _lg.Count + _md.Count + _sm.Count + _avatar.Count;
 
-    // 隐藏主窗口时释放最近一帧没有用到的封面句柄：只留当前屏幕热集合，路径缓存保留，下次出现时再按需解码。
+    public void ReleaseAllCovers()
+    {
+        ReleaseAll(_lg);
+        ReleaseAll(_md);
+        ReleaseAll(_sm);
+        ReleaseAll(_avatar);
+        _pathLg.Clear();
+        _pathMd.Clear();
+        _pathSm.Clear();
+        _pathAvatar.Clear();
+    }
+
+    private void ReleaseAll(Dictionary<string, ImageHandle> handles)
+    {
+        foreach (var handle in handles.Values) _store.Release(handle);
+        handles.Clear();
+    }
+
     public int TrimUnusedSince(long minFrame)
     {
         int released = TrimUnused(_lg, minFrame);
@@ -62,28 +78,31 @@ internal sealed class ViewAssets
         return stale.Count;
     }
 
-    // 按显示角色解析封面，返回绘制用的图集矩形；pathKnown 表示对应档位的文件路径是否已就绪
     public AtlasRect? ResolveCover(string key, CoverRole role, out bool pathKnown)
     {
         pathKnown = false;
         if (key.Length == 0) return null;
+        AtlasRect? rect = null;
         switch (role)
         {
             case CoverRole.Avatar:
+                rect = Avatar(key);
                 pathKnown = _pathAvatar.ContainsKey(key);
-                return Avatar(key);
+                break;
             case CoverRole.Thumb:
+                rect = CoverSm(key);
                 pathKnown = _pathSm.ContainsKey(key);
-                return CoverSm(key);
+                break;
             case CoverRole.Card:
+                rect = CoverMd(key);
                 pathKnown = _pathMd.ContainsKey(key);
-                return CoverMd(key);
+                break;
             case CoverRole.Hero:
+                rect = CoverLg(key);
                 pathKnown = _pathLg.ContainsKey(key);
-                return CoverLg(key);
-            default:
-                return null;
+                break;
         }
+        return rect;
     }
 
     private AtlasRect? CoverLg(string key)
@@ -96,22 +115,21 @@ internal sealed class ViewAssets
         => Cover(key, _sm, _pathSm, "-sm", SmTarget, SmTarget, SmCornerRatio);
 
     public bool TryGetSmallPath(string key, out string path)
-    {
-        if (key.Length > 0 && _pathSm.TryGetValue(key, out string? found))
-        {
-            path = found;
-            return true;
-        }
-        path = "";
-        return false;
-    }
+        => TryGetExistingPath(key, _pathSm, out path);
 
     public bool TryGetLargePath(string key, out string path)
+        => TryGetExistingPath(key, _pathLg, out path);
+
+    private static bool TryGetExistingPath(string key, Dictionary<string, string> paths, out string path)
     {
-        if (key.Length > 0 && _pathLg.TryGetValue(key, out string? found))
+        if (key.Length > 0 && paths.TryGetValue(key, out string? found))
         {
-            path = found;
-            return true;
+            if (File.Exists(found))
+            {
+                path = found;
+                return true;
+            }
+            paths.Remove(key);
         }
         path = "";
         return false;
@@ -124,12 +142,7 @@ internal sealed class ViewAssets
     }
 
     private AtlasRect? Avatar(string key)
-    {
-        if (key.Length == 0) return null;
-        if (!EnsureHandle(key, _avatar, _pathAvatar, "-av", AvatarTarget, AvatarTarget, 0f, out var handle))
-            return null;
-        return _store.TryGet(handle, out var rect) ? rect : null;
-    }
+        => Cover(key, _avatar, _pathAvatar, "-av", AvatarTarget, AvatarTarget, 0f);
 
     public void Register(string key, string path, CoverSlot slot)
     {
@@ -148,7 +161,6 @@ internal sealed class ViewAssets
     public (Color Top, Color Bottom)? Palette(string key)
     {
         if (key.Length == 0) return null;
-        // 已有解码句柄时直接复用它的调色板，不再另外申请大尺寸解码
         bool hasHandle = false;
         if (TryPalette(_lg, key, out var palette)) return palette;
         hasHandle |= _lg.ContainsKey(key);
@@ -158,7 +170,6 @@ internal sealed class ViewAssets
         hasHandle |= _sm.ContainsKey(key);
         if (hasHandle) return null;
 
-        // 首次取色按最小可用档位解码，避免只为取色就占用一张 512 封面
         if (EnsureHandle(key, _md, _pathMd, "-md", MdTarget, MdTarget, LgCornerRatio, out var handle)
             || EnsureHandle(key, _sm, _pathSm, "-sm", SmTarget, SmTarget, SmCornerRatio, out handle)
             || EnsureHandle(key, _lg, _pathLg, "-lg", LgTarget, LgTarget, LgCornerRatio, out handle))
@@ -191,7 +202,20 @@ internal sealed class ViewAssets
     private bool EnsureHandle(string key, Dictionary<string, ImageHandle> handles, Dictionary<string, string> paths,
         string suffix, int targetW, int targetH, float cornerRatio, out ImageHandle handle)
     {
-        if (handles.TryGetValue(key, out handle)) return true;
+        if (handles.TryGetValue(key, out handle))
+        {
+            if (_store.State(handle) == ImageState.Failed
+                && paths.TryGetValue(key, out string? mapped)
+                && !File.Exists(mapped))
+            {
+                _store.Release(handle);
+                handles.Remove(key);
+                paths.Remove(key);
+                handle = default;
+                return false;
+            }
+            return true;
+        }
         if (!paths.TryGetValue(key, out var path))
         {
             handle = default;

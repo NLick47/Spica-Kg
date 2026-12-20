@@ -782,10 +782,17 @@ public sealed partial class AppStore
     }
 
     
-    public void SetThemeLight(bool light)
+    public void SetThemeLight(bool? light)
     {
         if (_prefs.ThemeLight == light) return;
         _prefs = _prefs with { ThemeLight = light };
+        _localDirty = true;
+    }
+
+    public void SetCheckUpdates(bool on)
+    {
+        if (_prefs.CheckUpdates == on) return;
+        _prefs = _prefs with { CheckUpdates = on };
         _localDirty = true;
     }
 

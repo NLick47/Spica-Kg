@@ -226,7 +226,6 @@ internal sealed class KugouWireSession : IDisposable
         {
             if (HasDfid) return true;
             if (Environment.TickCount64 < _deviceRegisterRetryAt) return false;
-            // 优先当前 v3 注册机，失败回退 v2；签名优先 Android 盐，部分版本使用 1014 注册盐。
             (string Path, WireSign Sign)[] attempts =
             [
                 ("/risk/v3/r_register_dev", WireSign.Default),
@@ -653,7 +652,6 @@ internal sealed class KugouWireSession : IDisposable
     private static long _coverTempSeq;
 
     
-    // 封面是可选资源：网络/服务失败以错误文本返回，不通过异常驱动流程
     public static async Task<string?> CoverAsync(string url, string path, CancellationToken ct)
     {
         if (!TryCreateHttpUri(url, out Uri? uri))
@@ -724,8 +722,6 @@ internal sealed class KugouWireSession : IDisposable
         return message;
     }
 
-    // 所有 HTTP 请求共用的重试与异常归类入口：瞬时错误最多重试 MaxHttpRetries 次，
-    // 返回错误文本而不是抛出预期异常，调用方决定抛出 BackendException 还是降级处理。
     private static async Task<(byte[]? Bytes, string? Error)> SendBytesWithRetryAsync(
         Func<HttpRequestMessage> requestFactory, long maxBytes, bool retryTransient, CancellationToken ct)
     {
@@ -817,8 +813,6 @@ internal sealed class KugouWireSession : IDisposable
         var (userId, token, _) = SnapshotState();
         string clienttime = (DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000).ToString(CultureInfo.InvariantCulture);
         string dfid = _dfid;
-        // Stable device identity for the whole session: mid derives from guid,
-        // uuid is persisted (defaults to guid), dfid comes from device registration.
         string mid = Mid;
         string uuid = _uuid;
 
@@ -901,7 +895,6 @@ internal sealed class KugouWireSession : IDisposable
             return message;
         }
 
-        // 只对无副作用的 GET 请求自动重试瞬时失败
         var (bytes, error) = await SendBytesWithRetryAsync(
             CreateMessage, MaxApiBodyBytes, retryTransient: request.Method == "GET", ct).ConfigureAwait(false);
         if (error is not null) throw new BackendException(error);

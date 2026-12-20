@@ -78,6 +78,7 @@ internal sealed partial class SpicaKgView
     private readonly UiFrame _searchAlbumsContent;
     private readonly UiFrame _searchArtistsContent;
     private readonly UiFrame _queueListContent;
+    private readonly UiFrame _settingsContent;
 
 
     private PlayerState _state = null!;
@@ -322,6 +323,7 @@ internal sealed partial class SpicaKgView
         _searchAlbumsContent = DrawSearchAlbumsContent;
         _searchArtistsContent = DrawSearchArtistsContent;
         _queueListContent = DrawQueueListContent;
+        _settingsContent = DrawSettingsContent;
         _playlistDialogContent = DrawPlaylistDialog;
         _deleteDialogContent = DrawDeletePlaylistDialog;
         _volumePopoverContent = DrawVolumePopoverContent;
@@ -457,6 +459,7 @@ internal sealed partial class SpicaKgView
                         case Page.Album: DrawAlbum(ref ui, content); break;
                         case Page.Artist: DrawArtist(ref ui, content); break;
                         case Page.Fm: DrawFm(ref ui, content); break;
+                        case Page.Settings: DrawSettings(ref ui, content); break;
                     }
                 }
             }
@@ -553,7 +556,7 @@ internal sealed partial class SpicaKgView
         int focus = ctx.FocusedId;
         if (focus == WidgetId.Hash("search") || focus == WidgetId.Hash("history-search")
             || focus == WidgetId.Hash("playlist-search") || focus == PlayerIdBase + 25
-            || focus == DetailIdBase + 5) return;
+            || focus == DetailIdBase + 5 || focus == SettingsIdBase + 8) return;
 
         if (input.LeftPressedKey || input.RightPressedKey)
         {
@@ -568,7 +571,6 @@ internal sealed partial class SpicaKgView
 
         if (input.SpacePressed)
         {
-            // 播放/暂停是全局空格键语义：不因刚才点过某个按钮而触发该按钮
             _store.TogglePlay();
             ctx.FocusedId = 0;
         }
@@ -641,6 +643,9 @@ internal sealed partial class SpicaKgView
         new(NavIdBase + 3, Page.History, "播放历史", IconId.History),
         new(NavIdBase + 4, Page.Playlists, "歌单", IconId.Playlist),
     ];
+
+    private static readonly NavItem SettingsNavItem =
+        new(NavIdBase + 5, Page.Settings, "设置", IconId.Settings);
 
 
     private void DrawSidebar(ref Ui ui, float sideW, float h)
@@ -729,8 +734,10 @@ internal sealed partial class SpicaKgView
 
             const float NewH = 34f;
             const float FoldH = 34f;
+            const float SettingsH = 38f;
             float foldTop = bottom - 12f - FoldH;
-            float newTop = signedIn ? foldTop - NewH - 4f : foldTop;
+            float settingsTop = foldTop - 4f - SettingsH;
+            float newTop = signedIn ? settingsTop - NewH - 4f : settingsTop;
 
 
             float listBottom = newTop - 10f;
@@ -785,6 +792,7 @@ internal sealed partial class SpicaKgView
                 if (newSt.Clicked || newSt.Activated) StartCreatePlaylist(ref ui);
             }
 
+            DrawNavItem(ref ui, in SettingsNavItem, column, settingsTop, t, maxSide);
             DrawSidebarFold(ref ui, column.Slice(foldTop, FoldH), t);
         }
 
@@ -1085,17 +1093,7 @@ internal sealed partial class SpicaKgView
         ui.TooltipFor(ThemeToggleId, light ? "切换到暗色" : "切换到浅色",
             btn, st.Hovered, OverlayWidgets.TooltipPlacement.Left);
 
-        if (st.Clicked || st.Activated)
-        {
-            _store.SetThemeLight(!light);
-            if (ui.Context.AnimationsEnabled && !ui.Context.SystemReduceMotion)
-            {
-                if (light)
-                    _requestThemeRift?.Invoke(0.6f, btn.CenterX, btn.CenterY, 0f, 1f, true);
-                else
-                    _requestThemeRift?.Invoke(0.6f, btn.CenterX, btn.CenterY, 0f, 0f, false);
-            }
-        }
+        if (st.Clicked || st.Activated) SetThemeWithRift(!light, btn, ui.Context);
         return btn;
     }
 
@@ -1287,7 +1285,6 @@ internal sealed partial class SpicaKgView
             ui.Fill(panel, tok.SidebarBackground);
             ui.Hairline(panel.X, 0f, panel.H, vertical: true, tok.Divider);
 
-            // 自绘窗口时，右上角留给固定窗口按钮；封面与标题/歌手块按同一中线对齐，文字在按钮左侧收边。
             bool customFrame = _windowChrome.DrawsAppFrame;
             float headerTop = customFrame ? 10f : 20f;
             var np = panel.Inset(16f, headerTop, 0f, 0f).Take(52f, 52f);
@@ -3042,7 +3039,6 @@ internal sealed partial class SpicaKgView
 
         ui.FillCircle(cx, cy, radius, Color.Lerp(vivid, light ? Color.White : Color.Black, light ? 0.1f : 0.3f).WithAlpha(light ? 0.88f : 0.82f));
         Color groove = light ? Color.Black : Color.White;
-        // 细纹圆环用固定 96 段就足够平滑；默认按物理弧长分段会顶到 512 段，14 圈纹路会画出近十万个顶点
         const int RingSegments = 96;
         for (int i = 0; i < 14; i++)
             ui.StrokeArc(cx, cy, radius * (0.77f + 0.20f * i / 13f), 0f, MathF.Tau, 1f,
@@ -3077,7 +3073,6 @@ internal sealed partial class SpicaKgView
         }
         else
         {
-            // 占位圆不能放进圆角裁剪里：大圆展开的上千个四边形会被逐格圆角裁剪反复扫描，单帧能卡到几十毫秒
             ui.FillCircle(cx, cy, label, Color.Lerp(SpicaKgTheme.Accent, SpicaKgTheme.GradTo, 0.5f).WithAlpha(_coverFading ? fade : 1f));
         }
         ui.StrokeArc(cx, cy, label, 0f, MathF.Tau, 1.5f, Color.White.WithAlpha(0.4f), RingSegments);
@@ -3159,8 +3154,6 @@ internal sealed partial class SpicaKgView
     private static float Mix(float a, float b, float t) => a + (b - a) * t;
 
 
-    // 侧边栏展开/收起时图标只从折叠态槽位移到展开态槽位，不能跟随动画中的行宽重新居中，
-    // 否则行宽变大时图标会先向右漂移，压到正在展开的文字上。
     private static Rect IconSlot(in Rect row, float size, float pad, float t)
         => new(Mix(SidebarMinW * 0.5f - size * 0.5f, row.X + pad, t),
             row.CenterY - size * 0.5f, size, size);

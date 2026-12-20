@@ -10,7 +10,6 @@ internal struct CGSize
     public double Height;
 }
 
-// 补充 objc_msgSend 的常用返回/参数签名，供 MediaPlayer 互操作使用。
 internal static partial class ObjC
 {
     public static void SendVoid(IntPtr self, IntPtr selector) => objc_msgSendVoid(self, selector);

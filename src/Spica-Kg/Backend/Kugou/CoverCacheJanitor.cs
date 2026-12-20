@@ -15,25 +15,36 @@ public sealed class CoverCacheJanitor
     private readonly string _dir;
     private readonly string _legacyDir;
     private readonly CoverCacheOptions config;
+    private readonly bool _cleanupLegacy;
     private readonly object _gate = new();
     private int _newFilesSinceCheck;
     private DateTimeOffset _lastCheck;
 
-    public CoverCacheJanitor(string cacheDir, CoverCacheOptions? options = null)
+    public CoverCacheJanitor(string cacheDir, CoverCacheOptions? options = null, bool cleanupLegacy = true)
     {
         _dir = Path.GetFullPath(cacheDir);
         _legacyDir = Path.Combine(Path.GetDirectoryName(_dir) ?? _dir, "covers.legacy-v1");
         config = options ?? CoverCacheOptions.Load();
+        _cleanupLegacy = cleanupLegacy;
     }
 
     public CoverCacheOptions Options => config;
 
     public void CleanupOnStartup() => Cleanup(force: true);
 
+    public void UpdateUserSettings(bool enabled, int maxMB)
+    {
+        lock (_gate)
+        {
+            config.Enabled = enabled;
+            config.ApplyLimit(maxMB);
+        }
+    }
+
     
     public void NoteNewFile()
     {
-        if (!config.IncrementalEnabled) return;
+        if (!config.Enabled || !config.IncrementalEnabled) return;
         if (++_newFilesSinceCheck < CheckEveryNewFiles) return;
         _newFilesSinceCheck = 0;
         Cleanup(force: false);
@@ -41,7 +52,7 @@ public sealed class CoverCacheJanitor
 
     private void Cleanup(bool force)
     {
-        if (!config.CleanupEnabled) return;
+        if (!config.Enabled || !config.CleanupEnabled) return;
         lock (_gate)
         {
             try
@@ -50,10 +61,11 @@ public sealed class CoverCacheJanitor
                 _lastCheck = DateTimeOffset.UtcNow;
 
                 DeleteTempFiles();
-                if (config.RemoveLegacy) DeleteLegacy();
+                if (config.RemoveLegacy && _cleanupLegacy) DeleteLegacy();
                 if (!Directory.Exists(_dir)) return;
 
                 var files = Directory.EnumerateFiles(_dir, "*.png", SearchOption.TopDirectoryOnly)
+                    .Where(path => CoverCacheLocation.IsManagedCoverFile(Path.GetFileName(path)))
                     .Select(CreateEntry)
                     .Where(e => e is not null)
                     .Select(e => e!)
@@ -102,6 +114,7 @@ public sealed class CoverCacheJanitor
         var cutoff = DateTime.UtcNow.AddMinutes(-10);
         foreach (string path in Directory.EnumerateFiles(_dir, "*.tmp", SearchOption.TopDirectoryOnly))
         {
+            if (!CoverCacheLocation.IsManagedTempFile(Path.GetFileName(path))) continue;
             try
             {
                 var info = new FileInfo(path);

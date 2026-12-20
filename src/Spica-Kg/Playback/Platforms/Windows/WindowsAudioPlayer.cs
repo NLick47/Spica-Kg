@@ -2,10 +2,6 @@ using System;
 
 namespace SpicaKg.Playback;
 
-// Windows 原生播放器：Media Foundation Media Engine 负责网络流加载、解码与音频输出。
-// 这里只维护 IAudioPlayer 的播放/定位状态机，与 MacAudioPlayer 的行为约定保持一致；
-// 平台互操作细节隔离在 MediaFoundationInterop 中。
-// 与 PlaybackClock/AppStore 一样是 UI 线程对象，不跨线程并发调用。
 public sealed unsafe class WindowsAudioPlayer : IAudioPlayer
 {
     private nint _engine;

@@ -13,6 +13,7 @@
     <Compile Include="../../src/Spica-Kg/Backend/Kugou/KugouClientProfile.cs" Link="KugouClientProfile.cs" />
     <Compile Include="../../src/Spica-Kg/Backend/Kugou/KugouProtocol.cs" Link="KugouProtocol.cs" />
     <Compile Include="../../src/Spica-Kg/Backend/Kugou/KugouWireSession.cs" Link="KugouWireSession.cs" />
+    <Compile Include="../../src/Spica-Kg/Backend/CoverCacheLocation.cs" Link="CoverCacheLocation.cs" />
     <Compile Include="../../src/Spica-Kg/Backend/Kugou/CoverCacheOptions.cs" Link="CoverCacheOptions.cs" />
     <Compile Include="../../src/Spica-Kg/Backend/Kugou/CoverCacheJanitor.cs" Link="CoverCacheJanitor.cs" />
     <Compile Include="../../src/Spica-Kg/Backend/Kugou/KugouMusicBackend.cs" Link="KugouMusicBackend.cs" />

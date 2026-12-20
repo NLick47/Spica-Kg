@@ -261,10 +261,14 @@ internal static class Program
 
     private static void PlayUrlSpecs()
     {
+        Check(QualityTier.Normalize("best") == QualityTier.HiRes && QualityTier.Label("best") == "Hi-Res",
+            "旧最高音质选项映射回 Hi-Res");
+        string[] hiResChain = KugouMusicBackend.QualityFallbackChain(QualityTier.HiRes);
+        Check(hiResChain.Length == 4 && hiResChain[0] == "high" && hiResChain[1] == "flac"
+            && hiResChain[2] == "320" && hiResChain[3] == "128", "Hi-Res 按歌曲逐级回退到可用档位");
         var song = new Song("998877", "Song", "Artist", "Album", 200, "", "FLAC", "", "", 0, false,
             "ABCDEF", "12345", "998877", "");
 
-        // Guest legacy route stays isolated with its old explicit clientver/version.
         var guest = KugouMusicBackend.GuestPlayUrlSpec(song, "128");
         Equal(guest.Method, "GET", "guest play url method");
         Equal(guest.Base, KugouClientProfile.Gateway, "guest play url base");
@@ -290,7 +294,6 @@ internal static class Program
             && guestInvalidIds.Params.Contains(("album_audio_id", "0")),
             "guest play url invalid ids become 0");
 
-        // Signed-in Android tracker route.
         var signed = KugouMusicBackend.SignedPlayUrlSpec(song, "flac");
         Equal(signed.Method, "GET", "signed play url method");
         Equal(signed.Base, KugouClientProfile.Gateway, "signed play url base");

@@ -9,7 +9,7 @@ using SpicaKg.Backend.Kugou;
 
 namespace SpicaKg.Backend.Fixture;
 
-public sealed class FixtureMusicBackend : IMusicBackend, IDisposable
+public sealed class FixtureMusicBackend : IMusicBackend, ICoverCacheControl, IDisposable
 {
     private readonly SnapshotData _data;
     private readonly string _dataDir;
@@ -21,8 +21,23 @@ public sealed class FixtureMusicBackend : IMusicBackend, IDisposable
     private int _nextPlaylist;
     private int _fmCalls;
     private int _likedGeneration;
+    private bool _coverCacheEnabled = true;
+    private int _coverCacheLimitMB = CoverCacheOptions.DefaultMaxMB;
 
     public string Name => "真实快照回放";
+    public bool CoverCacheEnabled => _coverCacheEnabled;
+    public int CoverCacheLimitMB => _coverCacheLimitMB;
+
+    public bool SetCoverCache(bool enabled, int maxMB)
+    {
+        _coverCacheEnabled = enabled;
+        _coverCacheLimitMB = Math.Clamp(maxMB, CoverCacheOptions.MinMaxMB, CoverCacheOptions.MaxMaxMB);
+        if (!enabled) ClearCoverCache();
+        return true;
+    }
+
+    public int ClearCoverCache()
+        => CoverCacheLocation.ClearManagedFiles(CoverCacheLocation.DefaultDirectory);
 
     public FixtureMusicBackend(SnapshotData data, string dataDir, int latencyMs = 350)
     {

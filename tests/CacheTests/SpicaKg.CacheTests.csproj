@@ -7,7 +7,15 @@
     <IsAotCompatible>false</IsAotCompatible>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../../src/Spica-Kg/Backend/CoverCacheLocation.cs" Link="CoverCacheLocation.cs" />
     <Compile Include="../../src/Spica-Kg/Backend/Kugou/CoverCacheOptions.cs" Link="CoverCacheOptions.cs" />
     <Compile Include="../../src/Spica-Kg/Backend/Kugou/CoverCacheJanitor.cs" Link="CoverCacheJanitor.cs" />
+    <Compile Include="../../src/Spica-Kg/UI/CoverRole.cs" Link="CoverRole.cs" />
+    <Compile Include="../../src/Spica-Kg/UI/ViewAssets.cs" Link="ViewAssets.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../SpicaUI/src/Spica.Abstractions/Spica.Abstractions.csproj" />
+    <ProjectReference Include="../../SpicaUI/src/Spica.Runtime/Spica.Runtime.csproj" />
+    <ProjectReference Include="../../SpicaUI/src/Spica.Render/Spica.Render.csproj" />
   </ItemGroup>
 </Project>

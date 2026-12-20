@@ -5,10 +5,8 @@ using Spica.Runtime;
 
 namespace SpicaKg.UI;
 
-// 主题切换撕裂过渡：从点击位置起裂，一道锯齿光缝把旧画面撕开露出新主题，随后扩张成冲击波吞没全屏
 internal sealed class RiftThemeTransition : IFrameTransition
 {
-    // 三个阶段：起裂（细缝冲出）、撕开（裂口变宽、分叉闪现）、冲击波吞没；结束后残留闪电再慢慢消散
     internal const float CrackEnd = 0.20f;
     internal const float TearEnd = 0.62f;
     internal const float LingerRatio = 1.25f;
@@ -135,7 +133,6 @@ internal sealed class RiftThemeTransition : IFrameTransition
         }
         else
         {
-            // 未指定方向时默认朝视口中心撕开
             float dx = viewport.W * 0.5f - _originX;
             float dy = viewport.H * 0.5f - _originY;
             float len = MathF.Sqrt(dx * dx + dy * dy);
@@ -177,7 +174,6 @@ internal sealed class RiftThemeTransition : IFrameTransition
         bool mainDone = t >= 1f;
         if (mainDone)
         {
-            // 主撕裂结束即可释放旧画面快照，只留残电层继续消散
             if (_snapshot.Valid) _snapshot.Release();
             t = 1f;
         }
@@ -198,7 +194,6 @@ internal sealed class RiftThemeTransition : IFrameTransition
         DrawLights(renderer, t, tailT, elapsed, extent, accent, light, hasShape, mainDone);
     }
 
-    // 裂口半长、半宽与超椭圆指数：先拉成细长尖梭，再撕宽，最后撑圆
     internal static void Shape(float t, float extent,
         out float halfLength, out float halfWidth, out float exponent)
     {
@@ -240,7 +235,6 @@ internal sealed class RiftThemeTransition : IFrameTransition
         exponent = 1.90f + 0.10f * s;
     }
 
-    // 起手瞬间旧画面被压进 1.5% 再回弹，只缩快照不动布局
     internal static float Zoom(float t)
     {
         const float PulseEnd = 0.24f;
@@ -385,7 +379,6 @@ internal sealed class RiftThemeTransition : IFrameTransition
             _nx[i] = nx;
             _ny[i] = ny;
         }
-        // 沿外法线只向外拉毛刺，裂口不会自交；靠近触点时按半径限幅
         for (int i = 0; i < Slices; i++)
         {
             float rx = _bx[i] - _originX;
@@ -447,7 +440,6 @@ internal sealed class RiftThemeTransition : IFrameTransition
             return;
         }
 
-        // 旧画面只画裂口外侧：边界点与沿径向推远的外圈点连成扇环，盖住整个视口
         float outerSpan = w + h + 2f;
         int vc = 0, ic = 0;
         for (int i = 0; i < Slices; i++)
@@ -772,7 +764,6 @@ internal sealed class RiftThemeTransition : IFrameTransition
         return MathF.Exp(-(x - Attack) * 34f);
     }
 
-    // 残电层：几道带分叉的主角闪电 + 一片细小电弧和火星；主角闪电会复闪并带电流脉冲，消散时从末梢烧尽、主干碎裂
     private void BuildBolts(float w, float h)
     {
         _bolts = 0;

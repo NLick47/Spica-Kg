@@ -7,8 +7,6 @@ using System.Threading;
 
 namespace SpicaKg.Playback;
 
-// macOS 系统媒体控制：同步「正在播放」到控制中心/锁屏，并接收媒体键与远程控制命令。
-// 互操作只封装 MediaPlayer 框架的 ObjC 调用，状态比较与命令派发留在托管层。
 internal sealed unsafe class MacNowPlayingSession : IMediaSession
 {
     private const string MediaPlayerFramework = "/System/Library/Frameworks/MediaPlayer.framework/MediaPlayer";

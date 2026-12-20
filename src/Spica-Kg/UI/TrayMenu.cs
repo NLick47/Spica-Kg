@@ -10,8 +10,6 @@ using SpicaKg.App;
 
 namespace SpicaKg.UI;
 
-// 自绘托盘面板：随封面染色的深浅色浮层卡片，包含封面/歌曲信息、可拖动进度条、
-// 紧凑播放控制与带开关的菜单项。
 internal sealed class TrayMenu : ISatelliteApp
 {
     public const int WindowWidth = 372;
@@ -171,7 +169,6 @@ internal sealed class TrayMenu : ISatelliteApp
         int width = Math.Max(1, (int)MathF.Round(WindowWidth * scale));
         int height = Math.Max(1, (int)MathF.Round(WindowHeight * scale));
         int margin = (int)MathF.Round(10f * scale);
-        // 右对齐到托盘图标/光标附近，弹出在任务栏上方
         int x = _openX - width + (int)MathF.Round(30f * scale);
         int y = _openY - height - (int)MathF.Round(8f * scale);
 

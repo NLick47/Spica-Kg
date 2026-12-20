@@ -65,8 +65,6 @@ internal static class SpicaKgTheme
     }
 
     
-    // 桌面歌词：以下为「标准」档（28px）的基准度量，其余档位按字号等比换算；
-    // 控件胶囊、解锁按钮不随字号缩放，窗口高度会为下一句译文与胶囊预留空间。
     public static class DesktopLyric
     {
         public const float BaseSize = 28f;
@@ -340,8 +338,6 @@ internal static class SpicaKgTheme
         };
 
         
-        // 亮色画布/面板/卡片都落在高亮度区间，(245,245,247) 在它们上面几乎看不出悬停；
-        // 取介于 Surface2 与 Surface3 之间的叠色，让侧栏、表格行、卡片和弹层的悬停反馈都可见。
         Color hoverBg = scheme == ColorScheme.Light ? new Color(230, 233, 240) : c.Surface2;
 
         var tokens = new ThemeTokens
@@ -530,15 +526,12 @@ internal static class SpicaKgTheme
                     Border = Color.Transparent, BorderWidth = 0f, Radius = 12f, Padding = 0f,
                 }),
             Icon = Look.Of(c.TextDim, hover: c.Text, selected: c.Accent),
-            // 选中态只做颜色/底色/图标强调，不切换字重：小字号在 100%/125% 缩放下
-            // 常规体切粗体会出现明显的字形跳变，且 Windows 微软雅黑粗体偏重
             Label = Look.Of(Text(c.TextDim, 13f),
                 hover: Text(c.Text, 13f),
                 selected: Text(c.Text, 13f)),
             Marker = Look.Of(Color.Transparent, selected: c.Accent),
         });
 
-        // 歌曲行铺在画布上，亮色下需要比通用悬停再深一档才看得出整行高亮。
         Color rowHoverBg = light ? new Color(220, 223, 231) : hoverBg;
         s.SetRow(V.Row, new RowStyle
         {
@@ -565,16 +558,34 @@ internal static class SpicaKgTheme
             Accent = Look.Of(c.Success),
         };
 
+        Color pillTrackTop = light ? new Color(232, 236, 244) : new Color(37, 37, 42);
+        Color pillTrackBottom = light ? new Color(239, 242, 248) : new Color(45, 45, 51);
+        Color pillThumbTop = light ? Color.White : new Color(80, 89, 110);
+        Color pillThumbBottom = light ? new Color(245, 249, 255) : new Color(59, 66, 84);
         s.SetSegmented(V.Pill, new SegmentedStyle
         {
-            Track = Look.Of(Box(c.Surface2, c.Border, 1f, 14f)),
-            
-            Thumb = Look.Of(light ? Box(c.Surface, c.Line, 1f, 11f) : Box(c.Surface3, Color.Transparent, 0f, 11f)),
-            Hover = Look.Of(Box(c.Surface3, Color.Transparent, 0f, 11f)),
-            Label = Look.Of(Text(c.TextDim, 12f),
-                hover: Text(c.Text, 12f),
-                selected: Text(c.Text, 12f, bold: true)),
-            Shadow = Color.Transparent,
+            Track = Look.Of(new BoxStyle
+            {
+                Gradient = Gradient.Vertical(pillTrackTop, pillTrackBottom),
+                Border = light ? new Color(213, 220, 233) : new Color(255, 255, 255, 20),
+                BorderWidth = 1f,
+                Radius = 14f,
+                Padding = 0f,
+            }),
+            Thumb = Look.Of(new BoxStyle
+            {
+                Gradient = Gradient.Vertical(pillThumbTop, pillThumbBottom),
+                Border = light ? new Color(0, 122, 255, 42) : new Color(112, 168, 255, 96),
+                BorderWidth = 1f,
+                Radius = 11f,
+                Padding = 0f,
+            }),
+            Hover = Look.Of(Box(light ? new Color(255, 255, 255, 120) : new Color(255, 255, 255, 24),
+                Color.Transparent, 0f, 11f)),
+            Label = Look.Of(Text(c.TextDim, 13f),
+                hover: Text(c.Text, 13f),
+                selected: Text(light ? Color.Lerp(c.Accent, c.Text, 0.18f) : Color.White, 13f, bold: true)),
+            Shadow = light ? new Color(20, 46, 96, 34) : new Color(0, 0, 0, 96),
         });
 
         return s;

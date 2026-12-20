@@ -35,6 +35,7 @@ internal sealed partial class SpicaKgApp : IHostedApp
     private readonly float _autoplaySeek;
     private readonly string _uiText;
     private readonly bool _forceEmptyState = Environment.GetEnvironmentVariable("SPICA_KG_EMPTY_STATE") is not null;
+    private readonly bool _updaterAllowed;
     private SnapshotData? _snapshot;
 
     private HostServices? _services;
@@ -44,15 +45,20 @@ internal sealed partial class SpicaKgApp : IHostedApp
     private DesktopLyrics? _lyrics;
     private AppUpdateChecker? _updater;
     private IAudioPlayer? _audio;
+    private IMusicBackend? _musicBackend;
     private RiftThemeTransition? _pendingTransition;
     private int _wakeFlag;
     private bool _startupApplied;
     private bool _updateErrorLogged;
+    private bool _updaterStarted;
 
     public SpicaKgApp()
     {
         
         _uiText = SpicaGlyphs.All;
+        _updaterAllowed = !_headless && (!_fixture
+            || Environment.GetEnvironmentVariable("SPICA_KG_UPDATE_FEED") is not null
+            || Environment.GetEnvironmentVariable("SPICA_KG_UPDATE_CURRENT") is not null);
 
         DarkTheme = SpicaKgTheme.Create(ColorScheme.Dark);
         LightTheme = SpicaKgTheme.Create(ColorScheme.Light);
@@ -129,6 +135,7 @@ internal sealed partial class SpicaKgApp : IHostedApp
         
         _assets = ViewAssets.Load(services.ImageStore);
         IMusicBackend musicBackend = CreateBackend();
+        _musicBackend = musicBackend;
         
         ISessionStore sessions = _headless || _fixture
             ? new MemorySessionStore(_fixture && Environment.GetEnvironmentVariable("SPICA_KG_SIGNED_IN") is not null
@@ -151,9 +158,7 @@ internal sealed partial class SpicaKgApp : IHostedApp
         _store.Start();
         _updater = new AppUpdateChecker();
         _view = new SpicaKgView(_store, _assets, _headless, RequestThemeRift, _updater);
-        bool updaterOverride = Environment.GetEnvironmentVariable("SPICA_KG_UPDATE_FEED") is not null
-            || Environment.GetEnvironmentVariable("SPICA_KG_UPDATE_CURRENT") is not null;
-        if (!_headless && (!_fixture || updaterOverride)) _updater.Start();
+        EnsureUpdateCheck();
 
         
         _lyrics = new DesktopLyrics(_store);
@@ -162,8 +167,6 @@ internal sealed partial class SpicaKgApp : IHostedApp
     }
 
     
-    // 字体配方：字号梯度、回退链、粗体回退由框架按主题给默认实现；
-    // 逻辑字号到物理像素的 DPI 换算也在框架内完成。
     public FontSession BuildFonts(in FontRecipeContext recipe)
         => recipe.BuildDefault(SpicaKgTheme.Type);
 
@@ -171,6 +174,7 @@ internal sealed partial class SpicaKgApp : IHostedApp
     {
         UpdateTray();
         DrainMediaCommands();
+        EnsureUpdateCheck();
 
         if (Volatile.Read(ref _wakeFlag) == 1)
         {
@@ -216,7 +220,6 @@ internal sealed partial class SpicaKgApp : IHostedApp
         }
         catch (Exception ex)
         {
-            // 单帧状态更新失败只记录一次，避免输入/网络异常直接终止主循环
             if (!_updateErrorLogged)
             {
                 _updateErrorLogged = true;
@@ -243,7 +246,6 @@ internal sealed partial class SpicaKgApp : IHostedApp
 
     public void Draw(ref Ui ui) => _view.Draw(ref ui);
 
-    // 第二个实例启动时通过单实例管道回调到这里，统一切回主线程显示主窗口。
     internal void RequestShowFromSecondInstance() => PostTray(ShowMainWindow);
 
     public IFrameTransition? TakeTransitionRequest()
@@ -251,6 +253,13 @@ internal sealed partial class SpicaKgApp : IHostedApp
         var transition = _pendingTransition;
         _pendingTransition = null;
         return transition;
+    }
+
+    private void EnsureUpdateCheck()
+    {
+        if (_updaterStarted || _updater is null || !_updaterAllowed || !_store.CheckUpdates) return;
+        _updaterStarted = true;
+        _updater.Start();
     }
 
     private void RequestThemeRift(float seconds, float originX, float originY,
@@ -268,6 +277,8 @@ internal sealed partial class SpicaKgApp : IHostedApp
         _lyricsWindow?.Dispose();
         _lyricsWindow = null;
         _store.Flush(force: true);
+        (_musicBackend as IDisposable)?.Dispose();
+        _musicBackend = null;
         _updater?.Dispose();
         _audio?.Dispose();
         _pendingTransition?.Dispose();

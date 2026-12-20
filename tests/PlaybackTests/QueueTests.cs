@@ -158,6 +158,23 @@ internal static partial class Program
             store.Prev();
             Check(CurrentId(store) == "s1", "新上下文上一曲回到新列表上一首");
         }
+
+        {
+            var backend = new FakeBackend();
+            backend.UseSongs(MakeSongs(3));
+            var store = NewStore(backend, new ScriptedAudioPlayer());
+            var player = store.Player!;
+            int[] results = [player.IndexOf("s2"), player.IndexOf("s0"), player.IndexOf("s1")];
+            store.PlayFrom(results, 1, "搜索");
+            Check(CurrentId(store) == "s0" && player.ContextLabel == "搜索",
+                "搜索结果作为独立播放上下文");
+            store.Next();
+            Check(CurrentId(store) == "s1", "搜索结果下一首按搜索列表顺序");
+            store.Prev();
+            Check(CurrentId(store) == "s0", "搜索歌曲上一曲回到刚播放的搜索歌");
+            store.Prev();
+            Check(CurrentId(store) == "s2", "搜索列表首曲上一曲回绕到末首");
+        }
     }
 
     private static void QueueOrderTests()
@@ -879,11 +896,17 @@ internal static partial class Program
             Check(!player.IsTemporary && CurrentId(store) == "s2",
                 "临时点播结束后恢复上下文下一首");
             store.Prev();
-            Check(CurrentId(store) == "s1", "临时点播不进入上下文导航历史");
+            Check(CurrentId(store) == "x", "临时点播进入上一曲历史");
+            store.Prev();
+            Check(CurrentId(store) == "s1", "临时点播上一曲回到被打断的歌曲");
+            store.Next();
+            Check(CurrentId(store) == "x", "从被打断的歌曲下一曲回到临时点播");
+            store.Next();
+            Check(CurrentId(store) == "s2", "临时点播之后下一曲继续原上下文");
 
             store.PlayTemporary(extra);
             store.Prev();
-            Check(CurrentId(store) == "s1" && !player.IsTemporary,
+            Check(CurrentId(store) == "s2" && !player.IsTemporary,
                 "临时点播中上一曲回到被打断的歌曲");
         }
 

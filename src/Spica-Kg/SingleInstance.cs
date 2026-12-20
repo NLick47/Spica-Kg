@@ -7,8 +7,6 @@ using System.Threading;
 
 namespace SpicaKg;
 
-// 防止重复启动：首个实例持有命名互斥量并监听命名管道，
-// 后续实例发现互斥量已被占用时通过管道通知已有实例显示主窗口，然后直接退出。
 internal sealed class SingleInstance : IDisposable
 {
     private const string MutexPrefix = "Spica-Kg.SingleInstance.";
@@ -48,7 +46,6 @@ internal sealed class SingleInstance : IDisposable
             }
             catch (AbandonedMutexException)
             {
-                // 上一个实例异常退出，互斥量已由系统释放，这里视为成功接管
                 acquired = true;
             }
 
@@ -65,7 +62,6 @@ internal sealed class SingleInstance : IDisposable
         }
         catch (Exception ex)
         {
-            // 单实例机制受系统限制无法建立时仍允许正常启动，避免整个应用打不开
             Console.Error.WriteLine("[single-instance] " + ex.Message);
             if (acquired && mutex is not null)
             {
@@ -115,7 +111,6 @@ internal sealed class SingleInstance : IDisposable
         }
         catch (TimeoutException)
         {
-            // 已有实例暂时没有监听管道（例如正在退出）时静默结束本次启动
         }
         catch (Exception ex)
         {

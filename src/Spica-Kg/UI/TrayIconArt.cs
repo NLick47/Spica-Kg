@@ -6,11 +6,6 @@ using StbImageSharp;
 
 namespace SpicaKg.UI;
 
-// 应用自绘的托盘图标：字形取自素材包里的单尺寸透明底 PNG，
-// 运行时按系统请求的 DPI 尺寸做面积重采样：
-// - macOS 菜单栏输出黑色 + alpha 模板图（系统自动适配深浅色菜单栏）；
-// - Windows 托盘输出固定强调色（素材包 accent 配色）的 RGBA 图标，深浅色任务栏通用；
-// - Windows 通知使用完整应用图标，避免系统通知回退成通用提示图标。
 internal static class TrayIconArt
 {
     private const int SourceImageSize = 256;
@@ -18,7 +13,6 @@ internal static class TrayIconArt
     private const string GlyphResourceName = "SpicaKg.Assets.Icons.tray-glyph.png";
     private const string AppIconResourceName = "SpicaKg.Assets.Icons.app-512.png";
 
-    // 素材包 accent 配色：#A9AEFF
     private static readonly Color Accent = new(169, 174, 255);
 
     private static readonly byte[] GlyphAlpha;
@@ -30,7 +24,6 @@ internal static class TrayIconArt
         (GlyphAlpha, GlyphGrid) = LoadGlyphAlpha();
     }
 
-    // 通知图标：完整应用图标按目标尺寸面积重采样成 RGBA（仅在真正显示通知时按需加载）。
     public static TrayIconImage RenderAppIcon(int size)
     {
         size = Math.Clamp(size, 24, 256);
@@ -44,7 +37,6 @@ internal static class TrayIconArt
         return OperatingSystem.IsMacOS() ? RenderLogo(size) : RenderBadge(size);
     }
 
-    // macOS 菜单栏模板图：黑色 + alpha，AppKit 以模板方式渲染后自动适配深浅色菜单栏。
     public static TrayIconImage RenderLogo(int size)
     {
         size = Math.Clamp(size, 12, 256);
@@ -70,7 +62,6 @@ internal static class TrayIconArt
         return new TrayIconImage(size, size, pixels);
     }
 
-    // 将裁掉透明边距后的 alpha 掩码按面积重采样到目标像素尺寸：缩小时不丢细节，放大时保持平滑边缘。
     private static byte[] RenderAlpha(int size)
     {
         var output = new byte[size * size];
@@ -174,8 +165,6 @@ internal static class TrayIconArt
     {
         byte[] data = LoadRgba(GlyphResourceName, SourceImageSize);
 
-        // 素材包 PNG 四周留有透明边距，在 17pt 菜单栏里会显得偏小；这里按 alpha 紧包围盒裁成正方形再缩放，
-        // 让字形填满系统给定的图标画布，同时保持素材包原始比例。
         int minX = SourceImageSize, minY = SourceImageSize, maxX = -1, maxY = -1;
         for (int y = 0; y < SourceImageSize; y++)
         {

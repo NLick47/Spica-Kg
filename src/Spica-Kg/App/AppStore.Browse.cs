@@ -225,7 +225,6 @@ public sealed partial class AppStore
                 if (!IsCurrent(player, request, _artistRequest)) return;
                 player.SetArtistDetail(detail);
                 player.ArtistLoading = false;
-                // 专辑封面按可见卡片延迟请求普通尺寸文件，这里只预取歌手头像
                 if (detail.Artist.Avatar.Length > 0) RequestCover(detail.Artist.Avatar, CoverSlot.Large);
             };
         }, ex =>

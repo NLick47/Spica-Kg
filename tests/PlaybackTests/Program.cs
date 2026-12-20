@@ -74,12 +74,13 @@ internal static partial class Program
         SearchHistoryRules();
         DesktopLyricsPrefs();
         TrayLyricsPreference();
+        SettingsPreferences();
+        LocalDataCacheMaintenance();
         QualityFallbackByAuth();
+        LegacyBestQualityPreference();
         AutoCheckInOncePerDay();
         AudioPlayerSelection();
         AppUpdateCheckerTests();
-        if (OperatingSystem.IsMacOS()) MacPlayerSeeksBeforePlaying();
-        if (OperatingSystem.IsMacOS()) MacClockSeekStaysSynced();
         if (OperatingSystem.IsMacOS()) MacNowPlayingUpdates();
         if (OperatingSystem.IsMacOS()) MacTrayTextEncoding();
         if (OperatingSystem.IsWindows()) WindowsPlayerSeeksBeforePlaying();

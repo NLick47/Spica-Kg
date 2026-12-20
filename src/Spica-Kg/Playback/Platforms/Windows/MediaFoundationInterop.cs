@@ -5,9 +5,6 @@ using System.Threading;
 
 namespace SpicaKg.Playback;
 
-// Windows Media Foundation Media Engine 的最小原生互操作层。
-// 只封装平台 API（COM vtable + 少量 P/Invoke），播放状态机留在 WindowsAudioPlayer，
-// 后续替换/升级底层实现时不影响上层播放逻辑。
 internal static unsafe class MediaFoundationInterop
 {
     public const uint AudioOnlyFlag = 0x1;
@@ -35,7 +32,6 @@ internal static unsafe class MediaFoundationInterop
 
     private static readonly nint* NotifyVtable = CreateNotifyVtable();
 
-    // ---- 进程级运行时 ----
 
     public static void AcquireRuntime()
     {
@@ -83,7 +79,6 @@ internal static unsafe class MediaFoundationInterop
         }
     }
 
-    // ---- 引擎与回调 ----
 
     public static nint CreateEngine(nint notify)
     {
@@ -171,7 +166,6 @@ internal static unsafe class MediaFoundationInterop
         release(instance);
     }
 
-    // ---- IMFMediaEngineNotify 最小实现（忽略事件，状态由 Pump 轮询） ----
 
     public static nint CreateNotify()
     {
@@ -226,12 +220,10 @@ internal static unsafe class MediaFoundationInterop
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
     private static int NotifyEvent(nint self, uint eventId, nuint param1, uint param2) => 0;
 
-    // ---- 属性 / 平台调用 ----
 
     private static int SetUnknown(nint attributes, in Guid key, nint value)
     {
         nint* vtbl = *(nint**)attributes;
-        // IMFAttributes::SetUnknown 在 IUnknown 之后第 25 个方法，vtable 槽位 27。
         var setUnknown = (delegate* unmanaged[Stdcall]<nint, Guid*, nint, int>)vtbl[27];
         Guid id = key;
         return setUnknown(attributes, &id, value);
@@ -240,7 +232,6 @@ internal static unsafe class MediaFoundationInterop
     private static int SetUInt32(nint attributes, in Guid key, uint value)
     {
         nint* vtbl = *(nint**)attributes;
-        // IMFAttributes::SetUINT32 在 IUnknown 之后第 19 个方法，vtable 槽位 21。
         var setUInt32 = (delegate* unmanaged[Stdcall]<nint, Guid*, uint, int>)vtbl[21];
         Guid id = key;
         return setUInt32(attributes, &id, value);
@@ -292,7 +283,6 @@ internal unsafe struct IMFMediaErrorVtbl
     public delegate* unmanaged[Stdcall]<nint, int, int> SetExtendedErrorCode;
 }
 
-// 与 mfmediaengine.h 的 IMFMediaEngineVtbl 顺序一一对应。
 [StructLayout(LayoutKind.Sequential)]
 internal unsafe struct IMFMediaEngineVtbl
 {

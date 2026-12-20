@@ -13,9 +13,13 @@ public sealed class CoverCacheOptions
     public const string ModeStartup = "startup";
     public const string ModeOff = "off";
 
+    public const int DefaultMaxMB = 512;
+    public const int MinMaxMB = 64;
+    public const int MaxMaxMB = 2048;
     
+    public bool Enabled { get; set; } = true;
     public string Cleanup { get; set; } = ModeAuto;
-    public int MaxMB { get; set; } = 512;
+    public int MaxMB { get; set; } = DefaultMaxMB;
     public int KeepMB { get; set; } = 384;
     public int MaxFiles { get; set; } = 3000;
     public int KeepFiles { get; set; } = 2400;
@@ -41,6 +45,7 @@ public sealed class CoverCacheOptions
                 var stored = JsonSerializer.Deserialize(File.ReadAllText(file), SpicaConfigJsonContext.Default.AppConfig);
                 if (stored?.CoverCache is { } section)
                 {
+                    options.Enabled = section.Enabled ?? options.Enabled;
                     options.Cleanup = section.Cleanup ?? options.Cleanup;
                     options.MaxMB = section.MaxMB ?? options.MaxMB;
                     options.KeepMB = section.KeepMB ?? options.KeepMB;
@@ -63,8 +68,52 @@ public sealed class CoverCacheOptions
         return options;
     }
 
+    public void ApplyLimit(int maxMB)
+    {
+        MaxMB = Math.Clamp(maxMB, MinMaxMB, MaxMaxMB);
+        KeepMB = Math.Max(1, MaxMB * 3 / 4);
+        MaxFiles = Math.Max(500, MaxMB * 8);
+        KeepFiles = Math.Max(1, MaxFiles * 3 / 4);
+    }
+
+    public bool Save(string? path = null)
+    {
+        string file = path ?? DefaultConfigPath();
+        try
+        {
+            string? dir = Path.GetDirectoryName(file);
+            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+            var config = new AppConfig
+            {
+                CoverCache = new CoverCacheConfig
+                {
+                    Enabled = Enabled,
+                    Cleanup = Cleanup,
+                    MaxMB = MaxMB,
+                    KeepMB = KeepMB,
+                    MaxFiles = MaxFiles,
+                    KeepFiles = KeepFiles,
+                    TtlDays = TtlDays,
+                    RecentProtectDays = RecentProtectDays,
+                    RemoveLegacy = RemoveLegacy,
+                    Verbose = Verbose,
+                },
+            };
+            string temp = file + ".tmp";
+            File.WriteAllText(temp, JsonSerializer.Serialize(config, SpicaConfigJsonContext.Default.AppConfig));
+            File.Move(temp, file, overwrite: true);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"[Config] save failed ({file}): {ex.Message}");
+            return false;
+        }
+    }
+
     private static void ApplyEnvironment(CoverCacheOptions o)
     {
+        o.Enabled = EnvBool("SPICA_KG_COVER_CACHE_ENABLED") ?? o.Enabled;
         o.Cleanup = Env("SPICA_KG_COVER_CACHE_CLEANUP") ?? o.Cleanup;
         o.MaxMB = EnvInt("SPICA_KG_COVER_CACHE_MAX_MB") ?? o.MaxMB;
         o.KeepMB = EnvInt("SPICA_KG_COVER_CACHE_KEEP_MB") ?? o.KeepMB;
@@ -103,7 +152,7 @@ public sealed class CoverCacheOptions
         Cleanup = string.IsNullOrWhiteSpace(Cleanup) ? ModeAuto : Cleanup.Trim().ToLowerInvariant();
         if (Cleanup is not (ModeAuto or ModeStartup or ModeOff)) Cleanup = ModeAuto;
 
-        MaxMB = Math.Max(1, MaxMB);
+        MaxMB = Math.Clamp(MaxMB, MinMaxMB, MaxMaxMB);
         KeepMB = Math.Max(1, KeepMB);
         if (KeepMB > MaxMB) KeepMB = MaxMB;
 
@@ -124,6 +173,7 @@ public sealed class AppConfig
 
 public sealed class CoverCacheConfig
 {
+    public bool? Enabled { get; set; }
     public string? Cleanup { get; set; }
     public int? MaxMB { get; set; }
     public int? KeepMB { get; set; }
@@ -136,7 +186,7 @@ public sealed class CoverCacheConfig
 }
 
 [JsonSerializable(typeof(AppConfig))]
-[JsonSourceGenerationOptions(PropertyNameCaseInsensitive = true, WriteIndented = true)]
+[JsonSourceGenerationOptions(PropertyNameCaseInsensitive = true, PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, WriteIndented = true)]
 internal partial class SpicaConfigJsonContext : JsonSerializerContext
 {
 }

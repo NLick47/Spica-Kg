@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.Globalization;
+using System.IO;
 using System.Net;
 using System.Net.Http;
 using System.Reflection;
@@ -10,23 +11,29 @@ using System.Threading.Tasks;
 
 namespace SpicaKg.App;
 
-// 启动时检查 GitHub Releases：有新版本时只记录版本与发布页地址，
-// 主界面图标点击后在系统浏览器打开下载页，不下载、不缓存、不自动安装。
+public enum UpdateCheckState { Idle, Checking, UpToDate, UpdateAvailable, Failed }
+
 internal sealed class AppUpdateChecker : IDisposable
 {
     private const string RepoLatestUrl = "https://api.github.com/repos/NLick47/Spica-Kg/releases/latest";
     private const string ReleasesPageUrl = "https://github.com/NLick47/Spica-Kg/releases/latest";
+    private const string ProjectPageUrl = "https://github.com/NLick47/Spica-Kg";
 
     private readonly object _gate = new();
     private readonly HttpClient _http;
     private readonly bool _ownsHttp;
     private readonly string _feedUrl;
     private readonly Version? _currentVersion;
+    private readonly Version? _fallbackVersion;
+    private readonly string _displayVersion;
     private readonly CancellationTokenSource _lifetime = new();
+    private readonly bool _updatesAllowed;
     private readonly bool _enabled;
 
     private string? _versionText;
     private string? _releaseUrl;
+    private string? _lastError;
+    private UpdateCheckState _state = UpdateCheckState.Idle;
     private bool _started;
     private bool _disposed;
 
@@ -34,6 +41,20 @@ internal sealed class AppUpdateChecker : IDisposable
     {
         get { lock (_gate) return _versionText; }
     }
+
+    public UpdateCheckState State
+    {
+        get { lock (_gate) return _state; }
+    }
+
+    public string? ErrorMessage
+    {
+        get { lock (_gate) return _lastError; }
+    }
+
+    public string CurrentVersionText => _currentVersion is { } version
+        ? FormatVersion(version)
+        : _displayVersion;
 
     public AppUpdateChecker()
         : this(DetectCurrentVersion(), ResolveFeedUrl(), CreateHttpClient(), ownsHttp: true)
@@ -48,8 +69,11 @@ internal sealed class AppUpdateChecker : IDisposable
         _ownsHttp = http is null || ownsHttp;
         if (currentVersionText is not null && TryParseVersion(currentVersionText, out var parsed))
             _currentVersion = parsed;
-        _enabled = Environment.GetEnvironmentVariable("SPICA_KG_UPDATE") != "0"
-            && _currentVersion is not null;
+        _displayVersion = DetectDisplayVersion();
+        if (TryParseVersion(_displayVersion, out var fallback))
+            _fallbackVersion = fallback;
+        _updatesAllowed = Environment.GetEnvironmentVariable("SPICA_KG_UPDATE") != "0";
+        _enabled = _updatesAllowed && _currentVersion is not null;
     }
 
     public void Start()
@@ -59,8 +83,29 @@ internal sealed class AppUpdateChecker : IDisposable
             if (_started || _disposed) return;
             _started = true;
             if (!_enabled) return;
+            _state = UpdateCheckState.Checking;
+            _lastError = null;
         }
-        _ = Task.Run(CheckAsync);
+        _ = Task.Run(() => CheckAsync(manual: false, _currentVersion));
+    }
+
+    public bool CheckNow()
+    {
+        Version? currentVersion = _currentVersion ?? _fallbackVersion;
+        lock (_gate)
+        {
+            if (_disposed || _state == UpdateCheckState.Checking) return false;
+            if (!_updatesAllowed || currentVersion is null)
+            {
+                _state = UpdateCheckState.Failed;
+                _lastError = "当前版本不支持检查更新";
+                return false;
+            }
+            _state = UpdateCheckState.Checking;
+            _lastError = null;
+        }
+        _ = Task.Run(() => CheckAsync(manual: true, currentVersion));
+        return true;
     }
 
     public string? OpenReleasePage()
@@ -79,6 +124,19 @@ internal sealed class AppUpdateChecker : IDisposable
         }
     }
 
+    public string? OpenProjectPage()
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo { FileName = ProjectPageUrl, UseShellExecute = true });
+            return null;
+        }
+        catch (Exception ex)
+        {
+            return "无法打开项目主页：" + ex.Message;
+        }
+    }
+
     public void Dispose()
     {
         lock (_gate)
@@ -91,8 +149,11 @@ internal sealed class AppUpdateChecker : IDisposable
         if (_ownsHttp) _http.Dispose();
     }
 
-    private async Task CheckAsync()
+    private async Task CheckAsync(bool manual, Version? currentVersion)
     {
+        UpdateCheckState result = UpdateCheckState.Failed;
+        string versionText = "";
+        string releaseUrl = "";
         try
         {
             using var request = new HttpRequestMessage(HttpMethod.Get, _feedUrl);
@@ -106,31 +167,60 @@ internal sealed class AppUpdateChecker : IDisposable
 
             await using var stream = await response.Content.ReadAsStreamAsync(timeout.Token).ConfigureAwait(false);
             using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: timeout.Token).ConfigureAwait(false);
-            if (doc.RootElement.ValueKind != JsonValueKind.Object) return;
+            if (doc.RootElement.ValueKind != JsonValueKind.Object)
+                throw new InvalidDataException("无效的更新信息");
 
             string tag = doc.RootElement.TryGetProperty("tag_name", out var tagElement)
                 && tagElement.ValueKind == JsonValueKind.String
                 ? tagElement.GetString() ?? ""
                 : "";
-            if (!TryParseVersion(tag, out var latest)) return;
-            if (_currentVersion is null || latest <= _currentVersion) return;
-
-            string releaseUrl = doc.RootElement.TryGetProperty("html_url", out var htmlElement)
-                && htmlElement.ValueKind == JsonValueKind.String
-                ? htmlElement.GetString() ?? ""
-                : "";
-            if (string.IsNullOrEmpty(releaseUrl)) releaseUrl = ReleasesPageUrl;
-
-            lock (_gate)
+            if (!TryParseVersion(tag, out var latest)) throw new InvalidDataException("无效的版本号");
+            if (currentVersion is null) throw new InvalidOperationException("当前版本未知");
+            if (latest <= currentVersion)
             {
-                if (_disposed) return;
-                _versionText = FormatVersion(latest);
-                _releaseUrl = releaseUrl;
+                result = UpdateCheckState.UpToDate;
+            }
+            else
+            {
+                string url = doc.RootElement.TryGetProperty("html_url", out var htmlElement)
+                    && htmlElement.ValueKind == JsonValueKind.String
+                    ? htmlElement.GetString() ?? ""
+                    : "";
+                if (string.IsNullOrEmpty(url)) url = ReleasesPageUrl;
+                versionText = FormatVersion(latest);
+                releaseUrl = url;
+                result = UpdateCheckState.UpdateAvailable;
             }
         }
         catch
         {
-            // 检查失败保持静默，不打扰使用，下次启动再试。
+            result = UpdateCheckState.Failed;
+        }
+
+        lock (_gate)
+        {
+            if (_disposed) return;
+            if (result == UpdateCheckState.UpdateAvailable)
+            {
+                _versionText = versionText;
+                _releaseUrl = releaseUrl;
+                _lastError = null;
+            }
+            else if (result == UpdateCheckState.UpToDate)
+            {
+                _versionText = null;
+                _releaseUrl = null;
+                _lastError = null;
+            }
+            else if (manual)
+            {
+                _lastError = "检查更新失败，请稍后重试";
+            }
+            else
+            {
+                result = UpdateCheckState.Idle;
+            }
+            _state = result;
         }
     }
 
@@ -179,13 +269,28 @@ internal sealed class AppUpdateChecker : IDisposable
             .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
         if (!string.IsNullOrEmpty(info))
         {
-            // 本地或 Debug 构建带源码版本后缀（+hash），不参与自动更新检查
             if (info.IndexOf('+') >= 0) return null;
             if (TryParseVersion(info, out _)) return info;
         }
         var assemblyVersion = typeof(AppUpdateChecker).Assembly.GetName().Version;
         return assemblyVersion is null
             ? null
+            : FormatVersion(new Version(assemblyVersion.Major, assemblyVersion.Minor, Math.Max(0, assemblyVersion.Build)));
+    }
+
+    private static string DetectDisplayVersion()
+    {
+        string? info = typeof(AppUpdateChecker).Assembly
+            .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+        if (!string.IsNullOrEmpty(info))
+        {
+            int plus = info.IndexOf('+');
+            string clean = plus >= 0 ? info[..plus] : info;
+            if (TryParseVersion(clean, out var parsed)) return FormatVersion(parsed);
+        }
+        var assemblyVersion = typeof(AppUpdateChecker).Assembly.GetName().Version;
+        return assemblyVersion is null
+            ? ""
             : FormatVersion(new Version(assemblyVersion.Major, assemblyVersion.Minor, Math.Max(0, assemblyVersion.Build)));
     }
 

@@ -2,7 +2,6 @@ using System;
 
 namespace SpicaKg.Playback;
 
-// 系统媒体控制（Windows SMTC / macOS Now Playing）共用的命令与快照模型。
 internal enum MediaCommandKind
 {
     Play,

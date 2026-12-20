@@ -5,7 +5,7 @@ using SpicaKg.Playback;
 
 namespace SpicaKg.App;
 
-public enum Page { Daily, Discover, RecommendedPlaylists, History, Playlists, Now, Search, Playlist, Album, Artist, Fm }
+public enum Page { Daily, Discover, RecommendedPlaylists, History, Playlists, Now, Search, Playlist, Album, Artist, Fm, Settings }
 public enum SearchKind { Song, Playlist, Album, Singer }
 public enum PlayMode { Loop, Single, Shuffle, Sequential }
 

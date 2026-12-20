@@ -12,6 +12,14 @@ public readonly record struct PlayUrlResult(string Url, string ActualQuality)
     public double SourceOffsetSeconds { get; init; }
 }
 
+public interface ICoverCacheControl
+{
+    bool CoverCacheEnabled { get; }
+    int CoverCacheLimitMB { get; }
+    bool SetCoverCache(bool enabled, int maxMB);
+    int ClearCoverCache();
+}
+
 public interface IMusicBackend
 {
     string Name { get; }
@@ -27,7 +35,6 @@ public interface IMusicBackend
 
     Task SignOutAsync(CancellationToken ct = default);
 
-    // 概念版每日签到：领取今日听歌 VIP（重复领取视为已完成）
     Task<DailyCheckInResult> CheckInAsync(CancellationToken ct = default);
 
     

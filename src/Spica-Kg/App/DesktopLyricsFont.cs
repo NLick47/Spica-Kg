@@ -2,7 +2,6 @@ using System;
 
 namespace SpicaKg.App;
 
-// 桌面歌词字号档位：四档离散取值，避免任意字号反复重烘字形把图集撑满
 public static class DesktopLyricsFont
 {
     public const float DefaultSize = 28f;

@@ -130,7 +130,6 @@ internal sealed partial class SpicaKgView
 
     private static readonly string[] DiscoverTrackLabels = ["01", "02", "03", "04", "05"];
 
-    // 亮色模式下按封面主色生成的标题色可能偏亮，必要时向深色文字收敛以保证可读性。
     private static Color ReadableLightInk(Color tint, Color ink, float mix, float maxLuminance)
     {
         Color result = Color.Lerp(tint, ink, mix);
@@ -338,7 +337,6 @@ internal sealed partial class SpicaKgView
         bool coverFading = ui.CrossFadeImage(DiscoverIdBase + 40, coverRect, cover, WidgetId.Hash(coverKey), 0.32f);
         if (!coverFading && cover is null)
         {
-            // 用不透明渐变盖住阴影中心，避免亮色模式下出现一块发灰的方形阴影。
             HeroView.DrawCoverPlaceholder(ref ui, coverRect, CoverRadius, bgA, bgB, light, dim, 44f);
         }
         if (coverSt.HoverT > 0.01f)

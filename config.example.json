@@ -1,5 +1,6 @@
 {
   "coverCache": {
+    "enabled": true,
     "cleanup": "auto",
     "maxMB": 512,
     "keepMB": 384,

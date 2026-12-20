@@ -33,7 +33,6 @@ public sealed partial class AppStore
         _checkInResult = _prefs.CheckInResult;
     }
 
-    // 应用保持打开跨天时也检查一次；真正执行由 TryStartDailyCheckIn 按天和账号去重
     private void CheckInTick()
     {
         if (!IsSignedIn) return;

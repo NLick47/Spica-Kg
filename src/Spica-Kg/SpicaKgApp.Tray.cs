@@ -12,13 +12,10 @@ namespace SpicaKg;
 
 internal sealed partial class SpicaKgApp
 {
-    // 菜单栏状态项文字预算（单位：半角宽度，中文按 2 计）
     private const int StatusMaxUnits = 22;
     private const int StatusEllipsisUnits = 2;
-    // 长歌词滚动时，让当前进度保持在窗口左侧约 2/3 处，留出后续歌词
     private const float StatusFollowUnits = 14f;
 
-    // 菜单栏文字统一用白色，只把已唱进度换成暖金色高亮，避免主题切换时出现难看或看不清的黑色
     private static readonly Color StatusBarTextColor = new(255, 255, 255);
     private static readonly Color StatusBarProgressColor = new(255, 221, 128);
 
@@ -32,7 +29,6 @@ internal sealed partial class SpicaKgApp
     private bool _hideToTrayRequested;
     private bool _exitRequested;
 
-    // 托盘文本变化很慢，缓存上一次输入避免每帧重新拼字符串（仍每帧调用 SetStatusBar 保留悬停轮询）
     private bool _trayStatusCached;
     private bool _trayStatusReady;
     private bool _trayStatusHasTrack;
@@ -63,8 +59,6 @@ internal sealed partial class SpicaKgApp
     private void SetupTray(HostServices services)
     {
         if (services.Headless || services.Platform is null) return;
-        // 首次创建失败时也先接管关闭请求，并在 UpdateTray 中定时重试创建托盘图标；
-        // 重试成功前 _tray 为空，关闭请求仍按原有逻辑放行退出，避免藏进没有图标的托盘。
         services.Window.OnCloseRequested = OnWindowCloseRequested;
         if (!TryCreateTray(services) && (OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()))
             _nextTrayRetryAt = Environment.TickCount64 + 1000;
@@ -80,7 +74,6 @@ internal sealed partial class SpicaKgApp
         {
             if (showTrayLyrics)
             {
-                // macOS 菜单栏：平时显示歌词（逐字高亮），悬停切换为播放控制，右键走原生菜单
                 tray = platform.CreateTrayIcon(new TrayIconOptions
                 {
                     ToolTip = "",
@@ -216,12 +209,10 @@ internal sealed partial class SpicaKgApp
 
     private void OnTrayContextMenu(int x, int y)
     {
-        // 还在 WndProc 事件分发里：只登记，通知收起和菜单打开都放到主循环 Update
         _trayMenu?.RequestOpen(x, y);
         PostTray(() => _tray?.HideNotification());
     }
 
-    // 关闭按钮/Alt+F4 先把关闭请求拦下来，真正隐藏放到 Update 里做，避免在事件分发里重入窗口操作
     private bool OnWindowCloseRequested()
     {
         if (_tray is null || _exitRequested) return false;
@@ -271,7 +262,6 @@ internal sealed partial class SpicaKgApp
             HideMainWindowToTray();
         }
         if (_tray is null) return;
-        // 主窗口隐藏后宿主不再调用 Draw，异步结果需要在这里落到 Store
         if (!_services.Window.Visible) _store.Pump();
         UpdateTrayStatusBar();
         if (_trayLyricsShown) return;
@@ -380,7 +370,6 @@ internal sealed partial class SpicaKgApp
         new TrayStatusBarButton(liked ? IconId.LikeFilled : IconId.Like, () => PostTray(TrayToggleLike)),
     ];
 
-    // 平时显示当前歌词（可逐字高亮、过长自动滚动）；没有歌词时显示歌名与歌手。
     private static void BuildTrayStatusLayout(PlayerState? player, bool hasTrack,
         out string text, out string lyric, out int lyricLead)
     {
@@ -425,7 +414,6 @@ internal sealed partial class SpicaKgApp
         text = FitStatusText(artist.Length > 0 ? $"{title} - {artist}" : title, StatusMaxUnits);
     }
 
-    // 按当前进度计算可见歌词窗口：短歌词完整显示，过长时播放进度接近右侧后自动向左滚动。
     private bool UpdateTrayLyricWindow(float cursor, out float displayCursor)
     {
         string lyric = _trayStatusLyric;
@@ -442,7 +430,6 @@ internal sealed partial class SpicaKgApp
 
         float cursorUnits = StatusCursorUnits(lyric, cursor);
         int start = StatusWindowStart(lyric, MathF.Max(0f, cursorUnits - StatusFollowUnits));
-        // 临近行尾时让窗口贴住结尾，避免停在半截；末尾没有省略号空间时自动回收
         int tailStart = StatusTailStart(lyric, StatusMaxUnits - StatusEllipsisUnits);
         if (start > tailStart) start = tailStart;
         int end = StatusWindowEnd(lyric, start, StatusMaxUnits);
@@ -482,7 +469,6 @@ internal sealed partial class SpicaKgApp
         return units;
     }
 
-    // 返回起始下标 s，使窗口左缘累计宽度不小于 startUnits（按字符边界滚动，避免每帧抖动）
     private static int StatusWindowStart(string text, float startUnits)
     {
         if (startUnits <= 0f) return 0;
@@ -495,7 +481,6 @@ internal sealed partial class SpicaKgApp
         return Math.Max(0, text.Length - 1);
     }
 
-    // 返回最早的起点，使行尾内容（含前置省略号）恰好能放进状态条
     private static int StatusTailStart(string text, int maxUnits)
     {
         int units = 0;
@@ -521,7 +506,6 @@ internal sealed partial class SpicaKgApp
             end++;
         }
         if (end >= text.Length) return end;
-        // 后面还有内容：回收末尾字符宽度给省略号腾位置，避免行尾剩余几个窄字符时被卡住显示不全
         while (end > start && units + StatusEllipsisUnits > available)
         {
             end--;
@@ -545,7 +529,6 @@ internal sealed partial class SpicaKgApp
         return new string(buffer);
     }
 
-    // 应用侧负责歌词逐字高亮语义：把当前进度转换成通用着色范围（已唱 / 进度边界字 / 未唱）。
     private static ReadOnlyMemory<TrayTextSpan> BuildTrayLyricSpans(
         string text, bool hasLyric, float progress, in Color progressColor, in Color baseColor)
     {
@@ -583,7 +566,6 @@ internal sealed partial class SpicaKgApp
             units += w;
         }
         if (i >= text.Length) return text;
-        // 预留省略号宽度（按全角两格），避免截断后反而超出状态栏可用宽度
         int cutUnits = Math.Max(1, maxUnits - StatusEllipsisUnits);
         int cut = 0, used = 0;
         for (; cut < text.Length; cut++)

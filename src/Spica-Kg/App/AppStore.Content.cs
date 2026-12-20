@@ -131,7 +131,7 @@ public sealed partial class AppStore
     {
         var player = Player;
         if (ReferenceEquals(player, PlayerState.Empty))
-            return Content is LoadState.Idle or LoadState.Loading;
+            return page != Page.Settings && (Content is LoadState.Idle or LoadState.Loading);
         if (Content != LoadState.Ready) return false;
         return page switch
         {

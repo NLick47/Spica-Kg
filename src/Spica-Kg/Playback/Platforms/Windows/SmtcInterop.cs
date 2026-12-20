@@ -3,9 +3,6 @@ using System.Runtime.InteropServices;
 
 namespace SpicaKg.Playback;
 
-// Windows.Media.SystemMediaTransportControls 的最小 WinRT/COM 互操作层。
-// 与 MediaFoundationInterop 一样只封装系统 ABI：HSTRING、激活工厂和 vtable 调用，
-// 状态机与线程派发留在 SmtcMediaSession。
 internal static unsafe class SmtcInterop
 {
     public const int EPointer = unchecked((int)0x80004003);
@@ -34,8 +31,6 @@ internal static unsafe class SmtcInterop
     private const string UriClass = "Windows.Foundation.Uri";
     private const string StreamReferenceClass = "Windows.Storage.Streams.RandomAccessStreamReference";
 
-    // ISystemMediaTransportControls / ISystemMediaTransportControls2 / DisplayUpdater 的 vtable 槽位
-    // 均从 IInspectable 的 6 个固定槽位之后开始。
     public const int SmtcPutPlaybackStatus = 7;
     public const int SmtcGetDisplayUpdater = 8;
     public const int SmtcPutIsEnabled = 11;

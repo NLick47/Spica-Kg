@@ -14,7 +14,7 @@ namespace SpicaKg.Backend.Kugou;
 internal readonly record struct PlayUrlResponseInfo(
     bool HasUrl, string Url, int Status, int ErrorCode, string Message);
 
-public sealed class KugouMusicBackend : IMusicBackend, IDisposable
+public sealed class KugouMusicBackend : IMusicBackend, ICoverCacheControl, IDisposable
 {
     private readonly object _stateGate = new();
     private readonly SemaphoreSlim _accountStateGate = new(1, 1);
@@ -95,17 +95,57 @@ public sealed class KugouMusicBackend : IMusicBackend, IDisposable
     private readonly Dictionary<string, string> _collectedAlbumListIds = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> _collectedAlbumNames = new(StringComparer.Ordinal);
 
-    private static readonly string CoverCacheDir = ComputeCoverCacheDir();
-    private static readonly CoverCacheOptions CacheOptions = CoverCacheOptions.Load();
-    private static readonly CoverCacheJanitor CacheJanitor = new(CoverCacheDir, CacheOptions);
+    private readonly string _coverCacheDir = CoverCacheLocation.DefaultDirectory;
+    private readonly CoverCacheOptions _cacheOptions;
+    private readonly CoverCacheJanitor _cacheJanitor;
+    private readonly CoverCacheJanitor _tempCacheJanitor;
+    private readonly object _coverCacheSettingsGate = new();
+    private readonly string _tempCoverDir = Path.Combine(Path.GetTempPath(), "Spica-Kg", "covers-" + Guid.NewGuid().ToString("N"));
+    private volatile bool _coverCacheEnabled;
     private int _coverCleanupArmed;
 
-    private static string ComputeCoverCacheDir()
+    public KugouMusicBackend()
     {
-        string? stateDir = Environment.GetEnvironmentVariable("SPICA_KG_STATE_DIR");
-        return string.IsNullOrEmpty(stateDir)
-            ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".spica-kg", "covers")
-            : Path.Combine(stateDir, "covers");
+        _cacheOptions = CoverCacheOptions.Load();
+        _coverCacheEnabled = _cacheOptions.Enabled;
+        _cacheJanitor = new CoverCacheJanitor(_coverCacheDir, _cacheOptions);
+        _tempCacheJanitor = new CoverCacheJanitor(_tempCoverDir, new CoverCacheOptions
+        {
+            Enabled = true,
+            Cleanup = CoverCacheOptions.ModeAuto,
+            MaxMB = 256,
+            KeepMB = 192,
+            MaxFiles = 1500,
+            KeepFiles = 1125,
+            TtlDays = 0,
+            RecentProtectDays = 0,
+            RemoveLegacy = false,
+        }, cleanupLegacy: false);
+        CleanupStaleTempCoverDirs();
+    }
+
+    public bool CoverCacheEnabled => _coverCacheEnabled;
+
+    public int CoverCacheLimitMB => _cacheOptions.MaxMB;
+
+    public bool SetCoverCache(bool enabled, int maxMB)
+    {
+        bool saved;
+        lock (_coverCacheSettingsGate)
+        {
+            _cacheJanitor.UpdateUserSettings(enabled, maxMB);
+            _coverCacheEnabled = enabled;
+            if (!enabled) CoverCacheLocation.ClearManagedFiles(_coverCacheDir);
+            saved = _cacheOptions.Save();
+        }
+        if (enabled) _ = Task.Run(_cacheJanitor.CleanupOnStartup);
+        return saved;
+    }
+
+    public int ClearCoverCache()
+    {
+        lock (_coverCacheSettingsGate)
+            return CoverCacheLocation.ClearManagedFiles(_coverCacheDir);
     }
 
 
@@ -609,11 +649,12 @@ public sealed class KugouMusicBackend : IMusicBackend, IDisposable
 
     public async Task<string?> FetchCoverAsync(string cover, int pixels, CancellationToken ct = default)
     {
-        ArmCacheCleanup();
-
+        bool cacheEnabled = _coverCacheEnabled;
+        string coverDir = cacheEnabled ? _coverCacheDir : _tempCoverDir;
+        if (cacheEnabled) ArmCacheCleanup();
         
         string url = pixels > 0 ? cover.Replace("{size}", pixels.ToString(CultureInfo.InvariantCulture)) : cover;
-        string path = Path.Combine(CoverCacheDir, StableHash(url) + ".png");
+        string path = Path.Combine(coverDir, StableHash(url) + ".png");
         if (File.Exists(path))
         {
             try { File.SetLastAccessTimeUtc(path, DateTime.UtcNow); } catch { }
@@ -630,14 +671,33 @@ public sealed class KugouMusicBackend : IMusicBackend, IDisposable
             }
             try
             {
-                Directory.CreateDirectory(CoverCacheDir);
+                Directory.CreateDirectory(coverDir);
                 string? error = await KugouWireSession.CoverAsync(url, path, ct).ConfigureAwait(false);
                 if (error is not null)
                 {
                     Console.Error.WriteLine($"[Kugou] cover skipped: {error}");
                     return null;
                 }
-                CacheJanitor.NoteNewFile();
+                if (cacheEnabled)
+                {
+                    bool movedToTemp = false;
+                    lock (_coverCacheSettingsGate)
+                    {
+                        if (!_coverCacheEnabled)
+                        {
+                            string? moved = MoveCoverToTemp(path);
+                            if (moved is null) return null;
+                            path = moved;
+                            movedToTemp = true;
+                        }
+                    }
+                    if (movedToTemp) _tempCacheJanitor.NoteNewFile();
+                    else _cacheJanitor.NoteNewFile();
+                }
+                else
+                {
+                    _tempCacheJanitor.NoteNewFile();
+                }
                 return path;
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -646,7 +706,6 @@ public sealed class KugouMusicBackend : IMusicBackend, IDisposable
             }
             catch (Exception ex)
             {
-                // 封面下载/格式不支持时降级为空白封面，不中断界面
                 Console.Error.WriteLine($"[Kugou] cover skipped: {ex.Message}");
                 return null;
             }
@@ -657,10 +716,56 @@ public sealed class KugouMusicBackend : IMusicBackend, IDisposable
         }
     }
 
+    private string? MoveCoverToTemp(string path)
+    {
+        try
+        {
+            Directory.CreateDirectory(_tempCoverDir);
+            string target = Path.Combine(_tempCoverDir, Path.GetFileName(path));
+            File.Move(path, target, overwrite: true);
+            return target;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Console.Error.WriteLine($"[Kugou] cover cache move skipped: {ex.Message}");
+            TryDeleteFile(path);
+            return null;
+        }
+    }
+
+    private static void TryDeleteFile(string path)
+    {
+        try { File.Delete(path); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+    }
+
+    private void CleanupStaleTempCoverDirs()
+    {
+        string root = Path.GetDirectoryName(_tempCoverDir) ?? "";
+        if (root.Length == 0 || !Directory.Exists(root)) return;
+        DateTime cutoff = DateTime.UtcNow.AddDays(-1);
+        try
+        {
+            foreach (string dir in Directory.EnumerateDirectories(root, "covers-*", SearchOption.TopDirectoryOnly))
+            {
+                try
+                {
+                    var info = new DirectoryInfo(dir);
+                    if (info.LastWriteTimeUtc < cutoff) info.Delete(recursive: true);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+        }
+    }
+
     private void ArmCacheCleanup()
     {
         if (Interlocked.Exchange(ref _coverCleanupArmed, 1) != 0) return;
-        _ = Task.Run(CacheJanitor.CleanupOnStartup);
+        _ = Task.Run(_cacheJanitor.CleanupOnStartup);
     }
 
 
@@ -677,13 +782,7 @@ public sealed class KugouMusicBackend : IMusicBackend, IDisposable
             signedIn = _wire is { IsSignedIn: true };
             qualities = !signedIn
                 ? [KugouClientProfile.GuestQuality]
-                : request switch
-                {
-                    QualityTier.HiRes => ["high", "flac", "320", "128"],
-                    QualityTier.Lossless => ["flac", "320", "128"],
-                    QualityTier.High => ["320", "128"],
-                    _ => ["128"],
-                };
+                : QualityFallbackChain(request);
         }
         int available = SongQualityRank(song.Quality);
         var wire = GetWire();
@@ -723,7 +822,6 @@ public sealed class KugouMusicBackend : IMusicBackend, IDisposable
             if (!info.HasUrl && !wire.HasDfid && !deviceRegisterTried
                 && (!signedIn || IsVerificationError(info)))
             {
-                // 未注册设备指纹时酷狗可能返回“本次请求需要验证”，注册后重试一次。
                 deviceRegisterTried = true;
                 bool hadDfid = wire.HasDfid;
                 if (await wire.EnsureDeviceRegisteredAsync(ct).ConfigureAwait(false) && !hadDfid)
@@ -738,7 +836,6 @@ public sealed class KugouMusicBackend : IMusicBackend, IDisposable
             if (info.Message.Length > 0) lastMessage = info.Message;
         }
 
-        // Guests never enter the signed-in free-listen auth flow.
         if (signedIn)
         {
             var authResult = await TryAuthPlayUrlAsync(wire, song, qualities, available, ct).ConfigureAwait(false);
@@ -859,6 +956,14 @@ public sealed class KugouMusicBackend : IMusicBackend, IDisposable
     internal static WireRequest AuthPlayUrlSpec(string hash, string quality, string albumId,
         string albumAudioId, string auth, string openTime)
         => TrackerPlayUrlSpec(hash.ToLowerInvariant(), quality, albumId, albumAudioId, auth, openTime);
+
+    internal static string[] QualityFallbackChain(string requested) => requested switch
+    {
+        QualityTier.HiRes => ["high", "flac", "320", "128"],
+        QualityTier.Lossless => ["flac", "320", "128"],
+        QualityTier.High => ["320", "128"],
+        _ => ["128"],
+    };
 
     private static int QualityRank(string quality) => quality switch
     {
@@ -2291,6 +2396,13 @@ public sealed class KugouMusicBackend : IMusicBackend, IDisposable
         wire?.Dispose();
         _coverSlots.Dispose();
         _accountStateGate.Dispose();
+        try
+        {
+            if (Directory.Exists(_tempCoverDir)) Directory.Delete(_tempCoverDir, recursive: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+        }
     }
 
     private KugouWireSession OpenLocked(string stateJson)
@@ -2837,9 +2949,6 @@ public sealed class KugouMusicBackend : IMusicBackend, IDisposable
     
     
 
-    // Guest-only legacy playback route: unauthenticated users stay on trackercdn /v5/url
-    // with the old explicit 11430 clientver/version. Do not route guests through the
-    // signed-in Android tracker or free-listen auth flow.
     internal static WireRequest GuestPlayUrlSpec(Song song, string quality)
     {
         string hash = song.Source.ToLowerInvariant();
@@ -2868,8 +2977,6 @@ public sealed class KugouMusicBackend : IMusicBackend, IDisposable
     private static WireRequest TrackerPlayUrlSpec(string hash, string quality, string albumId,
         string albumAudioId, string? auth = null, string? openTime = null)
     {
-        // Latest signed-in Android client tracker endpoint: default-signed with the
-        // Lite/Android salt AND V5 key (WireSession computes the key). No x-router.
         var spec = new Spec("GET", KugouClientProfile.TrackerPath, baseUrl: KugouClientProfile.Gateway,
                 sign: "v5")
             .Object("params")
@@ -2894,8 +3001,6 @@ public sealed class KugouMusicBackend : IMusicBackend, IDisposable
                 .Text("open_time", openTime ?? "")
                 .Text("module_id", KugouClientProfile.FreeListenModuleId);
         }
-        // Do NOT add need_ogg / need_m: live probes showed they make Kugou return
-        // encrypted .mgg / en_ekey responses instead of plain MP3 URLs.
         return spec.End().Build();
     }
 

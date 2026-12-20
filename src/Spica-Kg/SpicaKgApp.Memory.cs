@@ -7,9 +7,7 @@ namespace SpicaKg;
 
 internal sealed partial class SpicaKgApp
 {
-    // 隐藏主窗口后只给封面解码热集合留一小块预算，其余大块 LOH 交给延迟回收。
     private const int HiddenDecodeCacheBudgetBytes = 8 * 1024 * 1024;
-    // 先做立即回收，短暂停留后仍隐藏才做压缩 GC，避免快速开关窗口时把耗时操作放到显示路径上。
     private const int HiddenReclaimDelayMs = 2000;
 
     private SatelliteWindow? _lyricsWindow;
@@ -81,7 +79,6 @@ internal sealed partial class SpicaKgApp
         _hiddenReclaimAt = 0;
         EnsureDesktopLyricsWindow();
         long before = GC.GetTotalMemory(false);
-        // 封面解码缓存是 LOH 大数组，必须显式做一次 LOH 压缩才能把已释放页真正还给系统。
         GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
         GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
         if (_trace)

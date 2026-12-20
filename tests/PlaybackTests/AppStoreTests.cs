@@ -58,6 +58,27 @@ internal static partial class Program
         Check(local.Load().Quality == "320", "退出登录不覆盖高音质偏好");
     }
 
+    private static void LegacyBestQualityPreference()
+    {
+        Check(QualityTier.Normalize("best") == QualityTier.HiRes
+            && QualityTier.Label("best") == "Hi-Res"
+            && QualityTier.Ordered.Length == 4
+            && QualityTier.Ordered[^1] == QualityTier.HiRes,
+            "旧最高音质偏好映射回 Hi-Res，不再提供重复档位");
+        var session = new AuthSession("42", "tok", "", DateTimeOffset.MaxValue,
+            new UserProfile("42", "测试", "测"), "state");
+        var backend = new FakeBackend { RestoreSession = session };
+        var local = new MemoryLocalStateStore();
+        local.Save(new LocalState([], [], PlayMode.Loop, 0.72f) { Quality = "best" });
+        var store = new AppStore(backend, new StaticSessions(session), local, new ScriptedAudioPlayer());
+        store.Start();
+        WaitFor(store, () => store.Content == LoadState.Ready, "旧最高音质内容就绪");
+        Check(store.Quality == QualityTier.HiRes, "登录后旧最高音质偏好恢复为 Hi-Res");
+        store.Play(0);
+        WaitFor(store, () => backend.LastQuality is not null, "Hi-Res 取流请求");
+        Check(backend.LastQuality == QualityTier.HiRes, "旧最高音质偏好按 Hi-Res 传给后端");
+    }
+
     private static void AutoCheckInOncePerDay()
     {
         var session = new AuthSession("42", "tok", "", DateTimeOffset.MaxValue,
@@ -95,15 +116,27 @@ internal static partial class Program
         return true;
     }
 
+    private static bool WaitForUpdateState(AppUpdateChecker checker, UpdateCheckState state, int timeoutMs = 3000)
+    {
+        var sw = Stopwatch.StartNew();
+        while (checker.State != state)
+        {
+            if (sw.ElapsedMilliseconds > timeoutMs) return false;
+            Thread.Sleep(10);
+        }
+        return true;
+    }
+
     private static void AppUpdateCheckerTests()
     {
         Check(AppUpdateChecker.TryParseVersion("v1.2.3", out var parsedVersion) && parsedVersion == new Version(1, 2, 3),
             "更新版本号解析");
         Check(!AppUpdateChecker.TryParseVersion("1.2", out _) && !AppUpdateChecker.TryParseVersion("1.2.3+abc", out _),
             "更新版本拒绝非三段版本号或带源码后缀");
-
         using var handler = new UpdateCheckHandler();
         using var http = new HttpClient(handler);
+        using (var versioned = new AppUpdateChecker("0.1.0", "https://update.test/latest", http))
+            Check(versioned.CurrentVersionText == "0.1.0", "关于页显示当前版本号");
         using (var checker = new AppUpdateChecker("0.1.0", "https://update.test/latest", http))
         {
             checker.Start();
@@ -119,6 +152,45 @@ internal static partial class Program
         {
             older.Start();
             Check(!WaitForUpdateVersion(older, "0.2.0", 300), "本地版本更新时不提示旧版本");
+            Check(WaitForUpdateState(older, UpdateCheckState.UpToDate), "启动检查最新版本记录为已是最新");
+        }
+        using (var manual = new AppUpdateChecker("0.1.0", "https://update.test/latest", http))
+        {
+            Check(manual.State == UpdateCheckState.Idle && manual.Version is null, "未检查时手动更新状态为空闲");
+            Check(manual.CheckNow(), "手动检查更新启动");
+            Check(WaitForUpdateVersion(manual, "0.2.0")
+                && manual.State == UpdateCheckState.UpdateAvailable, "手动检查发现新版本");
+        }
+        using (var manualSame = new AppUpdateChecker("0.2.0", "https://update.test/latest", http))
+        {
+            Check(manualSame.CheckNow(), "手动检查最新版本启动");
+            Check(WaitForUpdateState(manualSame, UpdateCheckState.UpToDate)
+                && manualSame.Version is null, "手动检查提示已是最新版本");
+        }
+        using (var failed = new AppUpdateChecker("0.1.0", "https://update.test/missing", http))
+        {
+            Check(failed.CheckNow(), "手动检查失败场景启动");
+            Check(WaitForUpdateState(failed, UpdateCheckState.Failed)
+                && failed.ErrorMessage is { Length: > 0 }, "手动检查失败给出状态与提示");
+        }
+        using (var localBuild = new AppUpdateChecker(null, "https://update.test/latest", http))
+        {
+            Check(localBuild.CheckNow(), "本地构建仍允许手动检查更新");
+            Check(WaitForUpdateState(localBuild, UpdateCheckState.UpToDate, 3000)
+                || WaitForUpdateState(localBuild, UpdateCheckState.UpdateAvailable, 30),
+                "本地构建手动检查更新完成");
+        }
+        string? previousUpdateEnv = Environment.GetEnvironmentVariable("SPICA_KG_UPDATE");
+        Environment.SetEnvironmentVariable("SPICA_KG_UPDATE", "0");
+        try
+        {
+            using var disabled = new AppUpdateChecker("0.1.0", "https://update.test/latest", http);
+            Check(!disabled.CheckNow() && disabled.State == UpdateCheckState.Failed
+                && disabled.ErrorMessage is { Length: > 0 }, "更新检查被环境变量禁用时拒绝手动检查并提示");
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("SPICA_KG_UPDATE", previousUpdateEnv);
         }
     }
 

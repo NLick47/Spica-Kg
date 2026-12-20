@@ -14,7 +14,6 @@ internal static class Skeleton
         var tok = ui.Theme.ResolvedTokens;
         bool animating = ui.Context.AnimationsEnabled;
         float pulse = animating ? 0.55f + 0.45f * MathF.Sin((float)(ui.Context.Now * 2.4)) : 0.75f;
-        // 亮色背景下白色卡片混 Surface3 的对比太低，改用带透明度的深色叠层。
         Color block = SpicaKgTheme.IsLight
             ? new Color(20, 28, 46, (byte)MathF.Round(27f + 20f * (1f - pulse)))
             : Color.Lerp(tok.Card.Background, SpicaKgTheme.Surface3, 0.35f + 0.45f * pulse);

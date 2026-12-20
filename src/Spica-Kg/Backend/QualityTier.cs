@@ -25,6 +25,7 @@ internal static class QualityTier
         foreach (string candidate in Ordered)
             if (string.Equals(candidate, tier, StringComparison.OrdinalIgnoreCase))
                 return candidate;
+        if (string.Equals(tier, "best", StringComparison.OrdinalIgnoreCase)) return HiRes;
         return Lossless;
     }
 

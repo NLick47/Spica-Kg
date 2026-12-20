@@ -4,8 +4,6 @@ using SpicaKg.Playback;
 
 namespace SpicaKg;
 
-// 应用图标：Windows 由 csproj 的 ApplicationIcon 嵌入 exe；
-// macOS 直接运行时用 AppKit 设置 Dock 图标，资源来自 Assets/Icons 下的图标素材包。
 internal static class AppIcon
 {
     private const string MacResourceName = "SpicaKg.Assets.Icons.app-512.png";

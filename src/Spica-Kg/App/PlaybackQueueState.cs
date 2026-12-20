@@ -120,7 +120,7 @@ internal sealed class PlaybackQueueState
         FillContextQueue(_cycle.AsSpan(1));
     }
 
-    public void PlayTemporary(int track)
+    public void BeginTemporary()
     {
         if (!_isTemporary)
         {
@@ -128,7 +128,6 @@ internal sealed class PlaybackQueueState
             _resumeAnchor = Playing;
         }
         _forward.Clear();
-        Playing = track;
     }
 
     public QueueAddResult PlayNext(int track)
@@ -172,7 +171,6 @@ internal sealed class PlaybackQueueState
         {
             int anchor = _resumeAnchor;
             ExitTemporary();
-            Playing = anchor;
             if (Mode == PlayMode.Single && !manual && anchor >= 0) return anchor;
             return TakeNextFromQueues(anchor, useForward);
         }
@@ -187,6 +185,7 @@ internal sealed class PlaybackQueueState
         {
             int forward = _forward[^1];
             _forward.RemoveAt(_forward.Count - 1);
+            RemoveContextQueueTrack(forward);
             return forward;
         }
 
@@ -210,49 +209,42 @@ internal sealed class PlaybackQueueState
     public int TakePrev()
     {
         if (Playing < 0) return -1;
-        if (_isTemporary)
-        {
-            int anchor = _resumeAnchor;
-            ExitTemporary();
-            Playing = anchor;
-            return anchor;
-        }
+        if (_isTemporary) ExitTemporary();
 
         if (_back.Count > 0)
         {
             int previous = _back[^1];
             _back.RemoveAt(_back.Count - 1);
-            if (IndexIn(_cycle, previous) >= 0)
+            if (previous != Playing) PushForward(Playing);
+            int at = IndexIn(_cycle, previous);
+            if (at >= 0)
             {
                 if (Mode == PlayMode.Loop || Mode == PlayMode.Single)
                 {
-                    int pos = IndexIn(_cycle, previous);
-                    if (pos > 0) _cycle = Rotate(_cycle, pos);
+                    if (at > 0) _cycle = Rotate(_cycle, at);
                 }
-                _forward.Clear();
                 RebuildContextUpcoming(previous);
-                return previous;
             }
-            if (previous != Playing) PushForward(Playing);
             return previous;
         }
 
         if (_cycle.Length == 0 || _contextOriginal.Length == 0) return -1;
 
-        int at = IndexIn(_cycle, Playing);
+        int current = IndexIn(_cycle, Playing);
         int track;
         if (Mode == PlayMode.Sequential)
         {
-            if (at <= 0) return -1;
-            track = _cycle[at - 1];
+            if (current <= 0) return -1;
+            track = _cycle[current - 1];
         }
         else
         {
-            if (at > 0) track = _cycle[at - 1];
+            if (current > 0) track = _cycle[current - 1];
             else track = _cycle[^1];
         }
 
         _forward.Clear();
+        if (track != Playing) PushForward(Playing);
         if (Mode == PlayMode.Loop || Mode == PlayMode.Single)
         {
             int pos = IndexIn(_cycle, track);
@@ -355,12 +347,7 @@ internal sealed class PlaybackQueueState
     public int TakeQueueAt(int index)
     {
         if ((uint)index >= (uint)QueueCount) return -1;
-        if (_isTemporary)
-        {
-            int anchor = _resumeAnchor;
-            ExitTemporary();
-            Playing = anchor;
-        }
+        if (_isTemporary) ExitTemporary();
         _forward.Clear();
         int manualCount = _manualQueue.Count;
         if (index < manualCount)

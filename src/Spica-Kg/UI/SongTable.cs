@@ -166,11 +166,6 @@ internal sealed class SongTable
         var s = _state;
         if (track == s.Playing) return;
 
-        if (ReferenceEquals(_rows, s.SearchResults))
-        {
-            _store.PlayTemporary(track);
-            return;
-        }
         if (ReferenceEquals(_rows, s.PlaylistView))
         {
             int at = s.PlaylistSongs.IndexOf(track);

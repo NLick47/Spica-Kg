@@ -3,8 +3,6 @@ using System.Runtime.InteropServices;
 
 namespace SpicaKg.Playback;
 
-// macOS 应用图标：把嵌入的 PNG 设为 NSApplication.applicationIconImage，
-// 让未打包成 .app 直接运行时 Dock 也能显示应用图标。
 internal static unsafe class MacAppIcon
 {
     private const string AppKit = "/System/Library/Frameworks/AppKit.framework/AppKit";

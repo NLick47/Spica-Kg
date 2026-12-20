@@ -2,9 +2,6 @@ using System;
 
 namespace SpicaKg.Playback;
 
-// 播放器工厂：应用层只依赖 IAudioPlayer，平台实现的选择集中在这里。
-// SPICA_KG_AUDIO 可显式指定实现（virtual / native / windows / avplayer），
-// 未指定时真实窗口默认使用当前平台的原生播放器，离屏和 fixture 场景使用虚拟播放器。
 internal static class AudioPlayerFactory
 {
     public static IAudioPlayer Create(bool headless, bool fixture, Func<double>? headlessClock)
@@ -22,7 +19,6 @@ internal static class AudioPlayerFactory
             return CreateNative(headlessClock);
         }
 
-        // 明确指定了其他值：保持旧行为，退回虚拟播放器。
         return new VirtualAudioPlayer(headlessClock);
     }
 

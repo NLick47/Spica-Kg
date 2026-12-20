@@ -29,7 +29,6 @@ internal sealed class DesktopLyrics : ISatelliteApp
     private const int IdLock = IdBase + 14;
     private const int IdClose = IdBase + 15;
 
-    // 控件胶囊的固定尺寸：不随歌词字号缩放
     private const float Big = 40f;
     private const float Small = 34f;
     private const float CtrlGap = 2f;
@@ -37,7 +36,6 @@ internal sealed class DesktopLyrics : ISatelliteApp
     private const float SepGap = 6f;
     private const float PillPad = 6f;
 
-    // 展开设置条
     private const float StripPad = 8f;
     private const float StepGap = 4f;
     private const float StepW = 34f;
@@ -54,11 +52,9 @@ internal sealed class DesktopLyrics : ISatelliteApp
     private const float SwitchH = 18f;
     private const float TranslationLabelSize = 12.5f;
 
-    // 锁定后悬浮解锁胶囊的尺寸固定，Update 里轮询鼠标时也要用同一份区域
     private const float UnlockWidth = 96f;
     private const float UnlockHitPad = 6f;
 
-    // 浮层不随应用主题翻转：始终深色玻璃 + 白色描边文字，保证任意壁纸可读
     private static readonly Color GlassTint = new(9, 10, 14);
     private static readonly Color Accent = new(10, 132, 255);
     private static readonly Color AccentTo = new(64, 196, 255);
@@ -87,8 +83,6 @@ internal sealed class DesktopLyrics : ISatelliteApp
     private Rect _controls;
     private Rect _unlockPill;
     private Rect _unlockHit;
-    // 当前帧实际画出的歌词文字区域：未锁定时只有这些区域和控件条接收鼠标，
-    // 其余透明背景让点击穿透到下面的其他软件
     private readonly Rect[] _lyricHits = new Rect[8];
     private int _lyricHitCount;
 
@@ -110,7 +104,6 @@ internal sealed class DesktopLyrics : ISatelliteApp
         _appliedFontSize = metrics.FontSize;
         if (bounds.W <= 0f || bounds.H <= 0f) return;
 
-        // 窗口位置/屏幕边界是物理像素，尺寸和边距要按窗口坐标倍率换算
         float scale = window.CoordinateScale > 0f ? window.CoordinateScale : 1f;
         int width = (int)MathF.Round(metrics.Width * scale);
         int height = (int)MathF.Round(metrics.Height * scale);
@@ -128,7 +121,6 @@ internal sealed class DesktopLyrics : ISatelliteApp
             return;
         }
 
-        // 上次保存的位置可能落在已拔掉的显示器上，恢复时夹回当前显示器可用区域
         int sx = window.X, sy = window.Y;
         int cx = Math.Clamp(sx, minX, maxX);
         int cy = Math.Clamp(sy, minY, maxY);
@@ -141,7 +133,6 @@ internal sealed class DesktopLyrics : ISatelliteApp
         ResetInteraction();
     }
 
-    // 附属窗口销毁重建后不能沿用旧窗口的穿透/悬停/位置状态
     private void ResetInteraction()
     {
         _clickThrough = false;
@@ -164,10 +155,8 @@ internal sealed class DesktopLyrics : ISatelliteApp
 
     private WindowHit Hit(int x, int y)
     {
-        // 锁定时整窗鼠标穿透；只有指针移到解锁胶囊上时会临时解除穿透，此时不需要拖动
         if (_locked) return WindowHit.Normal;
         if (_controls.W > 0f && _controls.Contains(x, y)) return WindowHit.Normal;
-        // 只有歌词文字本身可拖动，透明留白保持穿透
         return OverLyrics(x, y) ? WindowHit.Draggable : WindowHit.Normal;
     }
 
@@ -184,7 +173,6 @@ internal sealed class DesktopLyrics : ISatelliteApp
         baker.EnableOnDemand();
 
         var bakery = recipe.CreateBakery(recipe.FontPath, recipe.Text, 65536);
-        // 自定义配方也使用带回退链的正文表，缺字由框架统一处理
         var body = bakery.Bake(14f, bakeCharset: false);
         var fonts = new FontSet(body ?? baker.Table);
         fonts.SetFactory(size => bakery.BakePhysical(size, bakeCharset: false));
@@ -221,17 +209,13 @@ internal sealed class DesktopLyrics : ISatelliteApp
         _locked = _store.DesktopLyricsLocked;
         if (_locked) _settingsOpen = false;
 
-        // 全局轮询：即使窗口开着鼠标穿透也能知道指针位置
         float px = 0f, py = 0f;
         bool inside = show && window.TryGetPointer(out px, out py);
         bool overUnlock = _locked && inside && _unlockHit.W > 0f && _unlockHit.Contains(px, py);
         if (!_locked || !show) _unlockArmed = false;
         else if (overUnlock) _unlockArmed = true;
-        // 按住解锁按钮拖出范围时保持可交互，松开后再恢复穿透
         else if (_unlockArmed && !frame.Context.Input.LeftDown) _unlockArmed = false;
 
-        // 透明背景始终穿透：锁定时整窗穿透，只保留解锁胶囊；未锁定时只让控件条、
-        // 歌词文字和按住中的拖动/滑块接收鼠标，不再让整块透明矩形挡住其他软件
         bool interactive = false;
         if (show && inside)
         {
@@ -247,8 +231,6 @@ internal sealed class DesktopLyrics : ISatelliteApp
             }
         }
 
-        // 隐藏时不要设置鼠标穿透：Windows 上给从未显示过的隐藏窗口加 WS_EX_LAYERED +
-        // SetLayeredWindowAttributes 会让系统持续给它发 WM_PAINT，拖慢整个事件泵。
         bool wantClickThrough = show && !interactive;
         if (_clickThrough != wantClickThrough)
         {
@@ -263,7 +245,6 @@ internal sealed class DesktopLyrics : ISatelliteApp
             _wheelAccum = 0f;
         }
 
-        // 未锁定时悬停滚轮切字号（上滚放大、下滚缩小）
         if (show && !_locked && inside)
         {
             var input = frame.Context.Input;
@@ -287,7 +268,6 @@ internal sealed class DesktopLyrics : ISatelliteApp
             _wheelAccum = 0f;
         }
 
-        // 滚轮改字号后当帧就完成窗口缩放，避免文字按新度量画进旧窗口一帧
         ApplyFontSize(window, _store.DesktopLyricsFontSize);
 
         if (show)
@@ -304,7 +284,6 @@ internal sealed class DesktopLyrics : ISatelliteApp
         if (_shotPath is not null && window.Visible && _settled && ++_settledFrames == 3) window.Capture(_shotPath);
     }
 
-    // 字号变化时重设窗口尺寸，并以底边中心为锚点保持歌词在屏幕上的位置
     private void ApplyFontSize(SatelliteWindow window, float fontSize)
     {
         var metrics = SpicaKgTheme.DesktopLyric.MetricsFor(fontSize);
@@ -451,7 +430,6 @@ internal sealed class DesktopLyrics : ISatelliteApp
 
     private void DrawControls(ref Ui ui, PlayerState s, float w, float h)
     {
-        // 命中和鼠标穿透判断用上一帧画完的区域：Update 在 Draw 之前跑
         float barH = SpicaKgTheme.DesktopLyric.BarHeight;
         float barY = h - barH - SpicaKgTheme.DesktopLyric.BarBottomMargin;
         float barW = _locked ? UnlockWidth : _settingsOpen ? StripWidth(ref ui) : PillWidth();
@@ -583,7 +561,6 @@ internal sealed class DesktopLyrics : ISatelliteApp
 
     private static bool StepButton(ref Ui ui, int id, in Rect r, string label, bool enabled)
     {
-        // 禁用态只做悬停占位，不触发手型光标和按下样式
         var st = enabled ? ui.Action(id, r, focusable: false, focusRadius: 9f) : ui.Hover(id, r);
         if (enabled && st.HoverT > 0.01f)
             ui.Box(r, Kit.Fill(Color.White.WithAlpha(0.13f * st.HoverT), 9f));

@@ -91,7 +91,30 @@ public sealed partial class AppStore
     public float DesktopLyricsFontSize => _prefs.DesktopLyricsFontSize;
     public bool DesktopLyricsTranslation => _prefs.DesktopLyricsTranslation;
     public bool? ThemeLight => _prefs.ThemeLight;
+    public bool CheckUpdates => _prefs.CheckUpdates;
     public string Quality => IsSignedIn ? _prefs.Quality : QualityTier.Standard;
+
+    private const int DefaultCoverCacheLimitMB = 512;
+    public bool CanConfigureCoverCache => _backend is ICoverCacheControl;
+    public bool CoverCacheEnabled => (_backend as ICoverCacheControl)?.CoverCacheEnabled ?? false;
+    public int CoverCacheLimitMB => (_backend as ICoverCacheControl)?.CoverCacheLimitMB ?? DefaultCoverCacheLimitMB;
+
+    public bool SetCoverCacheEnabled(bool enabled)
+    {
+        if (_backend is not ICoverCacheControl control) return false;
+        if (control.CoverCacheEnabled == enabled) return true;
+        return control.SetCoverCache(enabled, control.CoverCacheLimitMB);
+    }
+
+    public bool SetCoverCacheLimitMB(int maxMB)
+    {
+        if (_backend is not ICoverCacheControl control) return false;
+        if (control.CoverCacheLimitMB == maxMB) return true;
+        return control.SetCoverCache(control.CoverCacheEnabled, maxMB);
+    }
+
+    public int ClearCoverCache()
+        => (_backend as ICoverCacheControl)?.ClearCoverCache() ?? 0;
 
     
     private LoadState _mineState = LoadState.Idle;
@@ -138,7 +161,6 @@ public sealed partial class AppStore
             }
             catch (Exception ex)
             {
-                // UI 线程边界：后台结果应用失败只记录日志，不允许拖垮渲染循环
                 Console.Error.WriteLine($"[Store] pending update failed: {ex.Message}");
             }
         }
@@ -162,7 +184,6 @@ public sealed partial class AppStore
         }
     }
 
-    // 所有后台任务统一走这里，确保异常被观察，不会变成未处理异常导致进程退出
     private void RunDetached(string label, Func<Task> work)
         => _ = Task.Run(() => GuardAsync(label, work));
 

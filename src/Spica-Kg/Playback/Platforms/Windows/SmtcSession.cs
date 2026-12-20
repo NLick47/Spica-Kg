@@ -6,8 +6,6 @@ using System.Threading;
 
 namespace SpicaKg.Playback;
 
-// 系统媒体传输控制（SMTC）会话：把播放器状态同步给 Windows，并把系统媒体键/控制中心操作
-// 放进线程安全队列，由 UI 线程每帧排空后调用 AppStore。
 internal sealed unsafe class SmtcSession : IMediaSession
 {
     private readonly Action? _wake;
@@ -92,7 +90,6 @@ internal sealed unsafe class SmtcSession : IMediaSession
         int hr = SmtcInterop.GetCom(_smtc, SmtcInterop.SmtcGetDisplayUpdater, out _updater);
         if (hr < 0 || _updater == 0) throw new COMException($"取得 DisplayUpdater 失败 (0x{hr:X8})", hr);
 
-        // DisplayUpdater 默认类型是 Unknown，先设成 Music 才能取到 MusicProperties。
         SmtcInterop.PutInt(_updater, SmtcInterop.UpdaterPutType, 1);
         hr = SmtcInterop.GetCom(_updater, SmtcInterop.UpdaterGetMusicProperties, out _music);
         if (hr < 0 || _music == 0) throw new COMException($"取得 MusicProperties 失败 (0x{hr:X8})", hr);
@@ -143,10 +140,10 @@ internal sealed unsafe class SmtcSession : IMediaSession
         try
         {
             int status = !snapshot.HasTrack
-                ? 2 // Stopped
+                ? 2
                 : snapshot.Loading
-                    ? (snapshot.Playing ? 1 : 4) // Changing / Paused
-                    : snapshot.Playing ? 3 : 4; // Playing / Paused
+                    ? (snapshot.Playing ? 1 : 4)
+                    : snapshot.Playing ? 3 : 4;
             if (status != _lastStatus)
             {
                 _lastStatus = status;
@@ -166,7 +163,6 @@ internal sealed unsafe class SmtcSession : IMediaSession
                 _lastCoverUrl = cover;
                 UpdateMetadata(hasTrack ? track : null);
 
-                // 切歌时强制刷新时间轴；停止后归零，避免系统媒体面板残留上一首进度
                 ClearTimeline();
                 if (!hasTrack) return;
             }
@@ -188,7 +184,7 @@ internal sealed unsafe class SmtcSession : IMediaSession
         SmtcInterop.CallVoid(_updater, SmtcInterop.UpdaterClearAll);
         if (track is { } t)
         {
-            SmtcInterop.PutInt(_updater, SmtcInterop.UpdaterPutType, 1); // MediaPlaybackType.Music
+            SmtcInterop.PutInt(_updater, SmtcInterop.UpdaterPutType, 1);
             SmtcInterop.PutString(_music, SmtcInterop.MusicPutTitle, t.Title);
             SmtcInterop.PutString(_music, SmtcInterop.MusicPutArtist, t.Artist);
             SmtcInterop.PutString(_music, SmtcInterop.MusicPutAlbumArtist, t.Artist);
@@ -342,7 +338,6 @@ internal sealed unsafe class SmtcSession : IMediaSession
     }
 }
 
-// WinRT 事件委托对象：vtable = IUnknown(3 槽) + Invoke，只负责把系统回调转成命令入队。
 internal sealed unsafe class SmtcEventHandler
 {
     private static readonly nint* Vtable = CreateVtable();
@@ -362,7 +357,7 @@ internal sealed unsafe class SmtcEventHandler
         *(nint*)block = (nint)Vtable;
         *(nint*)(block + sizeof(nint)) = GCHandle.ToIntPtr(_self);
         int* header = (int*)(block + 2 * sizeof(nint));
-        header[0] = 1; // 初始引用由 SmtcSession 持有
+        header[0] = 1;
         header[1] = kind;
         _native = (nint)block;
     }

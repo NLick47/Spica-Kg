@@ -130,7 +130,7 @@ public sealed partial class PlayerState
     public int PlayTemporary(int track)
     {
         if ((uint)track >= (uint)_songs.Count) return -1;
-        _queue.PlayTemporary(track);
+        _queue.BeginTemporary();
         LyricBias = 0f;
         return track;
     }

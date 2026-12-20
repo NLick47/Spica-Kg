@@ -6,9 +6,6 @@ using Spica.Widgets;
 
 namespace SpicaKg.UI.WindowChrome;
 
-// App 侧自绘窗口装饰：主窗口右上角窗口按钮和窗口外边框。
-// 窗口按钮直接画在主窗口顶栏/标题栏层上，不使用悬浮胶囊或阴影；
-// 位置只由视口尺寸决定，不随歌词栏、侧栏等应用布局变化。
 internal sealed class AppWindowChrome
 {
     private const float ButtonSize = 34f;
@@ -35,10 +32,8 @@ internal sealed class AppWindowChrome
 
     public bool DrawsAppFrame => _style.DrawsAppFrame;
 
-    // 右上角窗口按钮占用的总宽度（含右侧留白），歌词栏等右侧内容需要避开它。
     public float CaptionReserve => _captionReserve;
 
-    // TopBar 只有和右上角窗口按钮重叠的那段需要让出宽度；歌词栏展开后 TopBar 缩短到它左侧，不再额外留白。
     public float TopBarRightReserve(in Rect bar, float viewportW)
     {
         if (_captionReserve <= 0f) return 0f;
@@ -46,7 +41,6 @@ internal sealed class AppWindowChrome
         return MathF.Max(0f, bar.Right - captionLeft);
     }
 
-    // 标题栏拖拽区域避开右上角窗口按钮，避免按钮点击被拖动逻辑吞掉。
     public Rect TrimDragRegion(in Rect r, float viewportW)
     {
         if (_captionReserve <= 0f) return r;
@@ -75,7 +69,6 @@ internal sealed class AppWindowChrome
         float y = MathF.Round((SpicaKgView.TopBarH - ButtonSize) * 0.5f);
         float groupX = viewportW - _captionReserve;
 
-        // 直接使用顶栏/标题栏自身的背景，hover 时只画按钮圆形底色。
         var normalInk = tok.Table.RowText.WithAlpha(light ? 0.62f : 0.68f);
         var activeInk = tok.Table.RowText;
         var hoverFill = tok.Nav.HoverBackground.WithAlpha(0.9f);
