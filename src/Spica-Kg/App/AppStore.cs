@@ -119,10 +119,9 @@ public sealed partial class AppStore
     
     private LoadState _mineState = LoadState.Idle;
     private LoadState _recommendedPlaylistsState = LoadState.Idle;
-    private LoadState _channelsState = LoadState.Idle;
+    private LoadState _discoverState = LoadState.Idle;
     private LoadState _ranksState = LoadState.Idle;
     private LoadState _historyState = LoadState.Idle;
-    private bool _discoverRestStarted;
 
     
     private readonly HashSet<(string Cover, CoverSlot Slot)> _coverRequests = new();

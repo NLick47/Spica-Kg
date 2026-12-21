@@ -58,12 +58,33 @@ public sealed record Rank(string Name, string Subtitle, string[] SongIds);
 public sealed record RankData(Rank[] Ranks, Song[] Songs);
 
 
-public sealed record DiscoverChannel(
+public sealed record DiscoverCard(
     int Id,
     string Title,
-    string TagLabel,
-    string Description,
+    string Tab,
     Song[] Songs);
+
+
+public sealed record DiscoverBlindTag(
+    int Id,
+    string Name,
+    Song[] Songs);
+
+
+public sealed record DiscoverBlindBox(DiscoverBlindTag[] Tags);
+
+
+public sealed record DiscoverNewSongs(
+    string Key,
+    string Label,
+    Song[] Songs);
+
+
+public sealed record DiscoverFeed(
+    DiscoverCard[] Cards,
+    DiscoverBlindBox[] BlindBoxes,
+    DiscoverNewSongs[] NewSongs,
+    Album[] Albums);
 
 
 public readonly record struct LyricWord(int Index, int Length, double Start, double Duration);

@@ -134,25 +134,10 @@ public sealed class FixtureMusicBackend : IMusicBackend, ICoverCacheControl, IDi
         return _data.Daily;
     }
 
-    public Task<DiscoverChannel[]> GetDiscoverChannelsAsync(CancellationToken ct = default)
-        => Task.FromResult(_data.Channels);
-
-    public async Task<DiscoverChannel[]> GetDiscoverChannelsAsync(int start, int count, int songsPerChannel, CancellationToken ct = default)
+    public async Task<DiscoverFeed> GetDiscoverFeedAsync(CancellationToken ct = default)
     {
         await Delay(ct).ConfigureAwait(false);
-        var all = _data.Channels;
-        if (start < 0) start = 0;
-        if (start >= all.Length) return [];
-        int end = count > 0 ? Math.Min(all.Length, start + count) : all.Length;
-        var result = new List<DiscoverChannel>(end - start);
-        for (int i = start; i < end; i++)
-        {
-            var ch = all[i];
-            if (songsPerChannel > 0 && ch.Songs.Length > songsPerChannel)
-                ch = ch with { Songs = ch.Songs[..songsPerChannel] };
-            result.Add(ch);
-        }
-        return result.ToArray();
+        return _data.Discover;
     }
 
     public async Task<PersonalFmResult> GetPersonalFmAsync(string mode = "normal", string action = "play",
@@ -335,6 +320,8 @@ public sealed class FixtureMusicBackend : IMusicBackend, ICoverCacheControl, IDi
         foreach (var song in AllSongs())
             if (song.AlbumId == albumId)
                 return new AlbumDetail(new Album(albumId, song.Album, song.Artist, song.ArtistId, song.Cover, "", ""), [song]);
+        foreach (var album in _data.Discover.Albums)
+            if (album.Id == albumId) return new AlbumDetail(album, []);
         return new AlbumDetail(new Album(albumId, "未知专辑", "未知歌手", "", "", "", ""), []);
     }
 
@@ -368,6 +355,13 @@ public sealed class FixtureMusicBackend : IMusicBackend, ICoverCacheControl, IDi
             foreach (var song in group.Songs) yield return song;
         foreach (var group in _data.PlaylistSongs.Values)
             foreach (var song in group) yield return song;
+        foreach (var card in _data.Discover.Cards)
+            foreach (var song in card.Songs) yield return song;
+        foreach (var box in _data.Discover.BlindBoxes)
+            foreach (var tag in box.Tags)
+                foreach (var song in tag.Songs) yield return song;
+        foreach (var group in _data.Discover.NewSongs)
+            foreach (var song in group.Songs) yield return song;
     }
 
     private Task Delay(CancellationToken ct) => _latencyMs > 0 ? Task.Delay(_latencyMs, ct) : Task.CompletedTask;

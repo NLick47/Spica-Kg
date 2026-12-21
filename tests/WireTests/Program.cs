@@ -61,6 +61,7 @@ internal static class Program
         PlayUrlSpecs();
         Lyrics();
         PlaylistSongFields();
+        DiscoverFields();
         return _failures == 0 ? 0 : 1;
     }
 
@@ -457,6 +458,76 @@ internal static class Program
             Equal(song.Title, "可惜没如果", "playlist fallback parses name and strips mp3");
             Equal(song.Artist, "林俊杰", "playlist fallback parses artist from name");
         }
+    }
+
+    private static void DiscoverFields()
+    {
+        using (var doc = JsonDocument.Parse("""
+        {"ori_audio_name":"概念歌曲","author_name":"歌手甲、歌手乙","mixsongid":107503409,
+         "hash":"abc","authors":[{"author_id":"776827","author_name":"歌手甲"}],
+         "audio_info":{"hash":"ABCDEF","hash_flac":"F1","pay_type":3,"timelength_128":245054,"privilege_128":10},
+         "album_info":{"album_name":"概念专辑","album_id":"8542577","sizable_cover":"http://cover"}}
+        """))
+        {
+            var song = KugouMusicBackend.MapDiscoverSong(doc.RootElement);
+            Equal(song.Id, "107503409", "discover concept song id");
+            Equal(song.Title, "概念歌曲", "discover concept song uses ori_audio_name");
+            Equal(song.Artist, "歌手甲、歌手乙", "discover concept song artist");
+            Equal(song.Album, "概念专辑", "discover concept song album");
+            Equal(song.AlbumId, "8542577", "discover concept song album id");
+            Equal(song.Source, "ABCDEF", "discover concept song uses audio hash");
+            Equal(song.Duration, 245, "discover concept song duration from ms");
+            Equal(song.Quality, "FLAC", "discover concept song quality");
+            Equal(song.Cover, "http://cover", "discover concept song cover");
+            Equal(song.ArtistId, "776827", "discover concept song artist id");
+            Check(song.Vip, "discover concept song vip flag");
+        }
+
+        using (var doc = JsonDocument.Parse("""
+        {"songname":"新歌","author_name":"周深","album_name":"新碟","album_id":217476541,
+         "album_audio_id":994545635,"hash":"93E33952","hash_flac":"447B","timelength":175000,
+         "album_sizable_cover":"http://cover2","privilege":8,
+         "authors":[{"author_id":169967,"author_name":"周深"}]}
+        """))
+        {
+            var song = KugouMusicBackend.MapNewsongPublishSong(doc.RootElement);
+            Equal(song.Id, "994545635", "new song publish id");
+            Equal(song.Title, "新歌", "new song publish title");
+            Equal(song.Artist, "周深", "new song publish artist");
+            Equal(song.Album, "新碟", "new song publish album");
+            Equal(song.Source, "93E33952", "new song publish hash");
+            Equal(song.Duration, 175, "new song publish duration");
+            Equal(song.Quality, "FLAC", "new song publish quality");
+            Equal(song.Cover, "http://cover2", "new song publish cover");
+            Check(!song.Vip, "new song publish vip flag");
+        }
+
+        using (var doc = JsonDocument.Parse("""
+        {"songname":"器乐","singername":"作曲人","remark":"国风配乐","album_audio_id":690939435,
+         "hash":"72a8","320hash":"320","sqhash":"sq","duration":158,"cover":"http://cover3",
+         "privilege":8,"authors":[{"author_id":7518927,"author_name":"作曲人"}]}
+        """))
+        {
+            var song = KugouMusicBackend.MapNewsongRecommendSong(doc.RootElement);
+            Equal(song.Id, "690939435", "newsong recommend id");
+            Equal(song.Title, "器乐", "newsong recommend title");
+            Equal(song.Artist, "作曲人", "newsong recommend artist");
+            Equal(song.Album, "国风配乐", "newsong recommend album");
+            Equal(song.Duration, 158, "newsong recommend duration");
+            Equal(song.Quality, "FLAC", "newsong recommend quality");
+            Equal(song.Cover, "http://cover3", "newsong recommend cover");
+        }
+
+        using var session = new KugouWireSession("{\"guid\":\"g1\",\"uuid\":\"u1\"}");
+        var card = KugouMusicBackend.DiscoverCardSpec(session, 3101, 8, "1700000000");
+        Equal(card.Method, "POST", "discover card method");
+        Equal(card.Path, "/youth/v1/song/single_card_recommend", "discover card path");
+        Check(card.ClearDefaults && card.Sign == WireSign.Default, "discover card concept signing");
+        Check(card.Params.Contains(("card_id", "3101")) && card.Params.Contains(("pagesize", "8"))
+            && card.Params.Contains(("ver", "v2")) && card.Params.Contains(("module_id", "1"))
+            && card.Params.Contains(("platform", "android")) && card.Params.Contains(("appid", "3116")),
+            "discover card params");
+        Equal(card.Body, "{\"source_mixsong\":\"\",\"tagid\":\"\",\"u_info\":\"\"}", "discover card body");
     }
 
     private static void Lyrics()

@@ -19,7 +19,7 @@ public static class SnapshotRecorder
     private static readonly string[] FmModes = ["normal", "small", "peak"];
  
     private static readonly string[] CoverPixels = ["128", "400"];
-    private const int MaxCoverUrls = 100;
+    private const int MaxCoverUrls = 260;
     private const int MaxPlaylistCovers = 10;
     private const int MaxSongsForCovers = 60;
     private static readonly string StateDirEnv = "SPICA_KG_STATE_DIR";
@@ -42,8 +42,8 @@ public static class SnapshotRecorder
 
         data.Catalog = await backend.GetCatalogAsync(ct).ConfigureAwait(false);
         data.Daily = await backend.GetDailyRecommendAsync(ct).ConfigureAwait(false);
-        try { data.Channels = await backend.GetDiscoverChannelsAsync(ct).ConfigureAwait(false); }
-        catch (Exception ex) { Console.Error.WriteLine($"[snapshot] channels skipped: {ex.Message}"); }
+        try { data.Discover = await backend.GetDiscoverFeedAsync(ct).ConfigureAwait(false); }
+        catch (Exception ex) { Console.Error.WriteLine($"[snapshot] discover skipped: {ex.Message}"); }
         try { data.Qr = await backend.CreateQrLoginAsync(ct).ConfigureAwait(false); }
         catch (Exception ex) { Console.Error.WriteLine($"[snapshot] qr skipped: {ex.Message}"); }
 
@@ -55,6 +55,11 @@ public static class SnapshotRecorder
 
         var songs = new List<Song>(data.Catalog.Songs);
         songs.AddRange(data.Daily.Songs);
+        foreach (var card in data.Discover.Cards) songs.AddRange(card.Songs);
+        foreach (var box in data.Discover.BlindBoxes)
+            foreach (var tag in box.Tags)
+                songs.AddRange(tag.Songs);
+        foreach (var group in data.Discover.NewSongs) songs.AddRange(group.Songs);
         foreach (var group in data.Search.Values)
             songs.AddRange(group.Songs);
         foreach (var group in data.Fm.Values)
@@ -150,8 +155,14 @@ public static class SnapshotRecorder
             foreach (string cover in playlist.Covers.Take(1)) AddCover(cover);
         foreach (var album in data.Search.Values.SelectMany(g => g.Albums).Take(MaxPlaylistCovers)) AddCover(album.Cover);
         foreach (var artist in data.Search.Values.SelectMany(g => g.Artists).Take(MaxPlaylistCovers)) AddCover(artist.Avatar);
-        foreach (var channel in data.Channels)
-            foreach (var song in channel.Songs.Take(3)) AddCover(song.Cover);
+        foreach (var album in data.Discover.Albums) AddCover(album.Cover);
+        foreach (var card in data.Discover.Cards)
+            foreach (var song in card.Songs) AddCover(song.Cover);
+        foreach (var box in data.Discover.BlindBoxes)
+            foreach (var tag in box.Tags)
+                foreach (var song in tag.Songs) AddCover(song.Cover);
+        foreach (var group in data.Discover.NewSongs)
+            foreach (var song in group.Songs) AddCover(song.Cover);
 
         int savedCovers = 0;
         foreach (string url in coverUrls.Take(MaxCoverUrls))

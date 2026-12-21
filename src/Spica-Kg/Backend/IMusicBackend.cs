@@ -59,10 +59,7 @@ public interface IMusicBackend
     Task<string[]> GetLikedSongIdsAsync(CancellationToken ct = default);
 
     
-    Task<DiscoverChannel[]> GetDiscoverChannelsAsync(CancellationToken ct = default);
-
-    
-    Task<DiscoverChannel[]> GetDiscoverChannelsAsync(int start, int count, int songsPerChannel, CancellationToken ct = default);
+    Task<DiscoverFeed> GetDiscoverFeedAsync(CancellationToken ct = default);
 
     
     

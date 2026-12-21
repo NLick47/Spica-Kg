@@ -105,6 +105,60 @@ internal static partial class Program
         Check(backend2.CheckInCalls == 0, "同一天重复启动不重复签到", backend2.CheckInCalls.ToString());
     }
 
+    private static void DiscoverFeedTests()
+    {
+        var backend = new FakeBackend();
+        var heroSongs = new[] { MakeSong("hero0", "Hero 0"), MakeSong("hero1", "Hero 1"), MakeSong("hero2", "Hero 2") };
+        backend.DiscoverFeed = new DiscoverFeed(
+            [
+                new DiscoverCard(3101, "概念er新推", "概念er新推", heroSongs),
+                new DiscoverCard(3005, "潮流尝鲜", "潮流尝鲜", [MakeSong("fresh0", "Fresh 0")]),
+            ],
+            [
+                new DiscoverBlindBox([new DiscoverBlindTag(1, "摇滚", [MakeSong("rock0", "Rock 0")])]),
+                new DiscoverBlindBox([new DiscoverBlindTag(9, "纯音乐", [MakeSong("pure0", "Pure 0")])]),
+            ],
+            [new DiscoverNewSongs("all", "全部", [MakeSong("new0", "New 0")])],
+            [new Album("album1", "新碟", "歌手", "11", "cover", "", "2026-12-01")]);
+        var store = NewStore(backend, new ScriptedAudioPlayer());
+        var player = store.Player;
+        player.Page = Page.Discover;
+
+        Check(store.ShowPageSkeleton(Page.Discover), "探索发现首屏数据未就绪时显示骨架");
+        Step(store);
+        WaitFor(store, () => !store.ShowPageSkeleton(Page.Discover), "探索发现数据就绪");
+        Check(player.DiscoverCards.Length == 2 && player.DiscoverBlindBoxes.Length == 2
+            && player.DiscoverNewSongs.Length == 1 && player.DiscoverAlbums.Length == 1,
+            "探索发现装载卡片、盲盒、新歌与新碟");
+        Check(player.DiscoverCardTracksAt(0).Length == 3
+            && player.DiscoverBlindTracksAt(1, 0).Length == 1
+            && player.DiscoverNewSongTracksAt(0).Length == 1,
+            "探索发现把各区块歌曲映射为可播放曲目");
+        Check(player[player.DiscoverCardTracksAt(0)[1]].Id == "hero1", "探索发现曲目索引指向对应歌曲");
+
+        Step(store, 2);
+        Check(backend.DiscoverCalls == 1, "探索发现数据加载一次后不重复请求", backend.DiscoverCalls.ToString());
+
+        player.OpenDiscoverDetail("概念er新推", player.DiscoverCardTracksAt(0));
+        Check(player.DiscoverDetailOpen && player.DiscoverDetailTitle == "概念er新推"
+            && player.DiscoverDetailTracks.Length == 3, "打开探索发现详情子页保留标题与全部曲目");
+        player.CloseDiscoverDetail();
+        Check(!player.DiscoverDetailOpen && player.DiscoverDetailTracks.Length == 0
+            && player.DiscoverDetailTitle.Length == 0, "关闭探索发现详情子页清空临时状态");
+
+        store.PlayFrom(player.DiscoverCardTracksAt(0), 1, "概念er新推");
+        WaitFor(store, () => player.Playing == player.DiscoverCardTracksAt(0)[1], "探索发现卡片歌曲进入播放");
+        Check(player.Current.Id == "hero1", "探索发现播放起点与卡片曲目一致");
+
+        var empty = new PlayerState(
+            new Catalog([], [], [], [], [], [], new Dictionary<string, LyricLine[]>()),
+            new DailyRecommend("", "", []));
+        empty.SetDiscoverFeed(new DiscoverFeed([], [], [], []));
+        Check(empty.DiscoverCards.Length == 0 && empty.DiscoverCardTracksAt(0).Length == 0
+            && empty.DiscoverBlindTracksAt(0, 0).Length == 0 && empty.DiscoverNewSongTracksAt(0).Length == 0,
+            "探索发现空数据时各区块安全返回空曲目");
+    }
+
     private static bool WaitForUpdateVersion(AppUpdateChecker checker, string version, int timeoutMs = 3000)
     {
         var sw = Stopwatch.StartNew();

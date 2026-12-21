@@ -22,10 +22,9 @@ public sealed partial class AppStore
         _coverFailureUntil.Clear();
         _mineState = LoadState.Idle;
         _recommendedPlaylistsState = LoadState.Idle;
-        _channelsState = LoadState.Idle;
+        _discoverState = LoadState.Idle;
         _ranksState = LoadState.Idle;
         _historyState = LoadState.Idle;
-        _discoverRestStarted = false;
         Content = LoadState.Loading;
         ContentError = null;
         _clock.Freeze(_clock.Position);
@@ -44,7 +43,7 @@ public sealed partial class AppStore
             {
                 if (generation != _generation) return;
                 var catalog = new Catalog([], [], [], [], [], [], new Dictionary<string, LyricLine[]>());
-                Player = new PlayerState(catalog, daily, _prefs, [], _clock);
+                Player = new PlayerState(catalog, daily, _prefs, _clock);
                 _trackCancel?.Cancel();
                 _trackCancel = null;
                 ++_trackRequest;
@@ -135,7 +134,7 @@ public sealed partial class AppStore
         if (Content != LoadState.Ready) return false;
         return page switch
         {
-            Page.Discover => Pending(_channelsState) || Pending(_recommendedPlaylistsState) || Pending(_ranksState),
+            Page.Discover => Pending(_discoverState) || Pending(_recommendedPlaylistsState) || Pending(_ranksState),
             Page.RecommendedPlaylists => Pending(_recommendedPlaylistsState),
             Page.Playlists => Pending(_recommendedPlaylistsState) || Pending(_mineState),
             Page.History => Pending(_historyState),
@@ -150,7 +149,7 @@ public sealed partial class AppStore
         switch (player.Page)
         {
             case Page.Discover:
-                EnsureChannels(player);
+                EnsureDiscover(player);
                 EnsureRecommendedPlaylists(player);
                 EnsureRanks(player);
                 break;
@@ -167,97 +166,55 @@ public sealed partial class AppStore
     }
 
     
-    private const int DiscoverFirstChannels = 4;
-    private const int DiscoverChannelSongs = 8;
-    private const int DiscoverFirstRanks = 3;
-    private const int DiscoverRankSongs = 6;
+    private const int DiscoverRankSongs = 10;
 
-    private void EnsureChannels(PlayerState player)
+    private void EnsureDiscover(PlayerState player)
     {
-        if (_channelsState != LoadState.Idle) return;
-        _channelsState = LoadState.Loading;
+        if (_discoverState != LoadState.Idle) return;
+        _discoverState = LoadState.Loading;
         int generation = _generation;
         var token = _contentCancel?.Token ?? default;
         Run(async ct =>
         {
-            var channels = await _backend.GetDiscoverChannelsAsync(0, DiscoverFirstChannels, DiscoverChannelSongs, ct)
-                .ConfigureAwait(false);
+            var feed = await _backend.GetDiscoverFeedAsync(ct).ConfigureAwait(false);
             return () =>
             {
                 if (!IsCurrent(player, generation)) return;
-                player.SetChannels(channels);
-                _channelsState = LoadState.Ready;
-                RequestChannelCovers(channels);
+                player.SetDiscoverFeed(feed);
+                _discoverState = LoadState.Ready;
+                RequestDiscoverCovers(feed);
             };
-        }, ex => FailBackground(generation, player, ex, () => _channelsState = LoadState.Failed), token);
+        }, ex => FailBackground(generation, player, ex, () => _discoverState = LoadState.Failed), token);
     }
 
-    
-    private void RequestChannelCovers(DiscoverChannel[] channels)
+    private void RequestDiscoverCovers(DiscoverFeed feed)
     {
-        for (int i = 0; i < channels.Length; i++)
+        if (feed.Cards is { } cards)
+            for (int i = 0; i < cards.Length; i++)
+            {
+                var songs = cards[i].Songs;
+                if (songs.Length > 0 && songs[0].Cover.Length > 0)
+                    RequestCover(songs[0].Cover, CoverSlot.Large);
+            }
+        if (feed.BlindBoxes is { } boxes)
+            for (int b = 0; b < boxes.Length; b++)
+            {
+                var tags = boxes[b].Tags;
+                if (tags is null || tags.Length == 0) continue;
+                var songs = tags[0].Songs;
+                if (songs is null) continue;
+                for (int k = 0; k < songs.Length && k < 4; k++)
+                    if (songs[k].Cover.Length > 0) RequestCover(songs[k].Cover, CoverSlot.Small);
+            }
+        if (feed.NewSongs is { } newSongs && newSongs.Length > 0)
         {
-            var songs = channels[i].Songs;
-            if (songs.Length > 0 && songs[0].Cover.Length > 0)
-                RequestCover(songs[0].Cover, CoverSlot.Large);
+            var songs = newSongs[0].Songs;
+            for (int k = 0; k < songs.Length && k < 6; k++)
+                if (songs[k].Cover.Length > 0) RequestCover(songs[k].Cover, CoverSlot.Small);
         }
-    }
-
-    
-    private void StartDiscoverRest(PlayerState player, int generation)
-    {
-        _discoverRestStarted = true;
-        var ct = _contentCancel?.Token ?? default;
-        RunTracked("discover rest", async () =>
-        {
-            DiscoverChannel[] moreChannels = [];
-            try
-            {
-                moreChannels = await _backend
-                    .GetDiscoverChannelsAsync(DiscoverFirstChannels, 0, DiscoverChannelSongs, ct)
-                    .ConfigureAwait(false);
-            }
-            catch (OperationCanceledException) when (ct.IsCancellationRequested)
-            {
-                return;
-            }
-            catch (Exception ex)
-            {
-                Console.Error.WriteLine($"[Store] remaining channels failed: {ex.Message}");
-            }
-            if (moreChannels.Length > 0)
-            {
-                Post(() =>
-                {
-                    if (!IsCurrent(player, generation)) return;
-                    player.AppendChannels(moreChannels);
-                    RequestChannelCovers(moreChannels);
-                });
-            }
-
-            RankData moreRanks = new([], []);
-            try
-            {
-                moreRanks = await _backend.GetRanksAsync(DiscoverFirstRanks, 0, DiscoverRankSongs, ct)
-                    .ConfigureAwait(false);
-            }
-            catch (OperationCanceledException) when (ct.IsCancellationRequested)
-            {
-                return;
-            }
-            catch (Exception ex)
-            {
-                Console.Error.WriteLine($"[Store] remaining ranks failed: {ex.Message}");
-            }
-            if (moreRanks.Ranks.Length > 0)
-            {
-                Post(() =>
-                {
-                    if (!IsCurrent(player, generation)) return;
-                    player.AppendRanks(moreRanks);
-                });
-            }
-        });
+        if (feed.Albums is { } albums)
+            for (int i = 0; i < albums.Length && i < 6; i++)
+                if (albums[i].Cover.Length > 0) RequestCover(albums[i].Cover, CoverSlot.Large);
     }
 
     private void EnsureRecommendedPlaylists(PlayerState player)
@@ -286,7 +243,7 @@ public sealed partial class AppStore
         var token = _contentCancel?.Token ?? default;
         Run(async ct =>
         {
-            var ranks = await _backend.GetRanksAsync(0, DiscoverFirstRanks, DiscoverRankSongs, ct).ConfigureAwait(false);
+            var ranks = await _backend.GetRanksAsync(0, 0, DiscoverRankSongs, ct).ConfigureAwait(false);
             return () =>
             {
                 if (!IsCurrent(player, generation)) return;
