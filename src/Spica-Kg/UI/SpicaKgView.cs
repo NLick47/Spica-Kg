@@ -421,7 +421,9 @@ internal sealed partial class SpicaKgView
             DrawDetail(ref ui, frame.Offset(0f, y0));
         }
         DrawOverlays(ref ui, w, h, detail || detailClosing);
-        if (player.IsPlaying || player.Loading) ui.Context.RequestWakeAt(ui.Context.Now + 1.0 / 60.0);
+        // 播放时底栏进度与时间标签需要更新：10Hz 对 4 分钟长、几百像素宽的进度条已足够平滑。
+        // 逐字歌词 / 黑胶 / 悬停等需要更高帧率的控件各自在自己的绘制里请求。
+        if (player.IsPlaying) ui.Context.RequestWakeAt(ui.Context.Now + 1.0 / 10.0);
     }
 
     private void DrawMainWorkspace(ref Ui ui, in Rect frame, PlayerState player, float w, float h)
@@ -1557,6 +1559,9 @@ internal sealed partial class SpicaKgView
                 }
             }
         }
+        // 逐字填充随播放进度连续推进：只有歌词可见且正在播放时才需要高帧率
+        if (s.IsPlaying && ui.Context.AnimationsEnabled)
+            ui.Context.RequestWakeAt(ui.Context.Now + 1.0 / 60.0);
     }
 
 
@@ -2810,7 +2815,8 @@ internal sealed partial class SpicaKgView
                 float period = Pause + travel / Speed;
                 float t = (float)((ui.Context.Now - _detailTitleAt) % period);
                 if (t > Pause) offset = MathF.Min(travel, (t - Pause) * Speed);
-                ui.Context.RequestWakeAt(ui.Context.Now + 1.0 / 60.0);
+                // 36px/s 的跑马灯 30fps 足够平滑
+                ui.Context.RequestWakeAt(ui.Context.Now + 1.0 / 30.0);
             }
         }
 
@@ -3033,6 +3039,8 @@ internal sealed partial class SpicaKgView
 
             _vinylAngle += speed * (MathF.Tau / 20f) * dt;
             if (_vinylAngle > MathF.Tau) _vinylAngle -= MathF.Tau;
+            // 播放/加减速期间唱片在转：动画值停稳后自动不再请求
+            if (s.IsPlaying) ui.Context.RequestWakeAt(ui.Context.Now + 1.0 / 60.0);
         }
 
         ui.Glow(halo, Color.Black.WithAlpha(light ? 0.9f : 1f));

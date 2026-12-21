@@ -37,6 +37,8 @@ internal sealed class AppUpdateChecker : IDisposable
     private bool _started;
     private bool _disposed;
 
+    public event Action? Changed;
+
     public string? Version
     {
         get { lock (_gate) return _versionText; }
@@ -87,6 +89,7 @@ internal sealed class AppUpdateChecker : IDisposable
             _lastError = null;
         }
         _ = Task.Run(() => CheckAsync(manual: false, _currentVersion));
+        NotifyChanged();
     }
 
     public bool CheckNow()
@@ -105,7 +108,14 @@ internal sealed class AppUpdateChecker : IDisposable
             _lastError = null;
         }
         _ = Task.Run(() => CheckAsync(manual: true, currentVersion));
+        NotifyChanged();
         return true;
+    }
+
+    private void NotifyChanged()
+    {
+        try { Changed?.Invoke(); }
+        catch (Exception ex) { Console.Error.WriteLine("[updater] changed handler failed: " + ex.Message); }
     }
 
     public string? OpenReleasePage()
@@ -222,6 +232,7 @@ internal sealed class AppUpdateChecker : IDisposable
             }
             _state = result;
         }
+        NotifyChanged();
     }
 
     private static HttpClient CreateHttpClient()

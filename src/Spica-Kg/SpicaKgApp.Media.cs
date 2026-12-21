@@ -14,7 +14,7 @@ internal sealed partial class SpicaKgApp
     {
         if (services.Headless) return;
         if (Environment.GetEnvironmentVariable("SPICA_KG_MEDIA") is "0") return;
-        Action wake = () => Volatile.Write(ref _wakeFlag, 1);
+        Action wake = services.RequestFrame;
 
         if (OperatingSystem.IsWindows())
         {

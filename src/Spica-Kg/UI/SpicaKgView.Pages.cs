@@ -1581,7 +1581,7 @@ internal sealed partial class SpicaKgView
                 double now = ui.Context.Now;
                 float phase = (float)(now / (busy ? 0.9 : 1.8) % 1.0);
                 ui.FillCircle(dotCx, dotCy, 3f + 5f * phase, dotInk.WithAlpha(0.5f * (1f - phase)));
-                ui.Context.RequestWakeAt(now + 1.0 / 60.0);
+                ui.Context.RequestWakeAt(now + 1.0 / 30.0);
             }
             ui.FillCircle(dotCx, dotCy, 3f, dotInk);
             if (busy)

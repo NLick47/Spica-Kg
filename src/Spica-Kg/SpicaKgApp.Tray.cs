@@ -223,6 +223,7 @@ internal sealed partial class SpicaKgApp
     private void PostTray(Action command)
     {
         lock (_trayCommands) _trayCommands.Enqueue(command);
+        _services?.RequestFrame();
     }
 
     private void DrainTrayCommands()
@@ -625,7 +626,7 @@ internal sealed partial class SpicaKgApp
         OnMainWindowShown();
         _services.Window.Visible = true;
         _services.Window.Activate();
-        Volatile.Write(ref _wakeFlag, 1);
+        _services.RequestFrame();
     }
 
     private void ToggleMainWindow()

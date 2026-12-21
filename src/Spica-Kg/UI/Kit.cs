@@ -321,7 +321,7 @@ internal static class Kit
         float a = animating ? (float)(ui.Context.Now * 4.5 % MathF.Tau) : 0f;
         ui.StrokeCircle(cx, cy, radius, 2.5f, SpicaKgTheme.Track);
         ui.StrokeArc(cx, cy, radius, a, a + 2.0f, 2.5f, color ?? ui.Theme.ResolvedTokens.Nav.ActiveIndicator);
-        if (animating) ui.Context.RequestWakeAt(ui.Context.Now + 1.0 / 60.0);
+        if (animating) ui.Context.RequestWakeAt(ui.Context.Now + 1.0 / 20.0);
     }
 
     
@@ -339,7 +339,8 @@ internal static class Kit
             float bh = minH + (maxH - minH) * k;
             ui.Fill(new Rect(left + i * step, cy - bh * 0.5f, width, bh), color);
         }
-        if (animating) ui.Context.RequestWakeAt(now + 1.0 / 60.0);
+        // 暂停时是静止的三条短柱：不请求帧，否则带当前歌曲行的页面暂停后也会每帧重画
+        if (animating && playing) ui.Context.RequestWakeAt(now + 1.0 / 15.0);
     }
 
     

@@ -18,7 +18,7 @@ internal static class Skeleton
             ? new Color(20, 28, 46, (byte)MathF.Round(27f + 20f * (1f - pulse)))
             : Color.Lerp(tok.Card.Background, SpicaKgTheme.Surface3, 0.35f + 0.45f * pulse);
         
-        if (animating) ui.Context.RequestWakeAt(ui.Context.Now + 1.0 / 60.0);
+        if (animating) ui.Context.RequestWakeAt(ui.Context.Now + 1.0 / 20.0);
         var col = content.Inset(24f, 18f, 24f, 12f);
         switch (state.Page)
         {

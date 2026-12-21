@@ -47,7 +47,6 @@ internal sealed partial class SpicaKgApp : IHostedApp
     private IAudioPlayer? _audio;
     private IMusicBackend? _musicBackend;
     private RiftThemeTransition? _pendingTransition;
-    private int _wakeFlag;
     private bool _startupApplied;
     private bool _updateErrorLogged;
     private bool _updaterStarted;
@@ -154,9 +153,10 @@ internal sealed partial class SpicaKgApp : IHostedApp
 
         _store = new AppStore(musicBackend, sessions, local, _audio);
         _store.CoverReady += _assets.Register;
-        _store.Wake += () => Volatile.Write(ref _wakeFlag, 1);
+        _store.Wake += services.RequestFrame;
         _store.Start();
         _updater = new AppUpdateChecker();
+        _updater.Changed += services.RequestFrame;
         _view = new SpicaKgView(_store, _assets, _headless, RequestThemeRift, _updater);
         EnsureUpdateCheck();
 
@@ -170,25 +170,35 @@ internal sealed partial class SpicaKgApp : IHostedApp
     public FontSession BuildFonts(in FontRecipeContext recipe)
         => recipe.BuildDefault(SpicaKgTheme.Type);
 
+    // 按需出帧模式下逻辑节拍：加载/寻址时保持 60Hz 走状态机；播放 10Hz 足够检测曲尾与进度；
+    // 其它情况低频兜底（签到轮询、落盘防抖、托盘/媒体会话同步），异步结果本身会 RequestFrame。
+    public double TickInterval(bool windowVisible)
+    {
+        var player = _store.Player;
+        if (!ReferenceEquals(player, PlayerState.Empty))
+        {
+            if (player.Loading) return 1.0 / 60.0;
+            // 隐藏时托盘/菜单栏歌词状态条按 tick 刷新：开着菜单栏歌词时 20Hz 保持逐字进度顺滑
+            if (player.IsPlaying) return _trayLyricsShown ? 0.05 : 0.1;
+        }
+        if (_store.HasPendingRequests) return windowVisible ? 0.1 : 0.5;
+        return windowVisible ? 0.25 : 1.0;
+    }
+
     public void Update(in HostFrame frame)
     {
         UpdateTray();
         DrainMediaCommands();
         EnsureUpdateCheck();
 
-        if (Volatile.Read(ref _wakeFlag) == 1)
-        {
-            Volatile.Write(ref _wakeFlag, 0);
-            frame.Context.RequestWakeAt(frame.Context.Now);
-        }
-
-        
         var player = _store.Player;
         if (_store.Content == LoadState.Ready)
         {
             if (!_startupApplied)
             {
                 _startupApplied = true;
+                // 启动动作可能改页面/打开浮层，按需出帧下需要显式补一帧把它画出来
+                frame.Context.RequestWakeAt(frame.Now);
                 
                 bool waitPlaylist = _startupSearch is null && _startupPlaylist >= 0
                     && _startupPlaylist >= player.Playlists.Length;
@@ -210,7 +220,10 @@ internal sealed partial class SpicaKgApp : IHostedApp
             if (_startupSearch is null && _startupPlaylist >= 0
                 && player.Playlists.Length > _startupPlaylist
                 && !ReferenceEquals(player.OpenPlaylist, player.Playlists[_startupPlaylist]))
+            {
                 _store.OpenPlaylist(player.Playlists[_startupPlaylist]);
+                frame.Context.RequestWakeAt(frame.Now);
+            }
         }
 
         try
