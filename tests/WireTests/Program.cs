@@ -60,6 +60,7 @@ internal static class Program
         CheckInSpecs();
         PlayUrlSpecs();
         Lyrics();
+        LyricSearchSpecs();
         PlaylistSongFields();
         DiscoverFields();
         return _failures == 0 ? 0 : 1;
@@ -559,6 +560,33 @@ internal static class Program
         var broken = KugouMusicBackend.ParseKrc("[language:not-base64]\n[1000,1000]<0,500,0>Hello\n");
         Equal(broken.Length, 1, "krc bad language keeps lyrics");
         Check(broken[0].Translation is null, "krc bad language ignored");
+    }
+
+    private static void LyricSearchSpecs()
+    {
+        var fmSong = new Song("123456", "小熊 (依然依然)", "金志文", "小熊 (依然依然)", 228, "", "128K", "", "", 0,
+            true, "1F534AA9C430706E9A7D252FE4CE11D9", "217907363", "995881286", "3067");
+        var spec = KugouMusicBackend.LyricSearchSpec(fmSong, "金志文 - 小熊 (依然依然)");
+        Check(spec.Params.Contains(("album_audio_id", "995881286")), "歌词搜索优先使用混音 ID 作为 album_audio_id");
+        Check(spec.Params.Contains(("hash", "1f534aa9c430706e9a7d252fe4ce11d9")), "歌词搜索 hash 使用小写");
+
+        var hashOnly = fmSong with { Id = "1F534AA9C430706E9A7D252FE4CE11D9", MixSongId = "" };
+        Check(KugouMusicBackend.LyricSearchSpec(hashOnly, "金志文 - 小熊 (依然依然)")
+                .Params.Contains(("album_audio_id", "0")), "无数字混音 ID 时 album_audio_id 退化为 0");
+        var idOnly = fmSong with { MixSongId = "" };
+        Check(KugouMusicBackend.LyricSearchSpec(idOnly, "金志文 - 小熊 (依然依然)")
+                .Params.Contains(("album_audio_id", "123456")), "无混音 ID 时回退到歌曲 ID");
+
+        using var fmDoc = JsonDocument.Parse("""
+        {"songname":"小熊 (依然依然)","author_name":"金志文","hash":"1F534AA9C430706E9A7D252FE4CE11D9",
+         "time_length":228,"album_id":"217907363","songid":123456,"mixsongid":"995881286","privilege":10,
+         "singerinfo":[{"id":"3067","name":"金志文"}],"trans_param":{"union_cover":"http://cover/{size}"}}
+        """);
+        var mapped = KugouMusicBackend.MapPersonalFmSong(fmDoc.RootElement);
+        Equal(mapped.MixSongId, "995881286", "私人 FM 歌曲保留混音 ID");
+        Equal(mapped.Source, "1F534AA9C430706E9A7D252FE4CE11D9", "私人 FM 歌曲保留 hash");
+        Check(KugouMusicBackend.LyricSearchSpec(mapped, "金志文 - 小熊 (依然依然)")
+                .Params.Contains(("album_audio_id", "995881286")), "私人 FM 歌词搜索使用混音 ID");
     }
 
     

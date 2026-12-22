@@ -814,7 +814,7 @@ public sealed class KugouMusicBackend : IMusicBackend, ICoverCacheControl, IDisp
         return new PersonalFmResult(songs.ToArray(), responseMode);
     }
 
-    private static Song MapPersonalFmSong(JsonElement item)
+    internal static Song MapPersonalFmSong(JsonElement item)
     {
         string hash = FirstNonEmpty(Text(item, "hash"), Text(item, "hash_128"));
         string title = Text(item, "songname");
@@ -1224,7 +1224,7 @@ public sealed class KugouMusicBackend : IMusicBackend, ICoverCacheControl, IDisp
         try
         {
             using var doc = await wire.RequestAsync(
-                LyricSearchSpec(song.Id, song.Source, keyword), ct).ConfigureAwait(false);
+                LyricSearchSpec(song, keyword), ct).ConfigureAwait(false);
             var root = doc.RootElement;
             if (root.TryGetProperty("candidates", out var candidates)
                 && candidates.ValueKind == JsonValueKind.Array
@@ -3350,19 +3350,22 @@ public sealed class KugouMusicBackend : IMusicBackend, ICoverCacheControl, IDisp
             : "0";
     }
 
-    private static WireRequest LyricSearchSpec(string id, string hash, string keyword)
-        => new Spec("GET", "/v1/search", baseUrl: KugouClientProfile.LyricsHost)
+    internal static WireRequest LyricSearchSpec(Song song, string keyword)
+    {
+        string albumAudioId = NumericId(FirstNonEmpty(song.MixSongId, song.Id));
+        return new Spec("GET", "/v1/search", baseUrl: KugouClientProfile.LyricsHost)
             .Object("params")
-                .Text("album_audio_id", id)
+                .Text("album_audio_id", albumAudioId)
                 .Text("appid", KugouClientProfile.AppId)
                 .Text("clientver", KugouClientProfile.ClientVersion)
                 .Text("duration", "0")
-                .Text("hash", hash.ToLowerInvariant())
+                .Text("hash", song.Source.ToLowerInvariant())
                 .Text("keyword", keyword)
                 .Text("lrctxt", "1")
                 .Text("man", "no")
             .End()
             .Build();
+    }
 
     private static WireRequest LyricDownloadSpec(string id, string accessKey, string fmt) => new Spec("GET", "/download", baseUrl: KugouClientProfile.LyricsHost)
         .Object("params")
