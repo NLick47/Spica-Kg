@@ -207,6 +207,17 @@ internal static partial class Program
             "本地历史不覆盖在线曲库的正确元数据");
         Check(restored.HistoryEntries[0].Song.Title == "晴天",
             "恢复历史时保留在线元数据");
+
+        var flac = new Song("995881286", "小熊 (依然依然)", "金志文", "小熊 (依然依然)", 228, "", "FLAC",
+            "", "", 0, true, "HASH_FLAC", "217907363", "3067");
+        var qualityCatalog = new Catalog([flac], [], [], [], [], [], new Dictionary<string, LyricLine[]>());
+        var qualityPlayer = new PlayerState(qualityCatalog, new DailyRecommend("", "", []));
+        int sameTrack = qualityPlayer.AddSong(flac with { Quality = "128K", Source = "HASH_128" });
+        Check(sameTrack == 0 && qualityPlayer[0].Quality == "FLAC" && qualityPlayer[0].Source == "HASH_FLAC",
+            "私人 FM 同曲目低音质元数据不降级已有无损音质与音源");
+        int upgraded = qualityPlayer.AddSong(flac with { Quality = "Hi-Res", Source = "HASH_HIRES" });
+        Check(upgraded == 0 && qualityPlayer[0].Quality == "Hi-Res" && qualityPlayer[0].Source == "HASH_HIRES",
+            "同曲目更高音质元数据可以升级音质与音源");
     }
 
     private static void SearchHistoryRules()

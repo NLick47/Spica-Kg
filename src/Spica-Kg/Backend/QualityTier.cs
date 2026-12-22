@@ -36,4 +36,12 @@ internal static class QualityTier
         HiRes => "Hi-Res",
         _ => "标准",
     };
+
+    public static int SongRank(string? quality) => quality switch
+    {
+        "Hi-Res" => 3,
+        "FLAC" => 2,
+        "320K" => 1,
+        _ => 0,
+    };
 }

@@ -435,6 +435,12 @@ public sealed partial class PlayerState
             ? incoming.Title
             : existing.Title;
         string Pick(string value, string fallback) => value.Length > 0 ? value : fallback;
+        int incomingRank = QualityTier.SongRank(incoming.Quality);
+        int existingRank = QualityTier.SongRank(existing.Quality);
+        bool useIncomingAudio = incomingRank > existingRank
+            || (incomingRank == existingRank && incoming.Quality.Length > 0);
+        string quality = useIncomingAudio ? Pick(incoming.Quality, existing.Quality) : existing.Quality;
+        string source = useIncomingAudio ? Pick(incoming.Source, existing.Source) : existing.Source;
         var merged = new Song(
             existing.Id,
             title,
@@ -442,14 +448,13 @@ public sealed partial class PlayerState
             Pick(incoming.Album, existing.Album),
             incoming.Duration > 0 ? incoming.Duration : existing.Duration,
             Pick(incoming.Cover, existing.Cover),
-            Pick(incoming.Quality, existing.Quality),
+            quality,
             Pick(incoming.Reason, existing.Reason),
             Pick(incoming.Group, existing.Group),
             incoming.Bpm != 0 ? incoming.Bpm : existing.Bpm,
             incoming.Vip || existing.Vip,
-            Pick(incoming.Source, existing.Source),
+            source,
             Pick(incoming.AlbumId, existing.AlbumId),
-            Pick(incoming.MixSongId, existing.MixSongId),
             Pick(incoming.ArtistId, existing.ArtistId));
         if (merged == existing) return;
         _songs[track] = merged;

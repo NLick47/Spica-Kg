@@ -19,7 +19,6 @@ public sealed record Song(
     bool Vip,
     string Source = "",
     string AlbumId = "",
-    string MixSongId = "",
     string ArtistId = "");
 
 public sealed record Playlist(

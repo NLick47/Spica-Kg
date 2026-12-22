@@ -839,9 +839,7 @@ public sealed class KugouMusicBackend : IMusicBackend, ICoverCacheControl, IDisp
             album = Text(albumInfo, "name");
         string mixId = Text(item, "mixsongid");
         if (mixId.Length == 0) mixId = Text(item, "album_audio_id");
-        string audioId = Text(item, "songid");
-        if (audioId.Length == 0) audioId = Text(item, "audio_id");
-        string id = audioId.Length > 0 ? audioId : mixId.Length > 0 ? mixId : hash;
+        string id = mixId.Length > 0 ? mixId : hash;
         int duration = Number(item, "time_length");
         if (duration <= 0) duration = Number(item, "timelen");
         if (duration <= 0) duration = Number(item, "duration");
@@ -851,7 +849,7 @@ public sealed class KugouMusicBackend : IMusicBackend, ICoverCacheControl, IDisp
         cover = cover.Replace("{size}", "400");
         bool vip = Number(item, "privilege") is 1 or 10;
         return new Song(id, title.Length > 0 ? title : "未知歌曲", artist, album, duration, cover,
-            "128K", "", "", 0, vip, hash, albumId, mixId, artistId);
+            "128K", "", "", 0, vip, hash, albumId, artistId);
     }
 
     private WireRequest PersonalFmSpec(KugouWireSession wire, string mode, string action, Song? current,
@@ -1017,7 +1015,7 @@ public sealed class KugouMusicBackend : IMusicBackend, ICoverCacheControl, IDisp
                 ? [KugouClientProfile.GuestQuality]
                 : QualityFallbackChain(request);
         }
-        int available = SongQualityRank(song.Quality);
+        int available = QualityTier.SongRank(song.Quality);
         var wire = GetWire();
 
         int lastStatus = 0, lastErrorCode = 0;
@@ -1134,7 +1132,7 @@ public sealed class KugouMusicBackend : IMusicBackend, ICoverCacheControl, IDisp
         }
 
         string hash = song.Source.ToLowerInvariant();
-        string albumAudioId = NumericId(FirstNonEmpty(song.MixSongId, song.Id));
+        string albumAudioId = NumericId(song.Id);
         string albumId = NumericId(song.AlbumId);
         using var authDoc = await wire.RequestAsync(
             TrackAuthorizationSpec(hash, albumAudioId, userAuth), ct).ConfigureAwait(false);
@@ -1203,14 +1201,6 @@ public sealed class KugouMusicBackend : IMusicBackend, ICoverCacheControl, IDisp
         "high" => 3,
         "flac" => 2,
         "320" => 1,
-        _ => 0,
-    };
-
-    private static int SongQualityRank(string quality) => quality switch
-    {
-        "Hi-Res" => 3,
-        "FLAC" => 2,
-        "320K" => 1,
         _ => 0,
     };
 
@@ -1848,8 +1838,7 @@ public sealed class KugouMusicBackend : IMusicBackend, ICoverCacheControl, IDisp
 
     public async Task ReportPlayedAsync(Song song, DateTimeOffset playedAt, CancellationToken ct = default)
     {
-        long mixId = ParseLong(song.MixSongId);
-        if (mixId <= 0) mixId = ParseLong(song.Id);
+        long mixId = ParseLong(song.Id);
         if (mixId <= 0) return;
         long ot = playedAt.ToUnixTimeSeconds();
         WireRequest request;
@@ -2030,7 +2019,7 @@ public sealed class KugouMusicBackend : IMusicBackend, ICoverCacheControl, IDisp
         else if (Text(item, "hash_320").Length > 0) quality = "320K";
         bool vip = Number(item, "privilege") is 1 or 10;
         return new Song(id, title.Length > 0 ? title : "未知歌曲", artist, albumName, duration, cover,
-            quality, "", "", 0, vip, hash, albumId, mixId, artistId);
+            quality, "", "", 0, vip, hash, albumId, artistId);
     }
 
     private static Album MapArtistAlbum(JsonElement item, string artistId, string fallbackArtist)
@@ -2190,7 +2179,7 @@ public sealed class KugouMusicBackend : IMusicBackend, ICoverCacheControl, IDisp
         else if (Text(audio, "hash_320").Length > 0) quality = "320K";
         bool vip = Number(item, "privilege") is 1 or 10;
         return new Song(id, title.Length > 0 ? title : "未知歌曲", artist, albumName, duration, cover,
-            quality, "", "", 0, vip, hash, albumId, mixId, artistId);
+            quality, "", "", 0, vip, hash, albumId, artistId);
     }
 
     private static string FirstSingerId(JsonElement item, string arrayName)
@@ -2322,7 +2311,7 @@ public sealed class KugouMusicBackend : IMusicBackend, ICoverCacheControl, IDisp
         string cloudArtistId = FirstSingerId(info, "singerinfo");
         if (cloudArtistId.Length == 0) cloudArtistId = FirstSingerId(info, "authors");
         var song = new Song(id, title.Length > 0 ? title : "未知歌曲", artist, albumName, duration, cover,
-            quality, "", "", 0, Number(info, "privilege") is 1 or 10, hash, albumId, mixId, cloudArtistId);
+            quality, "", "", 0, Number(info, "privilege") is 1 or 10, hash, albumId, cloudArtistId);
 
         long ot = LongNumber(record, "ot");
         if (ot <= 0) ot = LongNumber(record, "play_time");
@@ -2724,8 +2713,7 @@ public sealed class KugouMusicBackend : IMusicBackend, ICoverCacheControl, IDisp
 
         return new Song(id, Text(item, "songname"), Text(item, "author_name"), Text(item, "album_name"),
             Number(item, "time_length"), Text(item, "sizable_cover"), quality, reason, "", 0,
-            Number(item, "privilege") is 1 or 10, hash, Text(item, "album_id"), Text(item, "mixsongid"),
-            artistId);
+            Number(item, "privilege") is 1 or 10, hash, Text(item, "album_id"), artistId);
     }
 
     private static Song MapSearchSong(JsonElement item)
@@ -2743,7 +2731,7 @@ public sealed class KugouMusicBackend : IMusicBackend, ICoverCacheControl, IDisp
         if (searchArtistId.Length == 0) searchArtistId = Text(item, "SingerId");
         return new Song(id, Text(item, "OriSongName"), Text(item, "SingerName"), Text(item, "AlbumName"),
             Number(item, "Duration"), cover, quality, "", "", 0, Number(item, "AlbumPrivilege") is 1 or 10, hash,
-            Text(item, "AlbumID"), Text(item, "MixSongID"), searchArtistId);
+            Text(item, "AlbumID"), searchArtistId);
     }
 
     
@@ -2790,14 +2778,12 @@ public sealed class KugouMusicBackend : IMusicBackend, ICoverCacheControl, IDisp
 
         string albumId = Text(item, "album_id");
         if (albumId.Length == 0 && item.TryGetProperty("albuminfo", out var albumInfo)) albumId = Text(albumInfo, "id");
-        string mixId = Text(item, "mixsongid");
-        if (mixId.Length == 0) mixId = Text(item, "add_mixsongid");
         string playlistArtistId = "";
         if (item.TryGetProperty("singerinfo", out var singerArr) && singerArr.ValueKind == JsonValueKind.Array
             && singerArr.GetArrayLength() > 0)
             playlistArtistId = Text(singerArr[0], "id");
         return new Song(id, title.Length > 0 ? title : "未知歌曲", artist, album, Number(item, "timelen") / 1000, cover, quality, "", "", 0,
-            Number(item, "privilege") is 1 or 10, hash, albumId, mixId, playlistArtistId);
+            Number(item, "privilege") is 1 or 10, hash, albumId, playlistArtistId);
     }
 
     
@@ -2838,8 +2824,7 @@ public sealed class KugouMusicBackend : IMusicBackend, ICoverCacheControl, IDisp
         bool vip = Number(audio, "privilege_128") is 1 or 10 || Number(item, "privilege") is 1 or 10;
         return new Song(id, title.Length > 0 ? title : "未知歌曲", artist,
             FirstNonEmpty(Text(album, "album_name"), Text(item, "album_name")), duration, cover, quality,
-            "", "", 0, vip, hash, FirstNonEmpty(Text(album, "album_id"), Text(item, "album_id")),
-            Text(item, "mixsongid"), artistId);
+            "", "", 0, vip, hash, FirstNonEmpty(Text(album, "album_id"), Text(item, "album_id")), artistId);
     }
 
     internal static Song MapNewsongPublishSong(JsonElement item)
@@ -2858,13 +2843,13 @@ public sealed class KugouMusicBackend : IMusicBackend, ICoverCacheControl, IDisp
         if (artistId.Length == 0) artistId = Text(item, "author_id");
         return new Song(id, Text(item, "songname"), Text(item, "author_name"), Text(item, "album_name"),
             duration, cover, quality, "", "", 0, Number(item, "privilege") is 1 or 10, hash,
-            Text(item, "album_id"), FirstNonEmpty(Text(item, "mixsongid"), id), artistId);
+            Text(item, "album_id"), artistId);
     }
 
     internal static Song MapNewsongRecommendSong(JsonElement item)
     {
         string hash = Text(item, "hash");
-        string id = FirstNonEmpty(Text(item, "album_audio_id"), Text(item, "songid"));
+        string id = FirstNonEmpty(Text(item, "album_audio_id"), Text(item, "mixsongid"));
         if (id.Length == 0) id = hash;
         string quality = Text(item, "sqhash").Length > 0 ? "FLAC"
             : FirstNonEmpty(Text(item, "320hash"), Text(item, "hash_high")).Length > 0 ? "320K" : "128K";
@@ -2875,7 +2860,7 @@ public sealed class KugouMusicBackend : IMusicBackend, ICoverCacheControl, IDisp
         if (artistId.Length == 0) artistId = Text(item, "author_id");
         return new Song(id, Text(item, "songname"), artist, Text(item, "remark"),
             NumberSeconds(item, "duration"), cover, quality, "", "", 0, Number(item, "privilege") is 1 or 10,
-            hash, Text(item, "album_id"), id, artistId);
+            hash, Text(item, "album_id"), artistId);
     }
 
     private static string FirstArrayText(JsonElement item, string arrayName, string name)
@@ -2903,10 +2888,10 @@ public sealed class KugouMusicBackend : IMusicBackend, ICoverCacheControl, IDisp
 
     private static Song MapRankSong(JsonElement item)
     {
-        string id = Text(item, "album_audio_id");
         if (!item.TryGetProperty("audio_info", out var audio)) audio = default;
         if (!item.TryGetProperty("album_info", out var album)) album = default;
         string rankHash = FirstNonEmpty(Text(audio, "hash_128"), Text(audio, "hash"), Text(item, "hash_128"));
+        string id = FirstNonEmpty(Text(item, "album_audio_id"), Text(audio, "mixsongid"), rankHash);
 
         string cover = Text(album, "sizable_cover");
         if (cover.Length == 0) cover = Text(item, "trans_param", "union_cover");
@@ -2919,7 +2904,7 @@ public sealed class KugouMusicBackend : IMusicBackend, ICoverCacheControl, IDisp
         if (rankArtistId.Length == 0) rankArtistId = Text(item, "author_id");
         return new Song(id, Text(item, "songname"), Text(item, "author_name"), Text(album, "album_name"),
             Number(audio, "duration_128") / 1000, cover, quality, "", "", 0, vip, rankHash,
-            Text(item, "album_id"), Text(audio, "mixsongid"), rankArtistId);
+            Text(item, "album_id"), rankArtistId);
     }
 
     
@@ -3247,7 +3232,7 @@ public sealed class KugouMusicBackend : IMusicBackend, ICoverCacheControl, IDisp
     {
         string hash = song.Source.ToLowerInvariant();
         string albumId = NumericId(song.AlbumId);
-        string albumAudioId = NumericId(FirstNonEmpty(song.MixSongId, song.Id));
+        string albumAudioId = NumericId(song.Id);
         return new Spec("GET", KugouClientProfile.GuestPlayUrlPath,
                 router: KugouClientProfile.GuestPlayUrlRouter, sign: "v5")
             .Object("params")
@@ -3266,7 +3251,7 @@ public sealed class KugouMusicBackend : IMusicBackend, ICoverCacheControl, IDisp
 
     internal static WireRequest SignedPlayUrlSpec(Song song, string quality)
         => TrackerPlayUrlSpec(song.Source.ToLowerInvariant(), quality, NumericId(song.AlbumId),
-            NumericId(FirstNonEmpty(song.MixSongId, song.Id)));
+            NumericId(song.Id));
 
     private static WireRequest TrackerPlayUrlSpec(string hash, string quality, string albumId,
         string albumAudioId, string? auth = null, string? openTime = null)
@@ -3352,7 +3337,7 @@ public sealed class KugouMusicBackend : IMusicBackend, ICoverCacheControl, IDisp
 
     internal static WireRequest LyricSearchSpec(Song song, string keyword)
     {
-        string albumAudioId = NumericId(FirstNonEmpty(song.MixSongId, song.Id));
+        string albumAudioId = NumericId(song.Id);
         return new Spec("GET", "/v1/search", baseUrl: KugouClientProfile.LyricsHost)
             .Object("params")
                 .Text("album_audio_id", albumAudioId)
@@ -3547,16 +3532,19 @@ public sealed class KugouMusicBackend : IMusicBackend, ICoverCacheControl, IDisp
     }
 
     private WireRequest AddToPlaylistSpec(string listId, Song song)
+        => AddToPlaylistSpec(listId, song, UserId, Token);
+
+    internal static WireRequest AddToPlaylistSpec(string listId, Song song, string userId, string token)
     {
-        long.TryParse(song.AlbumId, NumberStyles.Integer, CultureInfo.InvariantCulture, out long albumId);
-        long.TryParse(song.MixSongId, NumberStyles.Integer, CultureInfo.InvariantCulture, out long mixId);
+        long albumId = ParseLong(NumericId(song.AlbumId));
+        long mixId = ParseLong(song.Id);
         string clientTime = DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture);
         return new Spec("POST", "/cloudlist.service/v6/add_song")
             .Object("params")
                 .Text("last_time", clientTime).Text("last_area", "gztx")
             .End()
             .Object("body")
-                .Text("userid", UserId).Text("token", Token)
+                .Text("userid", userId).Text("token", token)
                 .Text("listid", listId).Number("list_ver", 0).Number("type", 0).Number("slow_upload", 1)
                 .Text("scene", "false;null")
                 .Array("data")

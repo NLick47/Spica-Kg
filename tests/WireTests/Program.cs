@@ -61,6 +61,7 @@ internal static class Program
         PlayUrlSpecs();
         Lyrics();
         LyricSearchSpecs();
+        PlaylistAddSpecs();
         PlaylistSongFields();
         DiscoverFields();
         return _failures == 0 ? 0 : 1;
@@ -269,7 +270,7 @@ internal static class Program
         Check(hiResChain.Length == 4 && hiResChain[0] == "high" && hiResChain[1] == "flac"
             && hiResChain[2] == "320" && hiResChain[3] == "128", "Hi-Res 按歌曲逐级回退到可用档位");
         var song = new Song("998877", "Song", "Artist", "Album", 200, "", "FLAC", "", "", 0, false,
-            "ABCDEF", "12345", "998877", "");
+            "ABCDEF", "12345", "");
 
         var guest = KugouMusicBackend.GuestPlayUrlSpec(song, "128");
         Equal(guest.Method, "GET", "guest play url method");
@@ -287,11 +288,8 @@ internal static class Program
         Check(!guest.Params.Contains(("version", "11640"))
             && !guest.Params.Contains(("clientver", "11640")), "guest play url stays off signed-in profile version");
 
-        var guestIdFallback = KugouMusicBackend.GuestPlayUrlSpec(song with { MixSongId = "" }, "128");
-        Check(guestIdFallback.Params.Contains(("album_audio_id", "998877")),
-            "guest play url album audio id falls back to song id");
         var guestInvalidIds = KugouMusicBackend.GuestPlayUrlSpec(
-            song with { AlbumId = "x", MixSongId = "y" }, "128");
+            song with { AlbumId = "x", Id = "y" }, "128");
         Check(guestInvalidIds.Params.Contains(("album_id", "0"))
             && guestInvalidIds.Params.Contains(("album_audio_id", "0")),
             "guest play url invalid ids become 0");
@@ -321,11 +319,8 @@ internal static class Program
             "signed play url omits need_ogg/need_m");
         Check(!signed.Params.Any(p => p.Key == "key"), "signed play url key computed by wire session");
 
-        var signedIdFallback = KugouMusicBackend.SignedPlayUrlSpec(song with { MixSongId = "" }, "128");
-        Check(signedIdFallback.Params.Contains(("album_audio_id", "998877")),
-            "signed play url album audio id falls back to song id");
         var signedInvalidIds = KugouMusicBackend.SignedPlayUrlSpec(
-            song with { AlbumId = "x", MixSongId = "y" }, "128");
+            song with { AlbumId = "x", Id = "y" }, "128");
         Check(signedInvalidIds.Params.Contains(("album_id", "0"))
             && signedInvalidIds.Params.Contains(("album_audio_id", "0")),
             "signed play url invalid ids become 0");
@@ -519,6 +514,15 @@ internal static class Program
             Equal(song.Cover, "http://cover3", "newsong recommend cover");
         }
 
+        using (var doc = JsonDocument.Parse("""
+        {"songname":"缺混音ID","singername":"歌手","remark":"专辑","songid":123456,
+         "hash":"ABCDEF","duration":120,"320hash":"320"}
+        """))
+        {
+            var song = KugouMusicBackend.MapNewsongRecommendSong(doc.RootElement);
+            Equal(song.Id, "ABCDEF", "newsong recommend missing album_audio_id falls back to hash, not songid");
+        }
+
         using var session = new KugouWireSession("{\"guid\":\"g1\",\"uuid\":\"u1\"}");
         var card = KugouMusicBackend.DiscoverCardSpec(session, 3101, 8, "1700000000");
         Equal(card.Method, "POST", "discover card method");
@@ -564,18 +568,15 @@ internal static class Program
 
     private static void LyricSearchSpecs()
     {
-        var fmSong = new Song("123456", "小熊 (依然依然)", "金志文", "小熊 (依然依然)", 228, "", "128K", "", "", 0,
-            true, "1F534AA9C430706E9A7D252FE4CE11D9", "217907363", "995881286", "3067");
-        var spec = KugouMusicBackend.LyricSearchSpec(fmSong, "金志文 - 小熊 (依然依然)");
-        Check(spec.Params.Contains(("album_audio_id", "995881286")), "歌词搜索优先使用混音 ID 作为 album_audio_id");
+        var numericSong = new Song("995881286", "小熊 (依然依然)", "金志文", "小熊 (依然依然)", 228, "",
+            "128K", "", "", 0, true, "1F534AA9C430706E9A7D252FE4CE11D9", "217907363", "3067");
+        var spec = KugouMusicBackend.LyricSearchSpec(numericSong, "金志文 - 小熊 (依然依然)");
+        Check(spec.Params.Contains(("album_audio_id", "995881286")), "歌词搜索使用规范歌曲 ID 作为 album_audio_id");
         Check(spec.Params.Contains(("hash", "1f534aa9c430706e9a7d252fe4ce11d9")), "歌词搜索 hash 使用小写");
 
-        var hashOnly = fmSong with { Id = "1F534AA9C430706E9A7D252FE4CE11D9", MixSongId = "" };
+        var hashOnly = numericSong with { Id = "1F534AA9C430706E9A7D252FE4CE11D9" };
         Check(KugouMusicBackend.LyricSearchSpec(hashOnly, "金志文 - 小熊 (依然依然)")
-                .Params.Contains(("album_audio_id", "0")), "无数字混音 ID 时 album_audio_id 退化为 0");
-        var idOnly = fmSong with { MixSongId = "" };
-        Check(KugouMusicBackend.LyricSearchSpec(idOnly, "金志文 - 小熊 (依然依然)")
-                .Params.Contains(("album_audio_id", "123456")), "无混音 ID 时回退到歌曲 ID");
+                .Params.Contains(("album_audio_id", "0")), "无数字歌曲 ID 时 album_audio_id 退化为 0");
 
         using var fmDoc = JsonDocument.Parse("""
         {"songname":"小熊 (依然依然)","author_name":"金志文","hash":"1F534AA9C430706E9A7D252FE4CE11D9",
@@ -583,10 +584,34 @@ internal static class Program
          "singerinfo":[{"id":"3067","name":"金志文"}],"trans_param":{"union_cover":"http://cover/{size}"}}
         """);
         var mapped = KugouMusicBackend.MapPersonalFmSong(fmDoc.RootElement);
-        Equal(mapped.MixSongId, "995881286", "私人 FM 歌曲保留混音 ID");
+        Equal(mapped.Id, "995881286", "私人 FM 歌曲使用混音 ID 作为规范 ID");
         Equal(mapped.Source, "1F534AA9C430706E9A7D252FE4CE11D9", "私人 FM 歌曲保留 hash");
         Check(KugouMusicBackend.LyricSearchSpec(mapped, "金志文 - 小熊 (依然依然)")
                 .Params.Contains(("album_audio_id", "995881286")), "私人 FM 歌词搜索使用混音 ID");
+
+        using var fmNoMixDoc = JsonDocument.Parse("""
+        {"songname":"缺混音ID","author_name":"歌手","hash":"ABCDEF","songid":123456,"time_length":120}
+        """);
+        var mappedNoMix = KugouMusicBackend.MapPersonalFmSong(fmNoMixDoc.RootElement);
+        Equal(mappedNoMix.Id, "ABCDEF", "私人 FM 缺少混音 ID 时回退到 hash，不使用 songid");
+    }
+
+    private static void PlaylistAddSpecs()
+    {
+        var song = new Song("995881286", "小熊 (依然依然)", "金志文", "小熊 (依然依然)", 228, "",
+            "128K", "", "", 0, true, "1F534AA9C430706E9A7D252FE4CE11D9", "217907363", "3067");
+        var spec = KugouMusicBackend.AddToPlaylistSpec("list-1", song, "42", "tok");
+        using var doc = JsonDocument.Parse(spec.Body ?? "{}");
+        Equal(doc.RootElement.GetProperty("listid").GetString(), "list-1", "添加到歌单使用目标歌单 ID");
+        var item = doc.RootElement.GetProperty("data")[0];
+        Equal(item.GetProperty("mixsongid").GetInt64(), 995881286L, "添加到歌单使用规范歌曲 ID");
+        Equal(item.GetProperty("album_id").GetInt64(), 217907363L, "添加到歌单使用专辑 ID");
+        Equal(item.GetProperty("hash").GetString(), "1F534AA9C430706E9A7D252FE4CE11D9", "添加到歌单使用歌曲 hash");
+
+        var hashOnly = KugouMusicBackend.AddToPlaylistSpec("list-1", song with { Id = "ABCDEF" }, "42", "tok");
+        using var hashDoc = JsonDocument.Parse(hashOnly.Body ?? "{}");
+        Equal(hashDoc.RootElement.GetProperty("data")[0].GetProperty("mixsongid").GetInt64(), 0L,
+            "无数字歌曲 ID 时 mixsongid 为 0");
     }
 
     
@@ -871,7 +896,7 @@ internal static class Program
         });
 
         var song = new Song("998877", "Song", "Artist", "Album", 200, "", "FLAC", "", "", 0, false,
-            "ABCDEF", "12345", "998877", "");
+            "ABCDEF", "12345", "");
         using (var session = new KugouWireSession(
             "{\"userid\":\"42\",\"token\":\"tok\",\"guid\":\"guid-1\",\"uuid\":\"uuid-1\",\"mac\":\"m\",\"dev\":\"d\",\"dfid\":\"dfid-1\"}"))
         {
