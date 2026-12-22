@@ -14,9 +14,7 @@ internal static class Skeleton
         var tok = ui.Theme.ResolvedTokens;
         bool animating = ui.Context.AnimationsEnabled;
         float pulse = animating ? 0.55f + 0.45f * MathF.Sin((float)(ui.Context.Now * 2.4)) : 0.75f;
-        Color block = SpicaKgTheme.IsLight
-            ? new Color(20, 28, 46, (byte)MathF.Round(27f + 20f * (1f - pulse)))
-            : Color.Lerp(tok.Card.Background, SpicaKgTheme.Surface3, 0.35f + 0.45f * pulse);
+        Color block = Color.Lerp(tok.Card.Background, tok.Surface.Active, 0.35f + 0.45f * pulse);
         
         if (animating) ui.Context.RequestWakeAt(ui.Context.Now);
         var col = content.Inset(24f, 18f, 24f, 12f);
@@ -41,8 +39,7 @@ internal static class Skeleton
     }
     
 
-    private static Color Soft(in Color block)
-        => block.MultiplyAlpha(SpicaKgTheme.IsLight ? 0.72f : 0.65f);
+    private static Color Soft(in Color block) => block.MultiplyAlpha(0.68f);
 
     private static void Block(ref Ui ui, float x, float y, float w, float h, float radius, in Color color)
     {

@@ -16,6 +16,11 @@ internal sealed partial class SpicaKgView
     private const float LoginCardW = 268f;
     private const float LoginPad = 18f;
 
+    // 二维码必须保持白底深码，属于内容编码配色，不随应用主题变化
+    private static readonly Color QrPaper = new(255, 255, 255);
+    private static readonly Color QrInk = new(16, 17, 24);
+    private static readonly Color QrVeil = new(255, 255, 255, 214);
+
     public void OpenLogin() => OpenOverlay(Overlay.Login);
 
     private void CloseLogin()
@@ -28,12 +33,13 @@ internal sealed partial class SpicaKgView
         float cx = w * 0.5f, cy = h * 0.5f;
         if (_store.Content == LoadState.Failed)
         {
+            var tok = ui.Theme.ResolvedTokens;
             ui.Text(_store.ContentError ?? "内容加载失败", CenterBlock(cx, cy - 36f, 560f, 24f),
                 Txt(ui.Theme.Palette.Danger, 13f, alignX: 0.5f));
             var retry = CenterBlock(cx, cy + 4f, 120f, 38f);
             var st = ui.Action(LoginIdBase + 30, retry, focusRadius: 19f);
-            ui.Box(retry, Grad(SpicaKgTheme.Accent, SpicaKgTheme.GradTo, 19f));
-            ui.Text("重试", retry, Txt(Color.White, 13f, bold: true, alignX: 0.5f));
+            ui.Box(retry, Grad(tok.Accent.Primary, tok.Accent.GradientTo, 19f));
+            ui.Text("重试", retry, Txt(tok.Accent.OnPrimary, 13f, bold: true, alignX: 0.5f));
             if (st.Clicked || st.Activated) _store.Reload();
             return;
         }
@@ -59,7 +65,7 @@ internal sealed partial class SpicaKgView
             Offset = 10f,
             Margin = 12f,
             Slide = 10f,
-            Glass = SpicaKgTheme.PopoverGlass,
+            Glass = SpicaKgTheme.PopoverGlass(ui.Theme.ResolvedTokens),
             Modal = false,
             ExemptAnchor = true,
             EnterSeconds = 0.16f,
@@ -96,13 +102,13 @@ internal sealed partial class SpicaKgView
         var qr = qrBand.Center(SpicaKgTheme.Size.Qr, SpicaKgTheme.Size.Qr);
         bool stale = store.QrError is not null || store.QrState == QrLoginState.Expired;
         var qrSt = ui.Action(LoginIdBase + 40, qr, focusRadius: SpicaKgTheme.Radius.Lg);
-        ui.Box(qr, Fill(SpicaKgTheme.QrPaper, SpicaKgTheme.Radius.Lg));
+        ui.Box(qr, Fill(QrPaper, SpicaKgTheme.Radius.Lg));
         if (store.Qr is { } ticket) DrawQr(ref ui, qr, ticket);
         if (store.QrLoading) DrawSpinner(ref ui, qr.CenterX, qr.CenterY, 14f);
         if (stale)
         {
-            ui.Box(qr, Fill(SpicaKgTheme.QrVeil, SpicaKgTheme.Radius.Lg));
-            ui.Text("点击刷新", qr, Txt(SpicaKgTheme.QrInk, 13f, bold: true, alignX: 0.5f));
+            ui.Box(qr, Fill(QrVeil, SpicaKgTheme.Radius.Lg));
+            ui.Text("点击刷新", qr, Txt(QrInk, 13f, bold: true, alignX: 0.5f));
             if (qrSt.Clicked || qrSt.Activated) store.StartQrLogin();
         }
 
@@ -141,7 +147,7 @@ internal sealed partial class SpicaKgView
                     continue;
                 }
                 if (start < 0) continue;
-                ui.Fill(new Rect(x0 + start * cell, y0 + row * cell, (col - start) * cell, cell), SpicaKgTheme.QrInk);
+                ui.Fill(new Rect(x0 + start * cell, y0 + row * cell, (col - start) * cell, cell), QrInk);
                 start = -1;
             }
         }

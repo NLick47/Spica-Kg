@@ -65,11 +65,10 @@ internal sealed class AppWindowChrome
         var ctx = ui.Context;
         var chrome = ctx.Chrome;
         var tok = ui.Theme.ResolvedTokens;
-        bool light = SpicaKgTheme.IsLight;
         float y = MathF.Round((SpicaKgView.TopBarH - ButtonSize) * 0.5f);
         float groupX = viewportW - _captionReserve;
 
-        var normalInk = tok.Table.RowText.WithAlpha(light ? 0.62f : 0.68f);
+        var normalInk = tok.Effect.ChromeIcon;
         var activeInk = tok.Table.RowText;
         var hoverFill = tok.Nav.HoverBackground.WithAlpha(0.9f);
         var danger = ui.Theme.Palette.Danger;
@@ -113,7 +112,7 @@ internal sealed class AppWindowChrome
 
     private void DrawBorder(ref Ui ui, float w, float h)
     {
-        var line = SpicaKgTheme.Line;
+        var line = ui.Theme.ResolvedTokens.Line.Hairline;
         ui.Box(new Rect(0f, 0f, w, h), new BoxStyle
         {
             Fill = Color.Transparent,

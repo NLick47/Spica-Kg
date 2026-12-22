@@ -340,7 +340,7 @@ internal static partial class Program
     private static void SettingsPreferences()
     {
         Check(LocalState.Empty.CheckUpdates, "启动时检查更新默认开启");
-        Check(LocalState.Empty.ThemeLight is null, "主题默认跟随系统");
+        Check(LocalState.Empty.ThemeId is null, "主题默认跟随系统");
         Check(LocalState.Empty.FrameRateLimit == 0, "帧率上限默认不限制");
 
         var local = new MemoryLocalStateStore();
@@ -350,7 +350,7 @@ internal static partial class Program
             "设置页加载时不平铺歌曲列表骨架");
         store.Start();
         WaitFor(store, () => store.Content == LoadState.Ready, "content ready");
-        Check(store.CheckUpdates && store.ThemeLight is null && store.FrameRateLimit == 0, "设置初始值来自本机状态");
+        Check(store.CheckUpdates && store.ThemeId is null && store.FrameRateLimit == 0, "设置初始值来自本机状态");
         Check(store.CanConfigureCoverCache && store.CoverCacheEnabled && store.CoverCacheLimitMB == 512,
             "封面缓存设置初始值来自后端");
         Check(store.SetCoverCacheEnabled(false) && !store.CoverCacheEnabled, "封面缓存开关立即生效");
@@ -360,12 +360,12 @@ internal static partial class Program
         Check(store.SetCoverCacheEnabled(true)
             && store.CoverCacheEnabled && store.CoverCacheLimitMB == 1024, "重新开启缓存保留上限设置");
         Check(store.ClearCoverCache() == 0 && cacheBackend.CoverCacheClearCalls == 3, "清理封面缓存走后端统一入口");
-        store.SetThemeLight(true);
-        Check(store.ThemeLight == true, "主题切换为浅色");
-        store.SetThemeLight(false);
-        Check(store.ThemeLight == false, "主题切换为深色");
-        store.SetThemeLight(null);
-        Check(store.ThemeLight is null, "主题可恢复跟随系统");
+        store.SetTheme(AppThemes.Light);
+        Check(store.ThemeId == AppThemes.Light, "主题切换为浅色");
+        store.SetTheme(AppThemes.Dark);
+        Check(store.ThemeId == AppThemes.Dark, "主题切换为深色");
+        store.SetTheme(null);
+        Check(store.ThemeId is null, "主题可恢复跟随系统");
         store.SetCheckUpdates(false);
         Check(!store.CheckUpdates, "关闭启动时检查更新");
         store.SetFrameRateLimit(120);
@@ -375,7 +375,7 @@ internal static partial class Program
         store.SetFrameRateLimit(120);
         store.Flush(force: true);
         var persisted = local.Load();
-        Check(persisted.ThemeLight is null && !persisted.CheckUpdates && persisted.FrameRateLimit == 120,
+        Check(persisted.ThemeId is null && !persisted.CheckUpdates && persisted.FrameRateLimit == 120,
             "主题、更新开关与帧率上限落盘");
 
         string path = Path.Combine(Path.GetTempPath(), $"spica-settings-{Environment.ProcessId}.json");
@@ -385,30 +385,38 @@ internal static partial class Program
             var file = new FileLocalStateStore(path);
             file.Save(new LocalState([], [], PlayMode.Loop, 0.72f)
             {
-                ThemeLight = true,
+                ThemeId = AppThemes.Light,
                 CheckUpdates = false,
                 FrameRateLimit = 90,
             });
             file.Flush();
             var loaded = new FileLocalStateStore(path).Load();
-            Check(loaded.ThemeLight == true && !loaded.CheckUpdates && loaded.FrameRateLimit == 90,
+            Check(loaded.ThemeId == AppThemes.Light && !loaded.CheckUpdates && loaded.FrameRateLimit == 90,
                 "状态文件保存并恢复主题、更新开关与帧率上限");
 
             var reset = new FileLocalStateStore(path);
             reset.Save(new LocalState([], [], PlayMode.Loop, 0.72f)
             {
-                ThemeLight = null,
+                ThemeId = null,
                 CheckUpdates = true,
                 FrameRateLimit = 0,
             });
             reset.Flush();
             var restored = new FileLocalStateStore(path).Load();
-            Check(restored.ThemeLight is null && restored.CheckUpdates && restored.FrameRateLimit == 0,
+            Check(restored.ThemeId is null && restored.CheckUpdates && restored.FrameRateLimit == 0,
                 "状态文件保存并恢复跟随系统、更新开关与不限制帧率");
+
+            File.WriteAllText(path, """{"Version":6,"Prefs":{"ThemeLight":true}}""");
+            var legacyLight = new FileLocalStateStore(path).Load();
+            Check(legacyLight.ThemeId == AppThemes.Light, "旧浅色布尔设置迁移为浅色主题");
+
+            File.WriteAllText(path, """{"Version":6,"Prefs":{"ThemeLight":false}}""");
+            var legacyDark = new FileLocalStateStore(path).Load();
+            Check(legacyDark.ThemeId == AppThemes.Dark, "旧深色布尔设置迁移为深色主题");
 
             File.WriteAllText(path, """{"Version":6,"Prefs":{}}""");
             var legacy = new FileLocalStateStore(path).Load();
-            Check(legacy.CheckUpdates && legacy.ThemeLight is null && legacy.FrameRateLimit == 0,
+            Check(legacy.CheckUpdates && legacy.ThemeId is null && legacy.FrameRateLimit == 0,
                 "旧状态文件缺少设置字段时使用默认值");
         }
         finally

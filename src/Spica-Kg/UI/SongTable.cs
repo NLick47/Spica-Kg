@@ -230,12 +230,12 @@ internal sealed class SongTable
             _activateRow = row.Index;
 
         var rb = row.Row.Inset(6f, 3f, 6f, 3f);
-        if (playing) ui.Box(rb, Grad(SpicaKgTheme.Soft, SpicaKgTheme.SoftClear, 16f));
+        if (playing) ui.Box(rb, Grad(tok.Accent.Soft, tok.Accent.SoftClear, 16f));
         else if (row.HoverT > 0.01f)
             ui.Box(rb, rowSkin.Body.Hover with { Fill = rowSkin.Body.Hover.Fill.WithAlpha(row.HoverT) });
         if (row.Selected && !playing) ui.Box(rb, rowSkin.Body.Selected);
         if (batchSelected)
-            ui.Box(rb, Outline(SpicaKgTheme.Soft, SpicaKgTheme.Accent.WithAlpha(0.45f), 16f));
+            ui.Box(rb, Outline(tok.Accent.Soft, tok.Accent.SoftRim, 16f));
 
         
         TableLayout layout = view.Layout;
@@ -258,7 +258,7 @@ internal sealed class SongTable
                 Txt(playing ? tok.Nav.ActiveIndicator : tok.Table.SecondaryText, 14f, bold: playing, alignX: 0.5f));
         }
         else if (_view.Cover(song.Cover, CoverRole.Thumb) is { } cover) ui.Image(cover, coverRect);
-        else ui.Box(coverRect, Fill(SpicaKgTheme.Surface3, SpicaKgTheme.Radius.Md));
+        else ui.Box(coverRect, Fill(tok.Surface.Active, SpicaKgTheme.Radius.Md));
         if (playing && !row.Hovered && !albumPage)
         {
             var badge = new Rect(coverRect.X + 3f, coverRect.Bottom - 19f, 16f, 16f);
@@ -273,8 +273,8 @@ internal sealed class SongTable
             var check = coverRect.Center(24f, 24f);
             if (batchSelected)
             {
-                ui.FillCircle(check.CenterX, check.CenterY, 11f, SpicaKgTheme.Accent);
-                ui.Icon(IconId.Check, check.Center(14f, 14f), Color.White);
+                ui.FillCircle(check.CenterX, check.CenterY, 11f, tok.Accent.Primary);
+                ui.Icon(IconId.Check, check.Center(14f, 14f), tok.Accent.OnPrimary);
             }
             else
             {
@@ -320,13 +320,13 @@ internal sealed class SongTable
         if (bx + qualityBadgeW <= limit)
         {
             bx += DrawBadge(ref ui, song.Quality, bx, y + badgeY,
-                hiRes ? SpicaKgTheme.CyanFill : tok.Chip.Background,
-                hiRes ? SpicaKgTheme.CyanRim : Color.Transparent,
-                hiRes ? SpicaKgTheme.Cyan : tok.Chip.Text, qualityBadgeW) + 6f;
+                hiRes ? tok.Accent.CoolFill : tok.Chip.Background,
+                hiRes ? tok.Accent.CoolRim : Color.Transparent,
+                hiRes ? tok.Accent.Cool : tok.Chip.Text, qualityBadgeW) + 6f;
         }
         if (song.Vip && bx + vipBadgeW <= limit)
-            DrawBadge(ref ui, "VIP", bx, y + badgeY, SpicaKgTheme.GoldFill, SpicaKgTheme.GoldRim,
-                SpicaKgTheme.Gold, vipBadgeW);
+            DrawBadge(ref ui, "VIP", bx, y + badgeY, tok.Accent.GoldFill, tok.Accent.GoldRim,
+                tok.Accent.Gold, vipBadgeW);
 
         
         if (!artistPage)
@@ -377,14 +377,14 @@ internal sealed class SongTable
 
             var likeSt = ui.Action(Interaction.Mix(rowId, 1), likeRect, focusRadius: RowKeySize * 0.5f, drawFocusRing: false);
             if (likeSt.HoverT > 0.01f)
-                ui.Box(likeRect, Fill(Color.Lerp(Color.Transparent, SpicaKgTheme.Surface3, likeSt.HoverT), RowKeySize * 0.5f));
+                ui.Box(likeRect, Fill(Color.Lerp(Color.Transparent, tok.Surface.Active, likeSt.HoverT), RowKeySize * 0.5f));
             ui.Icon(liked ? IconId.LikeFilled : IconId.Like, likeRect.Center(RowKeyIcon, RowKeyIcon),
-                liked ? SpicaKgTheme.Like : Color.Lerp(tok.Nav.NormalIcon, tok.Nav.SelectedText, likeSt.HoverT));
+                liked ? tok.Effect.Like : Color.Lerp(tok.Nav.NormalIcon, tok.Nav.SelectedText, likeSt.HoverT));
             if (likeSt.Clicked || likeSt.Activated) _store.ToggleLike(track);
 
             var nextSt = ui.Action(Interaction.Mix(rowId, 2), nextRect, focusRadius: RowKeySize * 0.5f, drawFocusRing: false);
             if (nextSt.HoverT > 0.01f)
-                ui.Box(nextRect, Fill(Color.Lerp(Color.Transparent, SpicaKgTheme.Surface3, nextSt.HoverT), RowKeySize * 0.5f));
+                ui.Box(nextRect, Fill(Color.Lerp(Color.Transparent, tok.Surface.Active, nextSt.HoverT), RowKeySize * 0.5f));
             ui.Icon(IconId.QueueAdd, nextRect.Center(RowKeyIcon, RowKeyIcon),
                 Color.Lerp(tok.Nav.NormalIcon, tok.Nav.SelectedText, nextSt.HoverT));
             

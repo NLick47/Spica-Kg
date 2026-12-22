@@ -54,17 +54,18 @@ internal static class PlaylistCard
 
     internal static void DrawPlaceholder(ref Ui ui, in Rect r, Playlist playlist, float radius)
     {
+        var accent = ui.Theme.ResolvedTokens.Accent;
         int seed = WidgetId.Hash(playlist.Id.Length > 0 ? playlist.Id : playlist.Name) & int.MaxValue;
         (Color from, Color to) = (seed % 4) switch
         {
-            1 => (SpicaKgTheme.AccentAlt, SpicaKgTheme.Cyan),
-            2 => (SpicaKgTheme.Gold, SpicaKgTheme.Accent),
-            3 => (SpicaKgTheme.Cyan, SpicaKgTheme.AccentAlt),
-            _ => (SpicaKgTheme.Accent, SpicaKgTheme.GradTo),
+            1 => (accent.Alt, accent.Cool),
+            2 => (accent.Gold, accent.Primary),
+            3 => (accent.Cool, accent.Alt),
+            _ => (accent.Primary, accent.GradientTo),
         };
         ui.Box(r, Grad(from, to, radius));
         float icon = MathF.Min(r.W, r.H) * 0.34f;
-        ui.Icon(IconId.Music, r.Center(icon, icon), Color.White.WithAlpha(0.82f));
+        ui.Icon(IconId.Music, r.Center(icon, icon), accent.OnPrimary.WithAlpha(0.82f));
     }
 
     internal static void DrawCover(ref Ui ui, in ViewContext view, PlayerState state, in Rect r,
@@ -90,10 +91,9 @@ internal static class PlaylistCard
         var st = ui.Action(cardId, card, focusRadius: 22f);
         float hover = st.HoverT;
         var r = card.Offset(0f, style.HoverLift * hover);
-        if (hover > 0.01f)
-            ui.Shadow(r, 22f, tok.Card.Shadow.MultiplyAlpha(0.45f * hover));
+        ui.Shadow(r, 22f, Color.Lerp(tok.Effect.CardShadow, tok.Effect.CardShadowHover, hover), 12f, 3f);
         ui.Box(r, Outline(Color.Lerp(tok.Card.Background, tok.Nav.HoverBackground, hover),
-            Color.Lerp(tok.Card.Border, SpicaKgTheme.LineStrong, hover * 0.7f), 22f));
+            Color.Lerp(tok.Card.Border, tok.Line.HairlineStrong, hover * 0.7f), 22f));
 
         var coverRect = new Rect(r.X + style.CoverInset, r.Y + style.CoverInset, style.CoverSize, style.CoverSize);
         DrawCover(ref ui, view, state, coverRect, p, CoverRole.Card, SpicaKgTheme.Radius.Md);
@@ -140,8 +140,8 @@ internal static class PlaylistCard
             float scale = 0.9f + 0.1f * alpha - 0.05f * fabSt.PressT + 0.06f * fabSt.HoverT;
             using (ui.PushTransform(fab, scale))
             {
-                ui.Box(fab, Fill(SpicaKgTheme.Accent.WithAlpha(alpha), 18f));
-                ui.Icon(IconId.Play, fab.Center(15f, 15f), Color.White.WithAlpha(alpha));
+                ui.Box(fab, Fill(tok.Accent.Primary.WithAlpha(alpha), 18f));
+                ui.Icon(IconId.Play, fab.Center(15f, 15f), tok.Accent.OnPrimary.WithAlpha(alpha));
             }
             quickPlay = Pressed(fabSt);
         }

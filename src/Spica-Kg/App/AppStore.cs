@@ -90,7 +90,7 @@ public sealed partial class AppStore
     public int DesktopLyricsY => _prefs.DesktopLyricsY;
     public float DesktopLyricsFontSize => _prefs.DesktopLyricsFontSize;
     public bool DesktopLyricsTranslation => _prefs.DesktopLyricsTranslation;
-    public bool? ThemeLight => _prefs.ThemeLight;
+    public string? ThemeId => _prefs.ThemeId;
     public bool CheckUpdates => _prefs.CheckUpdates;
     public int FrameRateLimit => _prefs.FrameRateLimit;
     public string Quality => IsSignedIn ? _prefs.Quality : QualityTier.Standard;

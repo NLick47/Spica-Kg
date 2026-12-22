@@ -250,11 +250,10 @@ internal sealed class TrayMenu : ISatelliteApp
     private void DrawPanel(ref Ui ui, PlayerState? player, bool hasTrack, bool playing, bool canPlay,
         bool lyricsOn, bool windowVisible, AtlasRect? cover)
     {
-        bool light = SpicaKgTheme.IsLight;
         var tok = ui.Theme.ResolvedTokens;
         var accent = tok.Player.Accent;
-        var accentTo = SpicaKgTheme.GradTo;
-        var like = SpicaKgTheme.Like;
+        var accentTo = tok.Accent.GradientTo;
+        var like = tok.Effect.Like;
         var primaryText = tok.Table.RowText;
         var secondaryText = tok.Table.SecondaryText;
         var line = tok.Divider;
@@ -264,10 +263,10 @@ internal sealed class TrayMenu : ISatelliteApp
         var danger = ui.Theme.Palette.Danger;
 
         var card = CardBounds;
-        ui.Shadow(card, CardRadius, tok.Card.Shadow, 10f, 3f);
+        ui.Shadow(card, CardRadius, tok.Effect.CardShadow, 10f, 3f);
         ui.Box(card, new BoxStyle
         {
-            Gradient = Gradient.Vertical(tok.Card.Background, SpicaKgTheme.Panel),
+            Gradient = Gradient.Vertical(tok.Card.Background, tok.Surface.Panel),
             Border = Color.Transparent,
             BorderWidth = 0f,
             Radius = CardRadius,
@@ -281,7 +280,7 @@ internal sealed class TrayMenu : ISatelliteApp
                 && _imageStore.TryGetPalette(_coverHandle, out Color paletteTop, out _))
                 tint = Color.Lerp(accent, paletteTop, 0.7f);
             ui.RadialGradient(new Rect(card.X, card.Y, card.W, 190f),
-                tint.WithAlpha(light ? 0.15f : 0.24f), Color.Transparent,
+                tint.WithAlpha(0.18f), Color.Transparent,
                 centerU: 0.18f, centerV: 0f, radiusU: 0.9f, radiusV: 1f, falloff: 1.2f);
 
             float x = card.X + ContentPad;
@@ -289,15 +288,15 @@ internal sealed class TrayMenu : ISatelliteApp
             float y = card.Y + ContentPad;
 
             DrawHeader(ref ui, new Rect(x, y, w, HeaderH), player, hasTrack, playing, cover,
-                light, accent, primaryText, secondaryText);
+                accent, primaryText, secondaryText);
             y += HeaderH + 14f;
 
             DrawProgress(ref ui, new Rect(x, y, w, ProgressH), player, hasTrack,
-                light, accent, accentTo, secondaryText, track);
+                accent, accentTo, secondaryText, track);
             y += ProgressH + 10f;
 
             DrawTransport(ref ui, new Rect(x, y, w, TransportH), player, hasTrack, playing, canPlay,
-                light, accent, accentTo, like, primaryText, secondaryText, hoverFill);
+                accent, accentTo, like, primaryText, secondaryText, hoverFill);
             y += TransportH + 10f;
 
             ui.Hairline(x + 4f, y, w - 8f, false, line);
@@ -319,7 +318,7 @@ internal sealed class TrayMenu : ISatelliteApp
             }
 
             var lyricsSt = DrawToggleRow(ref ui, IdRowLyrics, lyricsRow, IconId.DesktopLyrics,
-                "桌面歌词", lyricsOn, primaryText, secondaryText, hoverFill, accent, light);
+                "桌面歌词", lyricsOn, primaryText, secondaryText, hoverFill, accent);
             if (lyricsSt.Clicked || lyricsSt.Activated)
                 _store.SetDesktopLyrics(!_store.DesktopLyrics);
 
@@ -343,7 +342,7 @@ internal sealed class TrayMenu : ISatelliteApp
     }
 
     private static void DrawHeader(ref Ui ui, in Rect header, PlayerState? player, bool hasTrack,
-        bool playing, AtlasRect? cover, bool light, Color accent, Color primaryText, Color secondaryText)
+        bool playing, AtlasRect? cover, Color accent, Color primaryText, Color secondaryText)
     {
         var tok = ui.Theme.ResolvedTokens;
         var art = new Rect(header.X, header.Y, header.H, header.H);
@@ -399,7 +398,7 @@ internal sealed class TrayMenu : ISatelliteApp
     }
 
     private void DrawProgress(ref Ui ui, in Rect area, PlayerState? player, bool hasTrack,
-        bool light, Color accent, Color accentTo, Color secondaryText, Color trackColor)
+        Color accent, Color accentTo, Color secondaryText, Color trackColor)
     {
         float x = area.X;
         float w = area.W;
@@ -489,7 +488,7 @@ internal sealed class TrayMenu : ISatelliteApp
     }
 
     private void DrawTransport(ref Ui ui, in Rect area, PlayerState? player, bool hasTrack, bool playing,
-        bool canPlay, bool light, Color accent, Color accentTo, Color like, Color primaryText,
+        bool canPlay, Color accent, Color accentTo, Color like, Color primaryText,
         Color secondaryText, Color hoverFill)
     {
         var mode = player?.Mode ?? PlayMode.Loop;
@@ -521,7 +520,7 @@ internal sealed class TrayMenu : ISatelliteApp
         var playSt = ui.Action(IdPlay, playRect, focusable: false, focusRadius: playRect.W * 0.5f);
         if (canPlay)
         {
-            ui.Shadow(playRect, playRect.W * 0.5f, accent.WithAlpha(light ? 0.26f : 0.38f), 10f, 3f);
+            ui.Shadow(playRect, playRect.W * 0.5f, accent.WithAlpha(0.32f), 10f, 3f);
             ui.Box(playRect, new BoxStyle
             {
                 Gradient = Gradient.Horizontal(accent, accentTo),
@@ -535,7 +534,7 @@ internal sealed class TrayMenu : ISatelliteApp
             if (playSt.PressT > 0.01f)
                 ui.Box(playRect, Kit.Fill(Color.Black.WithAlpha(0.12f * playSt.PressT), playRect.W * 0.5f));
             ui.Icon(playing ? IconId.Pause : IconId.Play,
-                playRect.Center(22f, 22f).Offset(0f, playSt.PressT * 1.2f), Color.White);
+                playRect.Center(22f, 22f).Offset(0f, playSt.PressT * 1.2f), ui.Theme.ResolvedTokens.Accent.OnPrimary);
         }
         else
         {
@@ -628,7 +627,7 @@ internal sealed class TrayMenu : ISatelliteApp
     }
 
     private static WidgetState DrawToggleRow(ref Ui ui, int id, in Rect row, IconId icon, string label,
-        bool on, Color primaryText, Color secondaryText, Color hoverFill, Color accent, bool light)
+        bool on, Color primaryText, Color secondaryText, Color hoverFill, Color accent)
     {
         var st = ui.Action(id, row, focusable: false, focusRadius: RowRadius);
         float hover = st.HoverT;
@@ -652,7 +651,7 @@ internal sealed class TrayMenu : ISatelliteApp
         float knobX = sw.X + 2f + travel * onT + knobR;
         var knob = new Rect(knobX - knobR, sw.CenterY - knobR, knobR * 2f, knobR * 2f);
         ui.Shadow(knob, knobR, tok.Card.Shadow, 3f, 1f);
-        ui.FillCircle(knobX, sw.CenterY, knobR, SpicaKgTheme.Surface);
+        ui.FillCircle(knobX, sw.CenterY, knobR, tok.Surface.Base);
         return st;
     }
 

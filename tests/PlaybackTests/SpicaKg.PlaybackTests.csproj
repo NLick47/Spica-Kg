@@ -10,6 +10,7 @@
     
     <Compile Include="../../src/Spica-Kg/App/AppStore.cs" Link="AppStore.cs" />
     <Compile Include="../../src/Spica-Kg/App/AppStore.*.cs" Link="App/%(Filename)%(Extension)" />
+    <Compile Include="../../src/Spica-Kg/App/AppThemes.cs" Link="AppThemes.cs" />
     <Compile Include="../../src/Spica-Kg/App/LocalState.cs" Link="LocalState.cs" />
     <Compile Include="../../src/Spica-Kg/App/LocalData.cs" Link="LocalData.cs" />
     <Compile Include="../../src/Spica-Kg/Backend/CoverCacheLocation.cs" Link="CoverCacheLocation.cs" />

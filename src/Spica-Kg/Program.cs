@@ -17,6 +17,8 @@ internal static class Program
         OverlayChrome = true,
         TransparentWindow = ChromeStyle.TransparentWindow,
         WindowCornerRadius = ChromeStyle.CornerRadius,
+        // 主题切换动画由应用自带的 Rift 过渡负责，宿主只做瞬时主题切换
+        ThemeTransitionSeconds = 0,
     };
 
     private static void Main(string[] args)

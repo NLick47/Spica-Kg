@@ -55,10 +55,8 @@ internal sealed class DesktopLyrics : ISatelliteApp
     private const float UnlockWidth = 96f;
     private const float UnlockHitPad = 6f;
 
-    private static readonly Color GlassTint = new(9, 10, 14);
-    private static readonly Color Accent = new(10, 132, 255);
-    private static readonly Color AccentTo = new(64, 196, 255);
-    private static readonly Color SwitchOnTo = new(59, 184, 255);
+    // 桌面歌词是覆盖在任意桌面内容上的独立深色浮层，不随应用主题改变底色
+    private static readonly Color OverlayGlass = new(9, 10, 14);
 
     private readonly AppStore _store;
     private readonly string? _shotPath;
@@ -478,7 +476,7 @@ internal sealed class DesktopLyrics : ISatelliteApp
         ui.Shadow(r, r.H * 0.5f, Color.Black.WithAlpha(0.38f), 10f, 4f);
         ui.Box(r, new BoxStyle
         {
-            Fill = GlassTint.WithAlpha(0.58f),
+            Fill = OverlayGlass.WithAlpha(0.58f),
             Border = Color.White.WithAlpha(0.13f),
             BorderWidth = 1f,
             Radius = r.H * 0.5f,
@@ -592,6 +590,7 @@ internal sealed class DesktopLyrics : ISatelliteApp
         float travel = r.W - SliderInset * 2f;
         float thumbX = fillX + travel * t01;
 
+        var accent = ui.Theme.ResolvedTokens.Accent;
         ui.Box(new Rect(trackX, trackY, trackW, 3f), Kit.Fill(Color.White.WithAlpha(0.18f), 1.5f));
         if (index > 0)
         {
@@ -600,7 +599,7 @@ internal sealed class DesktopLyrics : ISatelliteApp
             {
                 ui.Box(new Rect(trackX, trackY, fillW, 3f), new BoxStyle
                 {
-                    Gradient = Gradient.Horizontal(Accent, AccentTo),
+                    Gradient = Gradient.Horizontal(accent.Primary, accent.GradientTo),
                     Border = Color.Transparent,
                     BorderWidth = 0f,
                     Radius = 1.5f,
@@ -632,9 +631,10 @@ internal sealed class DesktopLyrics : ISatelliteApp
         bool on = _store.DesktopLyricsTranslation;
         float onT = ui.AnimValue(IdTransSwitch, on ? 1f : 0f, 0.075f);
         var sw = new Rect(chip.Right - ChipPadRight - SwitchW, cy - SwitchH * 0.5f, SwitchW, SwitchH);
+        var accent = ui.Theme.ResolvedTokens.Accent;
         var off = Color.White.WithAlpha(0.17f);
-        Color from = Color.Lerp(off, Accent, onT);
-        Color to = Color.Lerp(off, SwitchOnTo, onT);
+        Color from = Color.Lerp(off, accent.Primary, onT);
+        Color to = Color.Lerp(off, accent.GradientTo, onT);
         ui.Box(sw, new BoxStyle
         {
             Gradient = Gradient.Horizontal(from, to),
@@ -686,7 +686,7 @@ internal sealed class DesktopLyrics : ISatelliteApp
             ui.Shadow(pill, pill.H * 0.5f, Color.Black.WithAlpha(0.38f), 10f, 4f);
             ui.Box(pill, new BoxStyle
             {
-                Fill = GlassTint.WithAlpha(_unlockArmed ? 0.72f : 0.58f),
+                Fill = OverlayGlass.WithAlpha(_unlockArmed ? 0.72f : 0.58f),
                 Border = Color.White.WithAlpha(_unlockArmed ? 0.24f : 0.13f),
                 BorderWidth = 1f,
                 Radius = pill.H * 0.5f,

@@ -27,39 +27,6 @@ internal sealed partial class SpicaKgView
     private static readonly string[] FrameRateLabels = ["不限制", "30", "60", "90", "120", "144"];
     private static readonly string[] QualityLabels = ["标准", "高品", "无损", "Hi-Res"];
 
-    private readonly record struct SettingsSkin(
-        Color Ink,
-        Color InkSecondary,
-        Color InkMuted,
-        Color AccentA,
-        Color AccentB,
-        Color CardFill,
-        Color CardBorder,
-        Color CardShadow,
-        Color PanelFill,
-        Color PanelBorder,
-        Color Divider);
-
-    private static SettingsSkin ActiveSkin
-    {
-        get
-        {
-            bool light = SpicaKgTheme.IsLight;
-            return new SettingsSkin(
-                Ink: SpicaKgTheme.Text,
-                InkSecondary: SpicaKgTheme.TextDim,
-                InkMuted: SpicaKgTheme.TextMuted,
-                AccentA: SpicaKgTheme.Accent,
-                AccentB: SpicaKgTheme.GradTo,
-                CardFill: SpicaKgTheme.Surface,
-                CardBorder: light ? new Color(214, 220, 232) : SpicaKgTheme.Line,
-                CardShadow: light ? new Color(24, 32, 48, 22) : SpicaKgTheme.Shadow.WithAlpha(0.22f),
-                PanelFill: SpicaKgTheme.Surface2,
-                PanelBorder: light ? new Color(204, 212, 226) : new Color(72, 73, 82),
-                Divider: light ? new Color(226, 231, 240) : SpicaKgTheme.Line);
-        }
-    }
-
     private CoverCacheUsage _settingsCache;
     private bool _coverCacheLimitDragging;
     private int _coverCacheLimitPreviewMB = 512;
@@ -83,13 +50,8 @@ internal sealed partial class SpicaKgView
 
     private void RefreshSettingsCacheUsage() => _settingsCache = LocalData.MeasureCoverCache();
 
-    private void SetThemeWithRift(bool? theme, in Rect origin, UiContext context)
+    private void RequestThemeRift(bool targetLight, in Rect origin, UiContext context)
     {
-        if (_store.ThemeLight == theme) return;
-        bool currentLight = SpicaKgTheme.IsLight;
-        bool targetLight = theme ?? context.SystemColorScheme == ColorScheme.Light;
-        _store.SetThemeLight(theme);
-        if (targetLight == currentLight) return;
         if (!context.AnimationsEnabled || context.SystemReduceMotion) return;
         if (targetLight)
             _requestThemeRift?.Invoke(0.6f, origin.CenterX, origin.CenterY, 0f, 0f, false);
@@ -97,25 +59,43 @@ internal sealed partial class SpicaKgView
             _requestThemeRift?.Invoke(0.6f, origin.CenterX, origin.CenterY, 0f, 1f, true);
     }
 
+    private void SetThemeWithRift(string? themeId, in Rect origin, bool currentLight, UiContext context)
+    {
+        if (_store.ThemeId == themeId) return;
+        ThemeSelection selection = themeId is null ? ThemeSelection.System : ThemeSelection.Of(themeId);
+        bool targetLight = _themes.Resolve(selection, context.SystemColorScheme).IsLight;
+        _store.SetTheme(themeId);
+        if (targetLight == currentLight) return;
+        RequestThemeRift(targetLight, origin, context);
+    }
+
     private void DrawSettingsContent(ref Ui ui)
     {
         var store = _store;
-        var skin = ActiveSkin;
+        var tok = ui.Theme.ResolvedTokens;
         float w = ui.Context.VisibleRect.W;
         bool wide = w >= 460f;
 
         DrawSettingsHeader(ref ui);
 
-        DrawSectionTitle(ref ui, "外观", skin);
+        DrawSectionTitle(ref ui, "外观");
         {
             float rowH = wide ? SettingsRowH : SettingsStackedRowH;
             Rect card = SettingsCardLine(ref ui, rowH * 2f);
-            int theme = store.ThemeLight switch { true => 1, false => 2, _ => 0 };
+            int theme = store.ThemeId switch
+            {
+                AppThemes.Light => 1,
+                AppThemes.Dark => 2,
+                _ => 0,
+            };
             int picked = SettingsPillChoice(ref ui, SettingsRowRect(card, 0f, rowH), wide,
                 "settings-theme", ThemeModeLabels, theme, true,
                 "主题", "选择界面配色，或跟随系统设置", out Rect themeControl);
             if (picked != theme)
-                SetThemeWithRift(picked switch { 0 => null, 1 => true, _ => false }, themeControl, ui.Context);
+            {
+                string? themeId = picked switch { 1 => AppThemes.Light, 2 => AppThemes.Dark, _ => null };
+                SetThemeWithRift(themeId, themeControl, ui.Theme.IsLight, ui.Context);
+            }
             SettingsRowDivider(ref ui, card, rowH);
             int frameRate = Array.IndexOf(AppStore.FrameRateOptions, store.FrameRateLimit);
             if (frameRate < 0) frameRate = 0;
@@ -126,7 +106,7 @@ internal sealed partial class SpicaKgView
                 store.SetFrameRateLimit(AppStore.FrameRateOptions[framePicked]);
         }
 
-        DrawSectionTitle(ref ui, "播放", skin);
+        DrawSectionTitle(ref ui, "播放");
         {
             float rowH = wide ? SettingsRowH : SettingsStackedRowH;
             Rect card = SettingsCardLine(ref ui, rowH);
@@ -144,7 +124,7 @@ internal sealed partial class SpicaKgView
             if (picked != quality) store.SetQuality(QualityTier.Ordered[picked]);
         }
 
-        DrawSectionTitle(ref ui, "系统", skin);
+        DrawSectionTitle(ref ui, "系统");
         {
             Rect card = SettingsCardLine(ref ui, SettingsRowH);
             if (SettingsSwitchRow(ref ui, SettingsIdBase + 6, SettingsAnimIdBase + 6,
@@ -153,10 +133,10 @@ internal sealed partial class SpicaKgView
                 store.SetCheckUpdates(!store.CheckUpdates);
         }
 
-        DrawSectionTitle(ref ui, "存储", skin);
-        DrawStorageSection(ref ui, skin);
+        DrawSectionTitle(ref ui, "存储");
+        DrawStorageSection(ref ui);
 
-        DrawSectionTitle(ref ui, "账号", skin);
+        DrawSectionTitle(ref ui, "账号");
         {
             const float rowH = 74f;
             Rect card = SettingsCardLine(ref ui, rowH);
@@ -165,7 +145,7 @@ internal sealed partial class SpicaKgView
             var avatar = new Rect(row.X + SettingsPad, row.CenterY - 17f, 34f, 34f);
             ui.Box(avatar, new BoxStyle
             {
-                Gradient = Gradient.Horizontal(SpicaKgTheme.Cyan, SpicaKgTheme.AccentAlt),
+                Gradient = Gradient.Horizontal(tok.Accent.Cool, tok.Accent.Alt),
                 Border = Color.Transparent,
                 BorderWidth = 0f,
                 Radius = 17f,
@@ -178,16 +158,16 @@ internal sealed partial class SpicaKgView
                     ui.Image(faceRect, avatar);
             }
             else if (auth is { } session && session.User.AvatarText.Length > 0)
-                ui.Text(session.User.AvatarText, avatar, Txt(Color.White, 12f, bold: true, alignX: 0.5f));
+                ui.Text(session.User.AvatarText, avatar, Txt(tok.Accent.OnPrimary, 12f, bold: true, alignX: 0.5f));
             else
-                ui.Icon(IconId.User, avatar.Center(20f, 20f), Color.White);
+                ui.Icon(IconId.User, avatar.Center(20f, 20f), tok.Accent.OnPrimary);
 
             float textX = avatar.Right + 13f;
             float textW = MathF.Max(0f, row.Right - SettingsPad - SettingsButtonW - 16f - textX);
             string title = auth?.User.Nickname ?? "未登录";
             string subtitle = auth is null ? "登录后同步歌单与喜欢" : "已登录酷狗概念版";
-            ui.TextFit(title, new Rect(textX, row.Y + 15f, textW, 20f), Txt(skin.Ink, 13.5f, bold: true));
-            ui.TextFit(subtitle, new Rect(textX, row.Y + 36f, textW, 18f), Txt(skin.InkSecondary, 12f));
+            ui.TextFit(title, new Rect(textX, row.Y + 15f, textW, 20f), Txt(tok.Text.Primary, 13f));
+            ui.TextFit(subtitle, new Rect(textX, row.Y + 36f, textW, 18f), Txt(tok.Text.Muted, 12f));
             Rect accountRect = new(row.Right - SettingsPad - SettingsButtonW, row.CenterY - SettingsButtonH * 0.5f,
                 SettingsButtonW, SettingsButtonH);
             if (SettingsButton(ref ui, SettingsIdBase + 12, accountRect, auth is null ? "扫码登录" : "退出登录"))
@@ -197,7 +177,7 @@ internal sealed partial class SpicaKgView
             }
         }
 
-        DrawSectionTitle(ref ui, "关于", skin);
+        DrawSectionTitle(ref ui, "关于");
         {
             const float rowH = 66f;
             Rect card = SettingsCardLine(ref ui, rowH * 2f);
@@ -285,22 +265,22 @@ internal sealed partial class SpicaKgView
         ui.Line(4f);
     }
 
-    private static void DrawSectionTitle(ref Ui ui, string label, SettingsSkin skin)
+    private static void DrawSectionTitle(ref Ui ui, string label)
     {
+        var tok = ui.Theme.ResolvedTokens;
         ui.Line(14f);
         Rect r = ui.Line(22f);
         ui.TextFit(label, new Rect(r.X + 2f, r.Y, MathF.Max(0f, r.W - 4f), r.H),
-            Txt(skin.InkSecondary, 12f, bold: true, letterSpacing: 0.25f));
+            Txt(tok.Text.Muted, 12f, bold: true));
         ui.Line(8f);
     }
 
     private static Rect SettingsCardLine(ref Ui ui, float height)
     {
-        var skin = ActiveSkin;
-        bool light = SpicaKgTheme.IsLight;
+        var tok = ui.Theme.ResolvedTokens;
         Rect card = ui.Line(height);
-        if (light) ui.Shadow(card, 16f, skin.CardShadow, 10f, 3f);
-        ui.Box(card, Outline(skin.CardFill, skin.CardBorder, 16f));
+        ui.Shadow(card, 16f, tok.Effect.CardShadow, 9f, 2f);
+        ui.Box(card, Outline(tok.Surface.Base, tok.Line.Border, 16f));
         return card;
     }
 
@@ -309,17 +289,16 @@ internal sealed partial class SpicaKgView
 
     private static void SettingsRowDivider(ref Ui ui, in Rect card, float offsetY)
     {
-        var skin = ActiveSkin;
         ui.Hairline(card.X + SettingsPad, card.Y + offsetY, MathF.Max(0f, card.W - SettingsPad * 2f),
-            vertical: false, skin.Divider);
+            vertical: false, ui.Theme.ResolvedTokens.Line.Hairline);
     }
 
     private static void SettingsRowText(ref Ui ui, in Rect row, string title, string subtitle, float textW)
     {
-        var skin = ActiveSkin;
+        var tok = ui.Theme.ResolvedTokens;
         float x = row.X + SettingsPad;
-        ui.TextFit(title, new Rect(x, row.Y + 13f, textW, 20f), Txt(skin.Ink, 13.5f, bold: true));
-        ui.TextFit(subtitle, new Rect(x, row.Y + 34f, textW, 18f), Txt(skin.InkSecondary, 12f));
+        ui.TextFit(title, new Rect(x, row.Y + 13f, textW, 20f), Txt(tok.Text.Primary, 13f));
+        ui.TextFit(subtitle, new Rect(x, row.Y + 34f, textW, 18f), Txt(tok.Text.Muted, 12f));
     }
 
     private static int SettingsPillChoice(ref Ui ui, in Rect row, bool wide, string inputId,
@@ -343,7 +322,7 @@ internal sealed partial class SpicaKgView
         }
     }
 
-    private void DrawStorageSection(ref Ui ui, SettingsSkin skin)
+    private void DrawStorageSection(ref Ui ui)
     {
         var store = _store;
         bool wide = ui.Context.VisibleRect.W >= 460f;
@@ -359,7 +338,7 @@ internal sealed partial class SpicaKgView
         y += SettingsRowH;
         SettingsRowDivider(ref ui, card, y);
 
-        DrawCacheLimitRow(ref ui, SettingsRowRect(card, y, limitRowH), wide, skin);
+        DrawCacheLimitRow(ref ui, SettingsRowRect(card, y, limitRowH), wide);
         y += limitRowH;
         SettingsRowDivider(ref ui, card, y);
 
@@ -421,7 +400,7 @@ internal sealed partial class SpicaKgView
         ui.Notice(notice);
     }
 
-    private void DrawCacheLimitRow(ref Ui ui, in Rect row, bool wide, SettingsSkin skin)
+    private void DrawCacheLimitRow(ref Ui ui, in Rect row, bool wide)
     {
         int currentLimit = _store.CoverCacheLimitMB;
         int shownLimit = _coverCacheLimitDragging ? _coverCacheLimitPreviewMB : currentLimit;
@@ -483,20 +462,20 @@ internal sealed partial class SpicaKgView
         ui.Box(track, Fill(tok.Player.ProgressTrack, trackH * 0.5f));
         if (limitT > 0.001f)
             ui.Box(new Rect(trackX, track.Y, MathF.Max(trackH, trackW * limitT), trackH),
-                Grad(skin.AccentA, skin.AccentB, trackH * 0.5f));
+                Grad(tok.Accent.Primary, tok.Accent.GradientTo, trackH * 0.5f));
 
         float thumbX = trackX + trackW * limitT;
         float thumbR = 5f + 1.5f * limitSt.HoverT + 1f * limitSt.PressT;
         if (limitSt.HoverT > 0.01f || limitSt.Held)
             ui.FillCircle(thumbX, controlCy, thumbR + 5f,
                 tok.Nav.ActiveIndicator.WithAlpha(0.14f + 0.10f * limitSt.HoverT));
-        ui.FillCircle(thumbX, controlCy + 0.5f, thumbR + 1f, Color.Black.WithAlpha(SpicaKgTheme.IsLight ? 0.14f : 0.28f));
+        ui.FillCircle(thumbX, controlCy + 0.5f, thumbR + 1f, tok.Line.Shadow.MultiplyAlpha(0.6f));
         ui.FillCircle(thumbX, controlCy, thumbR + 1.2f, tok.Nav.ActiveIndicator);
         ui.FillCircle(thumbX, controlCy, MathF.Max(0.5f, thumbR - 0.8f), tok.Player.Thumb);
 
         Rect valueRect = new(trackX + trackW + LabelGap, controlCy - 10f, LabelW, 20f);
         ui.Text(FormatCacheLimit(shownLimit), valueRect,
-            Txt(skin.Ink, 12f, bold: true, alignX: 1f));
+            Txt(tok.Text.Primary, 13f, bold: true, alignX: 1f));
         if (limitSt.Focused)
             Interaction.DrawFocusRing(ui.Context, ref ui, new Rect(trackX - 6f, controlCy - 13f, trackW + 12f, 26f), 13f);
     }
@@ -504,11 +483,11 @@ internal sealed partial class SpicaKgView
     private static bool SettingsSwitchRow(ref Ui ui, int id, int animId, in Rect row,
         string title, string subtitle, bool on)
     {
-        var skin = ActiveSkin;
+        var tok = ui.Theme.ResolvedTokens;
         var st = ui.Action(id, row, focusRadius: 12f);
         if (st.HoverT > 0.01f)
             ui.Box(row.Inset(4f, 4f, 4f, 4f), Fill(Color.Lerp(Color.Transparent,
-                SpicaKgTheme.Surface3.WithAlpha(0.55f), st.HoverT), 10f));
+                tok.Surface.Active.WithAlpha(0.55f), st.HoverT), 10f));
         float textW = MathF.Max(0f, row.W - SettingsPad * 2f - SettingsSwitchW - 16f);
         SettingsRowText(ref ui, row, title, subtitle, textW);
         var sw = new Rect(row.Right - SettingsPad - SettingsSwitchW, row.CenterY - SettingsSwitchH * 0.5f,
@@ -522,11 +501,11 @@ internal sealed partial class SpicaKgView
         var tok = ui.Theme.ResolvedTokens;
         float t = ui.AnimValue(animId, on ? 1f : 0f, 0.08f);
         Color off = tok.Chip.Background;
-        Color from = Color.Lerp(off, SpicaKgTheme.Accent, t);
-        Color to = Color.Lerp(off, SpicaKgTheme.GradTo, t);
-        Color rim = Color.Lerp(tok.Chip.Border, SpicaKgTheme.Accent, t);
+        Color from = Color.Lerp(off, tok.Accent.Primary, t);
+        Color to = Color.Lerp(off, tok.Accent.GradientTo, t);
+        Color rim = Color.Lerp(tok.Chip.Border, tok.Accent.Primary, t);
         if (t > 0.01f)
-            ui.Shadow(sw, sw.H * 0.5f, SpicaKgTheme.Accent.WithAlpha(0.22f * t), 3f, 1f);
+            ui.Shadow(sw, sw.H * 0.5f, tok.Accent.Primary.WithAlpha(0.22f * t), 3f, 1f);
         ui.Box(sw, new BoxStyle
         {
             Gradient = Gradient.Horizontal(from, to),
@@ -537,20 +516,19 @@ internal sealed partial class SpicaKgView
         });
         const float KnobRadius = 8f;
         float knobX = sw.X + 3f + KnobRadius + t * (sw.W - 6f - KnobRadius * 2f);
-        ui.FillCircle(knobX, sw.CenterY + 0.5f, KnobRadius, Color.Black.WithAlpha(0.22f));
-        ui.FillCircle(knobX, sw.CenterY, KnobRadius, Color.White);
+        ui.FillCircle(knobX, sw.CenterY + 0.5f, KnobRadius, tok.Line.Shadow.MultiplyAlpha(0.55f));
+        ui.FillCircle(knobX, sw.CenterY, KnobRadius, tok.Accent.OnPrimary);
     }
 
     private static bool SettingsButton(ref Ui ui, int id, in Rect r, string label, bool primary = false,
         bool enabled = true)
     {
-        var skin = ActiveSkin;
         var tok = ui.Theme.ResolvedTokens;
         float radius = r.H * 0.5f;
         if (!enabled)
         {
-            ui.Box(r, Outline(SpicaKgTheme.Surface2.WithAlpha(0.6f), skin.PanelBorder.WithAlpha(0.55f), radius));
-            ui.Text(label, r, Txt(skin.InkMuted.WithAlpha(0.7f), 13f, bold: true, alignX: 0.5f));
+            ui.Box(r, Outline(tok.Surface.Alt.WithAlpha(0.6f), tok.Line.Border.WithAlpha(0.55f), radius));
+            ui.Text(label, r, Txt(tok.Text.Muted.WithAlpha(0.7f), 13f, alignX: 0.5f));
             return false;
         }
         var st = ui.Action(id, r, focusRadius: radius);
@@ -558,9 +536,9 @@ internal sealed partial class SpicaKgView
         {
             if (primary)
             {
-                Color from = Color.Lerp(skin.AccentA, skin.AccentB, st.HoverT * 0.25f);
-                Color to = Color.Lerp(skin.AccentB, skin.AccentA, st.HoverT * 0.15f);
-                ui.Shadow(r, radius, SpicaKgTheme.Accent.WithAlpha(0.20f + 0.10f * st.HoverT), 4f, 1.5f);
+                Color from = Color.Lerp(tok.Accent.Primary, tok.Accent.GradientTo, st.HoverT * 0.25f);
+                Color to = Color.Lerp(tok.Accent.GradientTo, tok.Accent.Primary, st.HoverT * 0.15f);
+                ui.Shadow(r, radius, tok.Accent.Primary.WithAlpha(0.20f + 0.10f * st.HoverT), 4f, 1.5f);
                 ui.Box(r, new BoxStyle
                 {
                     Gradient = Gradient.Horizontal(from, to),
@@ -569,14 +547,14 @@ internal sealed partial class SpicaKgView
                     Radius = radius,
                     Padding = 0f,
                 });
-                ui.Text(label, r, Txt(Color.White, 13f, bold: true, alignX: 0.5f));
+                ui.Text(label, r, Txt(tok.Accent.OnPrimary, 13f, bold: true, alignX: 0.5f));
             }
             else
             {
-                Color fill = Color.Lerp(SpicaKgTheme.Surface2, SpicaKgTheme.Surface3, st.HoverT);
-                Color rim = Color.Lerp(skin.PanelBorder, tok.Chip.Border, st.HoverT * 0.5f);
+                Color fill = Color.Lerp(tok.Surface.Alt, tok.Surface.Active, st.HoverT);
+                Color rim = Color.Lerp(tok.Line.Border, tok.Line.BorderStrong, st.HoverT);
                 ui.Box(r, Outline(fill, rim, radius));
-                ui.Text(label, r, Txt(skin.Ink, 13f, bold: true, alignX: 0.5f));
+                ui.Text(label, r, Txt(tok.Text.Primary, 13f, alignX: 0.5f));
             }
         }
         return st.Clicked || st.Activated;

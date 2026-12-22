@@ -47,11 +47,12 @@ internal static class BarButtons
         var tok = ui.Theme.ResolvedTokens;
         float radius = r.H * 0.5f;
         var st = ui.Action(id, r, focusRadius: radius, drawFocusRing: false);
-        Color hoverFill = liked ? SpicaKgTheme.Like.WithAlpha(0.16f) : tok.Nav.HoverBackground;
+        Color like = tok.Effect.Like;
+        Color hoverFill = liked ? like.WithAlpha(0.16f) : tok.Nav.HoverBackground;
         if (st.HoverT > 0.01f)
             ui.Box(r, Fill(Color.Lerp(Color.Transparent, hoverFill, st.HoverT), radius));
         Color ink = liked
-            ? SpicaKgTheme.Like
+            ? like
             : Color.Lerp(tok.Nav.NormalIcon, tok.Nav.SelectedText, st.HoverT);
         float pop = ui.Anim(popAt, 0.28f);
         float bump = pop < 1f ? MathF.Max(0f, MathF.Sin(MathF.PI * pop)) : 0f;

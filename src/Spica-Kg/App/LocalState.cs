@@ -18,7 +18,7 @@ public sealed record LocalState(HistoryEntry[] History, string[] LikedIds, PlayM
     public bool LyricsTranslation { get; init; } = true;
     public string Quality { get; init; } = QualityTier.Lossless;
     public int PlaylistSort { get; init; }
-    public bool? ThemeLight { get; init; }
+    public string? ThemeId { get; init; }
     public bool CheckUpdates { get; init; } = true;
     public int FrameRateLimit { get; init; }
     public PlaybackSnapshot? Playback { get; init; }
@@ -296,7 +296,7 @@ public sealed class FileLocalStateStore : ILocalStateStore
                 Mode = state.Mode,
                 Quality = state.Quality,
                 PlaylistSort = state.PlaylistSort,
-                ThemeLight = state.ThemeLight,
+                ThemeId = state.ThemeId,
                 CheckUpdates = state.CheckUpdates,
                 FrameRateLimit = state.FrameRateLimit,
                 SidebarCollapsed = state.SidebarCollapsed,
@@ -461,6 +461,16 @@ public sealed class FileLocalStateStore : ILocalStateStore
 
         var prefs = stored.Prefs ?? new StoredPrefs();
         var library = stored.Library ?? new StoredLibrary();
+        static string? ResolveThemeId(StoredPrefs prefs)
+        {
+            if (!string.IsNullOrWhiteSpace(prefs.ThemeId)) return prefs.ThemeId;
+            return prefs.ThemeLight switch
+            {
+                true => AppThemes.Light,
+                false => AppThemes.Dark,
+                _ => null,
+            };
+        }
         return new LocalState(history.ToArray(), library.LikedIds ?? [], prefs.Mode, prefs.Volume)
         {
             FavoritePlaylists = library.FavoritePlaylists ?? [],
@@ -471,7 +481,7 @@ public sealed class FileLocalStateStore : ILocalStateStore
             LyricsTranslation = prefs.LyricsTranslation,
             Quality = prefs.Quality ?? QualityTier.Lossless,
             PlaylistSort = prefs.PlaylistSort,
-            ThemeLight = prefs.ThemeLight,
+            ThemeId = ResolveThemeId(prefs),
             CheckUpdates = prefs.CheckUpdates,
             FrameRateLimit = prefs.FrameRateLimit,
             Playback = playback,
@@ -527,6 +537,9 @@ internal sealed class StoredPrefs
     public PlayMode Mode { get; set; } = PlayMode.Loop;
     public string? Quality { get; set; } = QualityTier.Lossless;
     public int PlaylistSort { get; set; }
+    public string? ThemeId { get; set; }
+    // 旧版状态迁移：v6 早期文件可能只有 ThemeLight 布尔值，读取时映射到命名主题 Id，不再写回。
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? ThemeLight { get; set; }
     public bool CheckUpdates { get; set; } = true;
     public int FrameRateLimit { get; set; }

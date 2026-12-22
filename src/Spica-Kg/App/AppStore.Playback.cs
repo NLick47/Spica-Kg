@@ -775,10 +775,11 @@ public sealed partial class AppStore
     }
 
     
-    public void SetThemeLight(bool? light)
+    public void SetTheme(string? themeId)
     {
-        if (_prefs.ThemeLight == light) return;
-        _prefs = _prefs with { ThemeLight = light };
+        themeId = string.IsNullOrWhiteSpace(themeId) ? null : themeId;
+        if (_prefs.ThemeId == themeId) return;
+        _prefs = _prefs with { ThemeId = themeId };
         _localDirty = true;
     }
 

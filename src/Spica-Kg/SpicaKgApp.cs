@@ -27,6 +27,9 @@ internal sealed partial class SpicaKgApp : IHostedApp
     private readonly bool _headless = Environment.GetEnvironmentVariable("SPICA_HEADLESS") is not null;
     private readonly bool _trace = Environment.GetEnvironmentVariable("SPICA_KG_TRACE") is not null;
     private readonly ColorScheme? _forcedScheme = ParseEnum<ColorScheme>("SPICA_KG_SCHEME");
+    private readonly string? _forcedTheme = Environment.GetEnvironmentVariable("SPICA_KG_THEME") is { Length: > 0 } themeId
+        ? themeId
+        : null;
     private readonly Page? _startupPage = ParseEnum<Page>("SPICA_KG_PAGE");
     private readonly string? _startupSearch;
     private readonly bool _startupLogin;
@@ -36,6 +39,7 @@ internal sealed partial class SpicaKgApp : IHostedApp
     private readonly string _uiText;
     private readonly bool _forceEmptyState = Environment.GetEnvironmentVariable("SPICA_KG_EMPTY_STATE") is not null;
     private readonly bool _updaterAllowed;
+    private readonly ThemeCatalog _themes;
     private SnapshotData? _snapshot;
 
     private HostServices? _services;
@@ -59,8 +63,7 @@ internal sealed partial class SpicaKgApp : IHostedApp
             || Environment.GetEnvironmentVariable("SPICA_KG_UPDATE_FEED") is not null
             || Environment.GetEnvironmentVariable("SPICA_KG_UPDATE_CURRENT") is not null);
 
-        DarkTheme = SpicaKgTheme.Create(ColorScheme.Dark);
-        LightTheme = SpicaKgTheme.Create(ColorScheme.Light);
+        _themes = SpicaKgTheme.CreateCatalog();
 
         
         
@@ -84,13 +87,21 @@ internal sealed partial class SpicaKgApp : IHostedApp
 
     public string GlyphCore => SpicaGlyphs.Core;
 
-    public Theme DarkTheme { get; }
+    public IThemeCatalog Themes => _themes;
 
-    public Theme LightTheme { get; }
-
-    public ColorScheme? ForcedScheme => _store is { ThemeLight: { } light }
-        ? (light ? ColorScheme.Light : ColorScheme.Dark)
-        : _forcedScheme;
+    public ThemeSelection ThemeSelection
+    {
+        get
+        {
+            if (_store is { ThemeId: { Length: > 0 } id }) return ThemeSelection.Of(id);
+            if (_forcedTheme is not null) return ThemeSelection.Of(_forcedTheme);
+            if (_forcedScheme is { } forced)
+                return ThemeSelection.Of(forced == ColorScheme.Light
+                    ? AppThemes.Light
+                    : AppThemes.Dark);
+            return ThemeSelection.System;
+        }
+    }
 
     public int FrameRateLimit => _store.FrameRateLimit;
 
@@ -159,7 +170,7 @@ internal sealed partial class SpicaKgApp : IHostedApp
         _store.Start();
         _updater = new AppUpdateChecker();
         _updater.Changed += services.RequestFrame;
-        _view = new SpicaKgView(_store, _assets, _headless, RequestThemeRift, _updater);
+        _view = new SpicaKgView(_store, _assets, _themes, _headless, RequestThemeRift, _updater);
         EnsureUpdateCheck();
 
         
@@ -245,7 +256,6 @@ internal sealed partial class SpicaKgApp : IHostedApp
         EnsureDesktopLyricsWindow();
         UpdateHiddenReclaim();
         UpdateMediaSessionState();
-        SpicaKgTheme.Use(frame.Scheme);
 
         if (_trace && frame.Index % 20 == 0 && _services is { } s)
         {

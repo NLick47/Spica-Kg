@@ -130,11 +130,11 @@ internal static class Kit
     internal static WidgetState HeroButton(ref Ui ui, int id, in Rect r, string label, bool enabled = true,
         IconId? icon = null, float fontSize = 13f, in Color? inkOverride = null)
     {
-        bool light = SpicaKgTheme.IsLight;
-        Color ink = inkOverride ?? (light ? Color.White : new Color(21, 21, 25));
+        var heroTok = ui.Theme.ResolvedTokens.Hero;
+        Color ink = inkOverride ?? heroTok.ActionText;
         if (!enabled)
         {
-            Color off = (light ? new Color(30, 30, 34) : Color.White).MultiplyAlpha(0.38f);
+            Color off = heroTok.ActionBackground.MultiplyAlpha(0.38f);
             ui.Box(r, Fill(off, r.H * 0.5f));
             ui.Text(label, r, Txt(ink.MultiplyAlpha(0.38f), fontSize, bold: true, alignX: 0.5f));
             return default;
@@ -142,9 +142,7 @@ internal static class Kit
         var st = ui.Action(id, r, focusRadius: r.H * 0.5f);
         using (ui.PushTransform(r, 1f - 0.035f * st.PressT))
         {
-            var bg = light
-                ? Color.Lerp(new Color(30, 30, 34), new Color(48, 48, 54), st.HoverT)
-                : Color.Lerp(Color.White, new Color(237, 237, 242), st.HoverT);
+            var bg = Color.Lerp(heroTok.ActionBackground, heroTok.ActionHoverBackground, st.HoverT);
             ui.Box(r, Fill(bg, r.H * 0.5f));
             if (icon is { } glyph)
             {
@@ -223,7 +221,7 @@ internal static class Kit
         {
             Rect r = ui.Box(size, size);
             if (image is { } img) ui.Image(img, r);
-            else ui.Box(r, Fill(SpicaKgTheme.Surface3, SpicaKgTheme.Radius.Md));
+            else ui.Box(r, Fill(ui.Theme.ResolvedTokens.Surface.Active, SpicaKgTheme.Radius.Md));
         }
 
         
@@ -234,7 +232,7 @@ internal static class Kit
         }
 
         
-        internal void Notice(string message) => ui.Toast(message, SpicaKgTheme.ToastBorder);
+        internal void Notice(string message) => ui.Toast(message, ui.Theme.ResolvedTokens.Effect.ToastBorder);
 
         
 
@@ -319,8 +317,9 @@ internal static class Kit
     {
         bool animating = ui.Context.AnimationsEnabled;
         float a = animating ? (float)(ui.Context.Now * 4.5 % MathF.Tau) : 0f;
-        ui.StrokeCircle(cx, cy, radius, 2.5f, SpicaKgTheme.Track);
-        ui.StrokeArc(cx, cy, radius, a, a + 2.0f, 2.5f, color ?? ui.Theme.ResolvedTokens.Nav.ActiveIndicator);
+        var tok = ui.Theme.ResolvedTokens;
+        ui.StrokeCircle(cx, cy, radius, 2.5f, tok.Line.Track);
+        ui.StrokeArc(cx, cy, radius, a, a + 2.0f, 2.5f, color ?? tok.Nav.ActiveIndicator);
         if (animating) ui.Context.RequestWakeAt(ui.Context.Now);
     }
 

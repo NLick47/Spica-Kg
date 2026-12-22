@@ -170,7 +170,6 @@ internal sealed partial class SpicaKgView
         var tok = ui.Theme.ResolvedTokens;
         bool compact = ui.Context.SizeClass == SizeClass.Compact;
         bool wide = ui.Context.SizeClass == SizeClass.Wide;
-        bool light = SpicaKgTheme.IsLight;
         Rect area = ui.Context.VisibleRect;
         float w = area.W;
 
@@ -180,7 +179,7 @@ internal sealed partial class SpicaKgView
         float refreshW = MathF.Max(74f, ui.MeasureText("换一批", SpicaKgTheme.ScaleFor(12f)) + 42f);
         var refresh = new Rect(head.Right - refreshW, head.CenterY - 14f, refreshW, 28f);
         if (DrawDiscoverGhostButton(ref ui, DiscoverRefreshId, refresh, "换一批", IconId.Repeat, 12f,
-                bordered: true, light, tok))
+                bordered: true, tok))
         {
             if (s.DiscoverCards.Length > 1)
                 s.DiscoverCardIndex = (Math.Clamp(s.DiscoverCardIndex, 0, s.DiscoverCards.Length - 1) + 1) % s.DiscoverCards.Length;
@@ -224,16 +223,16 @@ internal sealed partial class SpicaKgView
             }
         }
 
-        if (s.DiscoverNewSongs.Length > 0) DrawDiscoverNewSongs(ref ui, s, compact, wide, tok, light);
-        if (s.DiscoverAlbums.Length > 0) DrawDiscoverAlbums(ref ui, s, tok, light);
-        if (s.Playlists.Length > 0) DrawDiscoverPlaylists(ref ui, s, tok, light);
-        if (s.Ranks.Length > 0) DrawDiscoverRanks(ref ui, s, compact, wide, tok, light);
+        if (s.DiscoverNewSongs.Length > 0) DrawDiscoverNewSongs(ref ui, s, compact, wide, tok);
+        if (s.DiscoverAlbums.Length > 0) DrawDiscoverAlbums(ref ui, s, tok);
+        if (s.Playlists.Length > 0) DrawDiscoverPlaylists(ref ui, s, tok);
+        if (s.Ranks.Length > 0) DrawDiscoverRanks(ref ui, s, compact, wide, tok);
 
         ui.Line(16f);
     }
 
     private static bool DrawDiscoverGhostButton(ref Ui ui, int id, in Rect r, string label, IconId? icon,
-        float fontSize, bool bordered, bool light, ThemeTokens tok)
+        float fontSize, bool bordered, ThemeTokens tok)
     {
         var st = ui.Action(id, r, focusRadius: r.H * 0.5f);
         using (ui.PushTransform(r, 1f - 0.025f * st.PressT))
@@ -241,7 +240,7 @@ internal sealed partial class SpicaKgView
             if (bordered)
             {
                 Color fill = Color.Lerp(Color.Transparent, tok.Card.Background, st.HoverT);
-                Color border = Color.Lerp(tok.Card.Border, SpicaKgTheme.LineStrong, st.HoverT);
+                Color border = Color.Lerp(tok.Card.Border, tok.Line.HairlineStrong, st.HoverT);
                 ui.Box(r, Outline(fill, border, r.H * 0.5f));
             }
             else if (st.HoverT > 0.01f)
@@ -296,12 +295,12 @@ internal sealed partial class SpicaKgView
         s.DiscoverCardIndex = active;
         var card = cards[active];
         var tracks = s.DiscoverCardTracksAt(active);
-        bool light = SpicaKgTheme.IsLight;
+        var tok = ui.Theme.ResolvedTokens;
         bool wide = ui.Context.SizeClass == SizeClass.Wide;
         string coverKey = card.Songs.Length > 0 ? card.Songs[0].Cover : "";
         var cover = coverKey.Length > 0 ? _ctx.Cover(coverKey, CoverRole.Hero) : null;
-        var wash = HeroView.Wash(_assets, coverKey);
-        var surface = HeroView.DrawSurface(ref ui, hero, DiscoverWashBase, light, wash, SpicaKgTheme.Radius.Hero);
+        var wash = HeroView.Wash(_assets, coverKey, tok);
+        var surface = HeroView.DrawSurface(ref ui, hero, DiscoverWashBase, wash, SpicaKgTheme.Radius.Hero);
         var tone = ColorTone.OnMedia(surface.BgB);
         Color ink = tone.Ink;
         Color dim = tone.InkDim;
@@ -328,20 +327,20 @@ internal sealed partial class SpicaKgView
         if (pillsTotal > pillsW)
         {
             using (ui.Clip(new Rect(innerX, top, pillsW, TopRowH)))
-                pickedPill = DrawDiscoverHeroPills(ref ui, cards, innerX, top, pillsW, active, light, ink, dim, scale12);
+                pickedPill = DrawDiscoverHeroPills(ref ui, cards, innerX, top, pillsW, active, ink, dim, scale12);
         }
         else
         {
-            pickedPill = DrawDiscoverHeroPills(ref ui, cards, innerX, top, pillsW, active, light, ink, dim, scale12);
+            pickedPill = DrawDiscoverHeroPills(ref ui, cards, innerX, top, pillsW, active, ink, dim, scale12);
         }
         if (pickedPill >= 0) s.DiscoverCardIndex = pickedPill;
 
         float pagerX = innerX + innerW - pagerW;
         var prevRect = new Rect(pagerX, top, 26f, 26f);
         var nextRect = new Rect(pagerX + 30f, top, 26f, 26f);
-        if (DrawDiscoverHeroStep(ref ui, DiscoverHeroPrevId, prevRect, IconId.ChevronLeft, ink, light))
+        if (DrawDiscoverHeroStep(ref ui, DiscoverHeroPrevId, prevRect, IconId.ChevronLeft, ink))
             s.DiscoverCardIndex = (active - 1 + cards.Length) % cards.Length;
-        if (DrawDiscoverHeroStep(ref ui, DiscoverHeroNextId, nextRect, IconId.ChevronRight, ink, light))
+        if (DrawDiscoverHeroStep(ref ui, DiscoverHeroNextId, nextRect, IconId.ChevronRight, ink))
             s.DiscoverCardIndex = (active + 1) % cards.Length;
 
         float headY = top + TopRowH + 12f;
@@ -359,7 +358,7 @@ internal sealed partial class SpicaKgView
             ui.TextFit(Kit.SingleLine(card.Title), new Rect(innerX, headY, MathF.Max(0f, playRect.X - 12f - innerX), HeadH),
                 Txt(ink, 21f, bold: true, letterSpacing: 0.2f));
         }
-        if (DrawDiscoverHeroGhost(ref ui, DiscoverHeroViewId, viewRect, "查看全部", ink, dim, light))
+        if (DrawDiscoverHeroGhost(ref ui, DiscoverHeroViewId, viewRect, "查看全部", ink, dim))
             s.OpenDiscoverDetail(card.Title, tracks);
         if (Pressed(Kit.HeroButton(ref ui, DiscoverHeroPlayId, playRect, "播放全部", enabled: true,
                 icon: IconId.Play, fontSize: 12f)))
@@ -373,18 +372,17 @@ internal sealed partial class SpicaKgView
         float coverSize = MathF.Min(bodyH, wide ? 196f : 180f);
         var coverRect = new Rect(innerX, bodyTop + (bodyH - coverSize) * 0.5f, coverSize, coverSize);
         var coverSt = ui.Action(DiscoverHeroCoverId, coverRect, focusRadius: 14f);
-        ui.Shadow(coverRect, 14f, light ? new Color(18, 22, 34, 64) : new Color(0, 0, 0, 110));
+        ui.Shadow(coverRect, 14f, tok.Media.CoverShadow);
         bool coverFading = ui.CrossFadeImage(DiscoverHeroCoverFadeId, coverRect, cover, WidgetId.Hash(coverKey), 0.32f);
         if (!coverFading && cover is null)
-            HeroView.DrawCoverPlaceholder(ref ui, coverRect, 14f, surface.BgA, surface.BgB, light, dim, 44f);
+            HeroView.DrawCoverPlaceholder(ref ui, coverRect, 14f, surface.BgA, surface.BgB, dim, 44f);
         if (coverSt.HoverT > 0.01f)
         {
             using (ui.ClipRounded(coverRect, 14f))
                 ui.Box(coverRect, Fill(Color.Black.WithAlpha(0.46f * coverSt.HoverT), 14f));
             ui.Icon(IconId.Play, coverRect.Center(28f, 28f), Color.White.WithAlpha(coverSt.HoverT));
         }
-        ui.Box(coverRect, Outline(Color.Transparent,
-            light ? new Color(30, 30, 34, 20) : Color.White.WithAlpha(0.16f), 14f));
+        ui.Box(coverRect, Outline(Color.Transparent, tok.Media.CoverBorder, 14f));
         if (Pressed(coverSt))
         {
             if (tracks.Length > 0) _store.PlayAll(tracks, card.Title);
@@ -405,14 +403,15 @@ internal sealed partial class SpicaKgView
                 if ((uint)track >= (uint)s.SongCount) continue;
                 var row = new Rect(tracksX - 8f, listY + k * RowH, tracksW + 16f, RowH);
                 if (!ui.IsVisible(row)) continue;
-                DrawDiscoverHeroRow(ref ui, row, tracks, k, track, s[track], card.Title, ink, dim, faint, light);
+                DrawDiscoverHeroRow(ref ui, row, tracks, k, track, s[track], card.Title, ink, dim, faint);
             }
         }
     }
 
     private static int DrawDiscoverHeroPills(ref Ui ui, DiscoverCard[] cards, float innerX, float top,
-        float pillsW, int active, bool light, in Color ink, in Color dim, float scale12)
+        float pillsW, int active, in Color ink, in Color dim, float scale12)
     {
+        var hero = ui.Theme.ResolvedTokens.Hero;
         float px = innerX;
         for (int i = 0; i < cards.Length; i++)
         {
@@ -421,10 +420,10 @@ internal sealed partial class SpicaKgView
             var pr = new Rect(px, top, pillW, 26f);
             var st = ui.Action(DiscoverIdBase + 100 + i, pr, focusRadius: 13f);
             bool on = i == active;
-            if (on) ui.Box(pr, Fill(light ? new Color(30, 30, 34) : Color.White, 13f));
+            if (on) ui.Box(pr, Fill(hero.ActionBackground, 13f));
             else if (st.HoverT > 0.01f)
-                ui.Box(pr, Fill(ink.WithAlpha((light ? 0.07f : 0.14f) * st.HoverT), 13f));
-            Color pillInk = on ? (light ? Color.White : new Color(21, 21, 25)) : Color.Lerp(dim, ink, st.HoverT);
+                ui.Box(pr, Fill(ink.WithAlpha(hero.PillHoverAlpha * st.HoverT), 13f));
+            Color pillInk = on ? hero.ActionText : Color.Lerp(dim, ink, st.HoverT);
             ui.TextFit(cards[i].Tab, new Rect(pr.X + 11f, pr.Y, MathF.Max(0f, pr.W - 22f), pr.H),
                 Txt(pillInk, 12f, bold: on));
             if (Pressed(st) && !on) return i;
@@ -433,27 +432,27 @@ internal sealed partial class SpicaKgView
         return -1;
     }
 
-    private static bool DrawDiscoverHeroStep(ref Ui ui, int id, in Rect r, IconId icon, in Color ink, bool light)
+    private static bool DrawDiscoverHeroStep(ref Ui ui, int id, in Rect r, IconId icon, in Color ink)
     {
+        var hero = ui.Theme.ResolvedTokens.Hero;
         var st = ui.Action(id, r, focusRadius: 13f);
         using (ui.PushTransform(r, 1f - 0.06f * st.PressT))
         {
-            Color fillBase = Color.White.WithAlpha(light ? 0.58f : 0.11f);
-            Color fillHover = Color.White.WithAlpha(light ? 0.85f : 0.19f);
-            Color border = light ? new Color(30, 30, 34, 24) : Color.White.WithAlpha(0.16f);
-            ui.Box(r, Outline(Color.Lerp(fillBase, fillHover, st.HoverT), border, 13f));
+            Color fill = Color.Lerp(hero.ControlFill, hero.ControlFillHover, st.HoverT);
+            ui.Box(r, Outline(fill, hero.ControlBorder, 13f));
             ui.Icon(icon, r.Center(13f, 13f), ink);
         }
         return Pressed(st);
     }
 
     private static bool DrawDiscoverHeroGhost(ref Ui ui, int id, in Rect r, string label, in Color ink,
-        in Color dim, bool light)
+        in Color dim)
     {
+        var hero = ui.Theme.ResolvedTokens.Hero;
         var st = ui.Action(id, r, focusRadius: 15f);
         if (st.HoverT > 0.01f)
         {
-            Color fill = Color.White.WithAlpha((light ? 0.58f : 0.11f) * st.HoverT);
+            Color fill = hero.ControlFill.MultiplyAlpha(st.HoverT);
             ui.Box(r, Fill(fill, 15f));
         }
         Color color = Color.Lerp(dim, ink, st.HoverT);
@@ -467,15 +466,17 @@ internal sealed partial class SpicaKgView
     }
 
     private void DrawDiscoverHeroRow(ref Ui ui, in Rect row, int[] tracks, int index, int track, Song song,
-        string source, in Color ink, in Color dim, in Color faint, bool light)
+        string source, in Color ink, in Color dim, in Color faint)
     {
         var s = _state;
+        var tok = ui.Theme.ResolvedTokens;
+        var hero = tok.Hero;
         int rowId = DiscoverIdBase + 10 + index;
         var rowSt = ui.Action(rowId, row, focusRadius: 10f);
         bool active = track == s.Playing;
-        if (active) ui.Box(row, Fill(Color.White.WithAlpha(light ? 0.72f : 0.17f), 10f));
+        if (active) ui.Box(row, Fill(hero.RowActive, 10f));
         else if (rowSt.HoverT > 0.01f)
-            ui.Box(row, Fill(Color.White.WithAlpha((light ? 0.48f : 0.10f) * rowSt.HoverT), 10f));
+            ui.Box(row, Fill(hero.RowHover.MultiplyAlpha(rowSt.HoverT), 10f));
 
         float x = row.X + 8f;
         float right = row.Right - 8f;
@@ -506,11 +507,10 @@ internal sealed partial class SpicaKgView
             var likeRect = new Rect(likeX, cy - 12f, 24f, 24f);
             var likeSt = DrawDiscoverRowAction(ref ui, Interaction.Mix(rowId, 1), likeRect,
                 liked ? IconId.LikeFilled : IconId.Like, liked, reveal, 14f,
-                liked ? SpicaKgTheme.Like : dim, liked ? SpicaKgTheme.Like : ink,
-                light ? new Color(30, 30, 34, 26) : Color.White.WithAlpha(0.14f));
+                liked ? tok.Effect.Like : dim, liked ? tok.Effect.Like : ink, hero.RowActionBorder);
             var addRect = new Rect(addX, cy - 12f, 24f, 24f);
             var addSt = DrawDiscoverRowAction(ref ui, Interaction.Mix(rowId, 2), addRect, IconId.QueueAdd, false,
-                reveal, 14f, dim, ink, light ? new Color(30, 30, 34, 26) : Color.White.WithAlpha(0.14f));
+                reveal, 14f, dim, ink, hero.RowActionBorder);
 
             if (Pressed(coverSt) || Pressed(rowSt))
             {
@@ -535,11 +535,11 @@ internal sealed partial class SpicaKgView
         var tag = tags[tagIndex];
         var tracks = s.DiscoverBlindTracksAt(boxIndex, tagIndex);
         var tok = ui.Theme.ResolvedTokens;
-        bool light = SpicaKgTheme.IsLight;
 
+        ui.Shadow(panel, 22f, tok.Effect.CardShadow, 12f, 3f);
         ui.Box(panel, Outline(tok.Card.Background, tok.Card.Border, 22f));
         using (ui.ClipRounded(panel, 22f))
-            ui.GlowEllipse(panel.Right, panel.Y, panel.W * 0.62f, panel.H * 0.55f, SpicaKgTheme.Soft);
+            ui.GlowEllipse(panel.Right, panel.Y, panel.W * 0.62f, panel.H * 0.55f, tok.Accent.Soft);
 
         const float PadX = 18f;
         const float PadY = 16f;
@@ -547,7 +547,7 @@ internal sealed partial class SpicaKgView
         float innerW = MathF.Max(0f, panel.W - PadX * 2f);
         float headerY = panel.Y + PadY;
         const float HeaderH = 22f;
-        ui.Icon(IconId.Sparkle, new Rect(innerX, headerY + 3.5f, 15f, 15f), SpicaKgTheme.Accent);
+        ui.Icon(IconId.Sparkle, new Rect(innerX, headerY + 3.5f, 15f, 15f), tok.Accent.Primary);
         ui.TextFit("曲风盲盒", new Rect(innerX + 21f, headerY, MathF.Max(0f, innerW - 100f), HeaderH),
             Txt(tok.BodyStrong.Color, 15f, bold: true, letterSpacing: 0.1f));
 
@@ -590,7 +590,7 @@ internal sealed partial class SpicaKgView
             bool on = i == tagIndex;
             if (on)
             {
-                ui.Box(tr, Outline(SpicaKgTheme.Soft, SpicaKgTheme.Accent.WithAlpha(0.45f), 12.5f));
+                ui.Box(tr, Outline(tok.Accent.Soft, tok.Accent.Primary.WithAlpha(0.45f), 12.5f));
             }
             else if (st.HoverT > 0.01f)
             {
@@ -600,7 +600,7 @@ internal sealed partial class SpicaKgView
             {
                 ui.Box(tr, Outline(Color.Transparent, tok.Card.Border, 12.5f));
             }
-            Color tagInk = on ? SpicaKgTheme.Accent : Color.Lerp(tok.Table.SecondaryText, tok.Table.RowText, st.HoverT);
+            Color tagInk = on ? tok.Accent.Primary : Color.Lerp(tok.Table.SecondaryText, tok.Table.RowText, st.HoverT);
             ui.Text(label, tr, Txt(tagInk, 11.5f, bold: on, alignX: 0.5f));
             if (Pressed(st) && !on) s.DiscoverBlindTagIndex = i;
             tagX += tw + TagGap;
@@ -633,17 +633,17 @@ internal sealed partial class SpicaKgView
             int r = cols == 2 ? k / 2 : k;
             var row = new Rect(listX + c * (colW + ColGap), firstY + r * (RowH + RowGap), colW, RowH);
             if (!ui.IsVisible(row)) continue;
-            DrawDiscoverBlindRow(ref ui, row, k, tracks, track, s[track], tag.Name, s, tok, light);
+            DrawDiscoverBlindRow(ref ui, row, k, tracks, track, s[track], tag.Name, s, tok);
         }
 
         var btnRect = new Rect(innerX, btnY, innerW, BtnH);
         var playSt = ui.Action(DiscoverBlindPlayId, btnRect, focusRadius: 15f);
         using (ui.PushTransform(btnRect, 1f - 0.025f * playSt.PressT))
         {
-            Color fill = Color.Lerp(SpicaKgTheme.Soft, SpicaKgTheme.Accent, playSt.HoverT);
-            Color border = Color.Lerp(SpicaKgTheme.Accent.WithAlpha(0.45f), Color.Transparent, playSt.HoverT);
+            Color fill = Color.Lerp(tok.Accent.Soft, tok.Accent.Primary, playSt.HoverT);
+            Color border = Color.Lerp(tok.Accent.Primary.WithAlpha(0.45f), Color.Transparent, playSt.HoverT);
             ui.Box(btnRect, Outline(fill, border, 15f));
-            Color btnInk = Color.Lerp(SpicaKgTheme.Accent, Color.White, playSt.HoverT);
+            Color btnInk = Color.Lerp(tok.Accent.Primary, tok.Accent.OnPrimary, playSt.HoverT);
             float labelScale = SpicaKgTheme.ScaleFor(11.5f);
             float tw = ui.MeasureText("播放该曲风", labelScale);
             float total = 11f + 4f + tw;
@@ -665,12 +665,12 @@ internal sealed partial class SpicaKgView
     }
 
     private void DrawDiscoverBlindRow(ref Ui ui, in Rect row, int index, int[] tracks, int track, Song song,
-        string tagName, PlayerState s, ThemeTokens tok, bool light)
+        string tagName, PlayerState s, ThemeTokens tok)
     {
         int rowId = Interaction.Mix(DiscoverIdBase + 130, index);
         var rowSt = ui.Action(rowId, row, focusRadius: 9f);
         bool active = track == s.Playing;
-        if (active) ui.Box(row, Fill(SpicaKgTheme.Soft, 9f));
+        if (active) ui.Box(row, Fill(tok.Accent.Soft, 9f));
         else if (rowSt.HoverT > 0.01f)
             ui.Box(row, Fill(tok.Nav.HoverBackground.MultiplyAlpha(rowSt.HoverT), 9f));
 
@@ -698,11 +698,11 @@ internal sealed partial class SpicaKgView
             bool liked = s.IsLiked(track);
             var likeSt = DrawDiscoverRowAction(ref ui, Interaction.Mix(rowId, 1),
                 new Rect(likeX, cy - 13f, 26f, 26f), liked ? IconId.LikeFilled : IconId.Like, liked, reveal, 14f,
-                liked ? SpicaKgTheme.Like : tok.Nav.SectionText, liked ? SpicaKgTheme.Like : tok.Table.RowText,
-                SpicaKgTheme.Surface3);
+                liked ? tok.Effect.Like : tok.Nav.SectionText, liked ? tok.Effect.Like : tok.Table.RowText,
+                tok.Surface.Active);
             var addSt = DrawDiscoverRowAction(ref ui, Interaction.Mix(rowId, 2),
                 new Rect(addX, cy - 13f, 26f, 26f), IconId.QueueAdd, false, reveal, 14f,
-                tok.Nav.SectionText, tok.Table.RowText, SpicaKgTheme.Surface3);
+                tok.Nav.SectionText, tok.Table.RowText, tok.Surface.Active);
 
             if (Pressed(coverSt) || Pressed(rowSt))
             {
@@ -714,7 +714,7 @@ internal sealed partial class SpicaKgView
         }
     }
 
-    private void DrawDiscoverNewSongs(ref Ui ui, PlayerState s, bool compact, bool wide, ThemeTokens tok, bool light)
+    private void DrawDiscoverNewSongs(ref Ui ui, PlayerState s, bool compact, bool wide, ThemeTokens tok)
     {
         var groups = s.DiscoverNewSongs;
         ui.Line(26f);
@@ -782,7 +782,7 @@ internal sealed partial class SpicaKgView
         int rowId = Interaction.Mix(DiscoverIdBase + 160, index);
         var rowSt = ui.Action(rowId, row, focusRadius: 12f);
         bool active = track == s.Playing;
-        if (active) ui.Box(row, Grad(SpicaKgTheme.Soft, SpicaKgTheme.SoftClear, 12f));
+        if (active) ui.Box(row, Grad(tok.Accent.Soft, tok.Accent.SoftClear, 12f));
         else if (rowSt.HoverT > 0.01f)
             ui.Box(row, Fill(tok.Nav.HoverBackground.MultiplyAlpha(rowSt.HoverT), 12f));
 
@@ -819,11 +819,11 @@ internal sealed partial class SpicaKgView
             bool liked = s.IsLiked(track);
             var likeSt = DrawDiscoverRowAction(ref ui, Interaction.Mix(rowId, 1),
                 new Rect(likeX, cy - 13f, 26f, 26f), liked ? IconId.LikeFilled : IconId.Like, liked, reveal, 14f,
-                liked ? SpicaKgTheme.Like : tok.Nav.SectionText, liked ? SpicaKgTheme.Like : tok.Table.RowText,
-                SpicaKgTheme.Surface3);
+                liked ? tok.Effect.Like : tok.Nav.SectionText, liked ? tok.Effect.Like : tok.Table.RowText,
+                tok.Surface.Active);
             var addSt = DrawDiscoverRowAction(ref ui, Interaction.Mix(rowId, 2),
                 new Rect(addX, cy - 13f, 26f, 26f), IconId.QueueAdd, false, reveal, 14f,
-                tok.Nav.SectionText, tok.Table.RowText, SpicaKgTheme.Surface3);
+                tok.Nav.SectionText, tok.Table.RowText, tok.Surface.Active);
 
             if (Pressed(coverSt) || Pressed(rowSt))
             {
@@ -835,7 +835,7 @@ internal sealed partial class SpicaKgView
         }
     }
 
-    private void DrawDiscoverAlbums(ref Ui ui, PlayerState s, ThemeTokens tok, bool light)
+    private void DrawDiscoverAlbums(ref Ui ui, PlayerState s, ThemeTokens tok)
     {
         var albums = s.DiscoverAlbums;
         ui.Line(26f);
@@ -889,11 +889,11 @@ internal sealed partial class SpicaKgView
                 }
                 else
                 {
-                    ui.Box(coverRect, Fill(SpicaKgTheme.Surface2, 12f));
+                    ui.Box(coverRect, Fill(tok.Surface.Alt, 12f));
                     ui.Icon(IconId.Music, coverRect.Center(32f, 32f), tok.Nav.SectionText);
                 }
                 ui.TextFit(Kit.SingleLine(album.Name), new Rect(x + 1f, coverRect.Bottom + 9f, MathF.Max(0f, cardW - 2f), 18f),
-                    Txt(Color.Lerp(tok.Table.RowText, SpicaKgTheme.Accent, hover), 13f, bold: true));
+                    Txt(Color.Lerp(tok.Table.RowText, tok.Accent.Primary, hover), 13f, bold: true));
                 string artistText = Kit.SingleLine(album.Artist);
                 var sub = new TextBuffer(ui.Context, artistText.Length + 16);
                 sub.Append(artistText);
@@ -914,7 +914,7 @@ internal sealed partial class SpicaKgView
         }
     }
 
-    private void DrawDiscoverPlaylists(ref Ui ui, PlayerState s, ThemeTokens tok, bool light)
+    private void DrawDiscoverPlaylists(ref Ui ui, PlayerState s, ThemeTokens tok)
     {
         string selectedTag = s.DiscoverPlaylistTag;
         int selected = Array.IndexOf(DiscoverPlaylistTagValues, selectedTag);
@@ -1035,15 +1035,15 @@ internal sealed partial class SpicaKgView
                         float scale = 0.86f + 0.14f * alpha - 0.05f * fabSt.PressT + 0.06f * fabSt.HoverT;
                         using (ui.PushTransform(fab, scale))
                         {
-                            ui.Shadow(fab, 17f, SpicaKgTheme.Accent.WithAlpha(0.38f * alpha));
-                            ui.Box(fab, Fill(SpicaKgTheme.Accent.WithAlpha(alpha), 17f));
-                            ui.Icon(IconId.Play, fab.Center(14f, 14f), Color.White.WithAlpha(alpha));
+                            ui.Shadow(fab, 17f, tok.Accent.Primary.WithAlpha(0.38f * alpha));
+                            ui.Box(fab, Fill(tok.Accent.Primary.WithAlpha(alpha), 17f));
+                            ui.Icon(IconId.Play, fab.Center(14f, 14f), tok.Accent.OnPrimary.WithAlpha(alpha));
                         }
                     }
                     quick = Pressed(fabSt);
                 }
                 ui.TextFit(Kit.SingleLine(p.Name), new Rect(x + 1f, coverRect.Bottom + 9f, MathF.Max(0f, cardW - 2f), 18f),
-                    Txt(Color.Lerp(tok.Table.RowText, SpicaKgTheme.Accent, hover), 13f, bold: true));
+                    Txt(Color.Lerp(tok.Table.RowText, tok.Accent.Primary, hover), 13f, bold: true));
                 string ownerText = Kit.SingleLine(p.Owner);
                 var sub = new TextBuffer(ui.Context, ownerText.Length + 24);
                 sub.Append(ownerText);
@@ -1068,7 +1068,7 @@ internal sealed partial class SpicaKgView
         using (ui.PushTransform(r, 1f - 0.06f * st.PressT))
         {
             Color fill = Color.Lerp(Color.Transparent, tok.Card.Background, st.HoverT);
-            Color border = Color.Lerp(tok.Card.Border, SpicaKgTheme.LineStrong, st.HoverT);
+            Color border = Color.Lerp(tok.Card.Border, tok.Line.HairlineStrong, st.HoverT);
             ui.Box(r, Outline(fill, border, r.H * 0.5f));
             Color ink = Color.Lerp(tok.Table.SecondaryText, tok.Table.RowText, st.HoverT);
             ui.Icon(icon, r.Center(14f, 14f), enabled ? ink : ink.WithAlpha(0.30f));
@@ -1076,7 +1076,7 @@ internal sealed partial class SpicaKgView
         return enabled && Pressed(st);
     }
 
-    private void DrawDiscoverRanks(ref Ui ui, PlayerState s, bool compact, bool wide, ThemeTokens tok, bool light)
+    private void DrawDiscoverRanks(ref Ui ui, PlayerState s, bool compact, bool wide, ThemeTokens tok)
     {
         var ranks = s.Ranks;
         ui.Line(26f);
@@ -1097,12 +1097,12 @@ internal sealed partial class SpicaKgView
             int r = j / cols;
             var card = new Rect(grid.X + c * (cellW + Gap), grid.Y + r * (CardH + Gap), cellW, CardH);
             if (!ui.IsVisible(card)) continue;
-            DrawDiscoverRankCard(ref ui, card, s, ranks[j], j, compact, tok, light);
+            DrawDiscoverRankCard(ref ui, card, s, ranks[j], j, compact, tok);
         }
     }
 
     private void DrawDiscoverRankCard(ref Ui ui, in Rect card, PlayerState s, Rank rank, int j, bool compact,
-        ThemeTokens tok, bool light)
+        ThemeTokens tok)
     {
         int[] tracks = s.TracksOf(rank.SongIds);
         int cardId = DiscoverIdBase + 400 + j;
@@ -1121,7 +1121,7 @@ internal sealed partial class SpicaKgView
         }
         else
         {
-            ui.Box(coverRect, Fill(SpicaKgTheme.Surface2, 12f));
+            ui.Box(coverRect, Fill(tok.Surface.Alt, 12f));
             ui.Icon(IconId.Music, coverRect.Center(28f, 28f), tok.Nav.SectionText);
         }
 
@@ -1146,10 +1146,10 @@ internal sealed partial class SpicaKgView
         {
             var playSt = ui.Action(DiscoverIdBase + 430 + j, playRect, focusRadius: 12f);
             if (playSt.HoverT > 0.01f)
-                ui.Box(playRect, Fill(SpicaKgTheme.Accent.WithAlpha(playSt.HoverT), 12f));
+                ui.Box(playRect, Fill(tok.Accent.Primary.WithAlpha(playSt.HoverT), 12f));
             else
                 ui.Box(playRect, Outline(Color.Transparent, tok.Card.Border, 12f));
-            Color playInk = Color.Lerp(tok.Nav.SectionText, Color.White, playSt.HoverT);
+            Color playInk = Color.Lerp(tok.Nav.SectionText, tok.Accent.OnPrimary, playSt.HoverT);
             ui.Icon(IconId.Play, playRect.Center(11f, 11f), playInk);
             if (Pressed(playSt))
             {
@@ -1171,7 +1171,7 @@ internal sealed partial class SpicaKgView
                 int rowId = Interaction.Mix(DiscoverIdBase + 460 + j, k);
                 var rowSt = ui.Action(rowId, row, focusRadius: 6f);
                 bool active = track == s.Playing;
-                if (active) ui.Box(row, Fill(SpicaKgTheme.Soft, 6f));
+                if (active) ui.Box(row, Fill(tok.Accent.Soft, 6f));
                 else if (rowSt.HoverT > 0.01f)
                     ui.Box(row, Fill(tok.Nav.HoverBackground.MultiplyAlpha(rowSt.HoverT), 6f));
 
@@ -1189,9 +1189,9 @@ internal sealed partial class SpicaKgView
                 {
                     Color numColor = k switch
                     {
-                        0 => SpicaKgTheme.Accent,
-                        1 => SpicaKgTheme.Cyan,
-                        2 => SpicaKgTheme.Gold,
+                        0 => tok.Accent.Primary,
+                        1 => tok.Accent.Cool,
+                        2 => tok.Accent.Gold,
                         _ => tok.Nav.SectionText,
                     };
                     ui.Text(Kit.TwoDigitLabel(k + 1), new Rect(row.X, row.Y, 17f, row.H),
@@ -1200,11 +1200,11 @@ internal sealed partial class SpicaKgView
                 if (idxFade > 0.01f)
                 {
                     var icon = active && s.IsPlaying ? IconId.Pause : IconId.Play;
-                    ui.Icon(icon, new Rect(row.X, cy - 5f, 17f, 10f), SpicaKgTheme.Accent.WithAlpha(idxFade), scale: 0.72f);
+                    ui.Icon(icon, new Rect(row.X, cy - 5f, 17f, 10f), tok.Accent.Primary.WithAlpha(idxFade), scale: 0.72f);
                 }
 
                 ui.TextFit(Kit.SingleLine(song.Title), new Rect(titleX, row.Y, titleW, row.H),
-                    Txt(active ? SpicaKgTheme.Accent : tok.Table.RowText, 12f, bold: active));
+                    Txt(active ? tok.Accent.Primary : tok.Table.RowText, 12f, bold: active));
                 if (artistW >= 36f)
                     ui.TextFit(Kit.SingleLine(song.Artist), new Rect(artistX, row.Y, artistW, row.H), Txt(tok.Nav.SectionText, 11f));
 
@@ -1215,11 +1215,11 @@ internal sealed partial class SpicaKgView
                     bool liked = s.IsLiked(track);
                     likeSt = DrawDiscoverRowAction(ref ui, Interaction.Mix(rowId, 1),
                         new Rect(likeX, cy - 11f, 22f, 22f), liked ? IconId.LikeFilled : IconId.Like, liked, reveal, 12f,
-                        liked ? SpicaKgTheme.Like : tok.Nav.SectionText, liked ? SpicaKgTheme.Like : tok.Table.RowText,
-                        SpicaKgTheme.Surface3);
+                        liked ? tok.Effect.Like : tok.Nav.SectionText, liked ? tok.Effect.Like : tok.Table.RowText,
+                        tok.Surface.Active);
                     addSt = DrawDiscoverRowAction(ref ui, Interaction.Mix(rowId, 2),
                         new Rect(addX, cy - 11f, 22f, 22f), IconId.QueueAdd, false, reveal, 12f,
-                        tok.Nav.SectionText, tok.Table.RowText, SpicaKgTheme.Surface3);
+                        tok.Nav.SectionText, tok.Table.RowText, tok.Surface.Active);
                 }
 
                 if (Pressed(likeSt))
@@ -1248,7 +1248,6 @@ internal sealed partial class SpicaKgView
     {
         var s = _state;
         var tok = ui.Theme.ResolvedTokens;
-        bool light = SpicaKgTheme.IsLight;
         bool compact = ui.Context.SizeClass == SizeClass.Compact;
 
         Rect backLine = ui.Line(28f);
@@ -1272,7 +1271,7 @@ internal sealed partial class SpicaKgView
         }
         else
         {
-            ui.Box(coverRect, Fill(SpicaKgTheme.Surface2, 14f));
+            ui.Box(coverRect, Fill(tok.Surface.Alt, 14f));
             ui.Icon(IconId.Music, coverRect.Center(38f, 38f), tok.Nav.SectionText);
         }
 
@@ -1286,13 +1285,13 @@ internal sealed partial class SpicaKgView
         var playSt = ui.Action(DiscoverDetailPlayAllId, playRect, focusRadius: 15f);
         using (ui.PushTransform(playRect, 1f - 0.025f * playSt.PressT))
         {
-            ui.Box(playRect, Grad(SpicaKgTheme.Accent, SpicaKgTheme.GradTo, 15f));
+            ui.Box(playRect, Grad(tok.Accent.Primary, tok.Accent.GradientTo, 15f));
             float labelW = ui.MeasureText("播放全部", SpicaKgTheme.ScaleFor(12f), 0f, bold: true);
             float total = 12f + 5f + labelW;
             float bx = playRect.X + (playRect.W - total) * 0.5f;
-            ui.Icon(IconId.Play, new Rect(bx, playRect.CenterY - 6f, 12f, 12f), Color.White);
+            ui.Icon(IconId.Play, new Rect(bx, playRect.CenterY - 6f, 12f, 12f), tok.Accent.OnPrimary);
             ui.Text("播放全部", new Rect(bx + 17f, playRect.Y, labelW + 1f, playRect.H),
-                Txt(Color.White, 12f, bold: true));
+                Txt(tok.Accent.OnPrimary, 12f, bold: true));
         }
         if (Pressed(playSt))
         {
@@ -1317,7 +1316,7 @@ internal sealed partial class SpicaKgView
             if ((uint)track >= (uint)s.SongCount) continue;
             var row = new Rect(rows.X, rows.Y + i * (RowH + RowGap), rows.W, RowH);
             if (!ui.IsVisible(row)) continue;
-            DrawDiscoverDetailRow(ref ui, row, tracks, i, track, s[track], s.DiscoverDetailTitle, s, tok, light, compact);
+            DrawDiscoverDetailRow(ref ui, row, tracks, i, track, s[track], s.DiscoverDetailTitle, s, tok, compact);
         }
     }
 
@@ -1325,7 +1324,7 @@ internal sealed partial class SpicaKgView
     {
         var st = ui.Action(DiscoverDetailBackId, r, focusRadius: 14f);
         Color fill = Color.Lerp(Color.Transparent, tok.Card.Background, st.HoverT);
-        Color border = Color.Lerp(tok.Card.Border, SpicaKgTheme.LineStrong, st.HoverT);
+        Color border = Color.Lerp(tok.Card.Border, tok.Line.HairlineStrong, st.HoverT);
         ui.Box(r, Outline(fill, border, 14f));
         Color ink = Color.Lerp(tok.Table.SecondaryText, tok.Table.RowText, st.HoverT);
         ui.Icon(IconId.ChevronLeft, new Rect(r.X + 8f, r.CenterY - 7f, 14f, 14f), ink);
@@ -1334,12 +1333,12 @@ internal sealed partial class SpicaKgView
     }
 
     private void DrawDiscoverDetailRow(ref Ui ui, in Rect row, int[] tracks, int index, int track, Song song,
-        string source, PlayerState s, ThemeTokens tok, bool light, bool compact)
+        string source, PlayerState s, ThemeTokens tok, bool compact)
     {
         int rowId = Interaction.Mix(DiscoverIdBase + 520, index);
         var rowSt = ui.Action(rowId, row, focusRadius: 12f);
         bool active = track == s.Playing;
-        if (active) ui.Box(row, Grad(SpicaKgTheme.Soft, SpicaKgTheme.SoftClear, 12f));
+        if (active) ui.Box(row, Grad(tok.Accent.Soft, tok.Accent.SoftClear, 12f));
         else if (rowSt.HoverT > 0.01f)
             ui.Box(row, Fill(tok.Nav.HoverBackground.MultiplyAlpha(rowSt.HoverT), 12f));
 
@@ -1362,14 +1361,14 @@ internal sealed partial class SpicaKgView
         float titleW = MathF.Max(0f, albumX - 12f - titleX);
 
         ui.Text(Kit.TwoDigitLabel(index + 1), new Rect(idxX, row.Y, 26f, row.H),
-            Txt(active ? SpicaKgTheme.Accent : tok.Nav.SectionText, 11.5f, bold: active, alignX: 0.5f));
+            Txt(active ? tok.Accent.Primary : tok.Nav.SectionText, 11.5f, bold: active, alignX: 0.5f));
 
         float reveal = active ? 1f : rowSt.HoverT;
         using (ui.PriorityOver(rowId))
         {
             var coverSt = ui.Action(Interaction.Mix(rowId, 3), thumbRect, focusRadius: 9f, drawFocusRing: false);
             DrawDiscoverThumb(ref ui, thumbRect, song.Cover, 9f, MathF.Max(reveal, coverSt.HoverT), active, s.IsPlaying, 14f);
-            Color titleInk = active ? SpicaKgTheme.Accent : tok.Table.RowText;
+            Color titleInk = active ? tok.Accent.Primary : tok.Table.RowText;
             ui.TextFit(Kit.SingleLine(song.Title), new Rect(titleX, row.Y + 9f, titleW, 18f), Txt(titleInk, 13f, bold: true));
             ui.TextFit(Kit.SingleLine(song.Artist), new Rect(titleX, row.Y + 27f, titleW, 16f), Txt(tok.Table.SecondaryText, 11.5f));
             if (albumW > 0f)
@@ -1380,11 +1379,11 @@ internal sealed partial class SpicaKgView
             bool liked = s.IsLiked(track);
             var likeSt = DrawDiscoverRowAction(ref ui, Interaction.Mix(rowId, 1),
                 new Rect(likeX, cy - 13f, 26f, 26f), liked ? IconId.LikeFilled : IconId.Like, liked, reveal, 14f,
-                liked ? SpicaKgTheme.Like : tok.Nav.SectionText, liked ? SpicaKgTheme.Like : tok.Table.RowText,
-                SpicaKgTheme.Surface3);
+                liked ? tok.Effect.Like : tok.Nav.SectionText, liked ? tok.Effect.Like : tok.Table.RowText,
+                tok.Surface.Active);
             var addSt = DrawDiscoverRowAction(ref ui, Interaction.Mix(rowId, 2),
                 new Rect(addX, cy - 13f, 26f, 26f), IconId.QueueAdd, false, reveal, 14f,
-                tok.Nav.SectionText, tok.Table.RowText, SpicaKgTheme.Surface3);
+                tok.Nav.SectionText, tok.Table.RowText, tok.Surface.Active);
 
             if (Pressed(coverSt) || Pressed(rowSt))
             {
@@ -1412,13 +1411,14 @@ internal sealed partial class SpicaKgView
     private void DrawDiscoverThumb(ref Ui ui, in Rect r, string cover, float radius, float veil, bool active,
         bool playing, float iconSize)
     {
+        var tok = ui.Theme.ResolvedTokens;
         if (cover.Length > 0 && _ctx.Cover(cover, CoverRole.Thumb) is { } img)
         {
             ui.Image(img, r);
         }
         else
         {
-            ui.Box(r, Fill(SpicaKgTheme.Surface2, radius));
+            ui.Box(r, Fill(tok.Surface.Alt, radius));
         }
         if (veil <= 0.01f) return;
         ui.Box(r, Fill(Color.Black.WithAlpha(0.46f * veil), radius));
@@ -1566,7 +1566,7 @@ internal sealed partial class SpicaKgView
         bool focused = ui.Context.FocusedId == WidgetId.Hash(inputId);
         float focusT = ui.AnimValue(focusAnimId, focused ? 1f : 0f, 0.075f);
         float radius = box.H * 0.5f;
-        ui.Box(box, Outline(SpicaKgTheme.Surface2,
+        ui.Box(box, Outline(tok.Surface.Alt,
             Color.Lerp(tok.Chip.Border, tok.Nav.ActiveIndicator, focusT), radius));
         ui.Icon(IconId.Search, box.Inset(11f, (box.H - 18f) * 0.5f, 0f, 0f).Take(18f, 18f),
             Color.Lerp(tok.Nav.SectionText, tok.Nav.NormalIcon, focusT));
@@ -1638,7 +1638,7 @@ internal sealed partial class SpicaKgView
             {
                 var create = ui.Trailing(108f, 34f);
                 var createSt = ui.Action(PageIdBase + 2, create, focusRadius: 17f);
-                ui.Box(create, Outline(Color.Lerp(SpicaKgTheme.Surface2, SpicaKgTheme.Surface3, createSt.HoverT), tok.Chip.Border, 17f));
+                ui.Box(create, Outline(Color.Lerp(tok.Surface.Alt, tok.Surface.Active, createSt.HoverT), tok.Chip.Border, 17f));
 
                 ui.Icon(IconId.Add, create.Inset(14f, 8f, 0f, 0f).Take(18f, 18f), tok.Table.RowText);
                 ui.Text("新建歌单", create.Inset(38f, 0f, 6f, 0f), Txt(tok.Table.RowText, 13f, bold: true));
@@ -1794,11 +1794,11 @@ internal sealed partial class SpicaKgView
         var tok = ui.Theme.ResolvedTokens;
         var st = ui.Action(id, r, focusRadius: r.H * 0.5f);
         Color fill = selected
-            ? Color.Lerp(tok.Nav.SelectedBackground, SpicaKgTheme.Accent, 0.16f)
+            ? Color.Lerp(tok.Nav.SelectedBackground, tok.Accent.Primary, 0.16f)
             : Color.Lerp(tok.Chip.Background.WithAlpha(0.55f), tok.Nav.HoverBackground, st.HoverT);
         Color rim = selected
-            ? SpicaKgTheme.Accent.WithAlpha(0.42f)
-            : Color.Lerp(tok.Chip.Border.WithAlpha(0.6f), SpicaKgTheme.LineStrong, st.HoverT);
+            ? tok.Accent.Primary.WithAlpha(0.42f)
+            : Color.Lerp(tok.Chip.Border.WithAlpha(0.6f), tok.Line.HairlineStrong, st.HoverT);
         Color ink = selected
             ? tok.BodyStrong.Color
             : Color.Lerp(tok.Nav.SectionText, tok.Table.RowText, st.HoverT);
@@ -1943,7 +1943,7 @@ internal sealed partial class SpicaKgView
                     Fill(Color.Lerp(Color.Transparent, tok.Nav.HoverBackground, st.HoverT), 12f));
             var cover = new Rect(row.X + 8f, row.Y + 10f, 56f, 56f);
             if (a.Cover.Length > 0 && _ctx.Cover(a.Cover, CoverRole.Thumb) is { } img) ui.Image(img, cover);
-            else ui.Box(cover, Fill(SpicaKgTheme.Surface3, SpicaKgTheme.Radius.Md));
+            else ui.Box(cover, Fill(tok.Surface.Active, SpicaKgTheme.Radius.Md));
             ui.TextFit(Kit.SingleLine(a.Name), new Rect(row.X + 76f, row.Y + 14f, MathF.Max(80f, row.W - 90f), 22f),
                 Txt(tok.BodyStrong.Color, 14f, bold: true));
             if (a.PublishDate.Length > 0)
@@ -1975,7 +1975,7 @@ internal sealed partial class SpicaKgView
             {
                 using (ui.ClipRounded(avatar, 28f)) ui.Image(img, avatar);
             }
-            else ui.Box(avatar, Fill(SpicaKgTheme.Surface3, 28f));
+            else ui.Box(avatar, Fill(tok.Surface.Active, 28f));
             ui.TextFit(Kit.SingleLine(a.Name), new Rect(row.X + 76f, row.Y + 14f, MathF.Max(80f, row.W - 90f), 22f),
                 Txt(tok.BodyStrong.Color, 14f, bold: true));
             ui.TextFit("歌手", new Rect(row.X + 76f, row.Y + 40f, MathF.Max(80f, row.W - 90f), 18f),
@@ -2009,7 +2009,7 @@ internal sealed partial class SpicaKgView
 
             if (p is not null)
                 PlaylistCard.DrawCover(ref ui, _ctx, s, cells[0], p, CoverRole.Card, SpicaKgTheme.Radius.Lg, includeOpen: true);
-            else ui.Box(cells[0], Fill(SpicaKgTheme.Surface3, SpicaKgTheme.Radius.Lg));
+            else ui.Box(cells[0], Fill(tok.Surface.Active, SpicaKgTheme.Radius.Lg));
 
             using (ui.Column(cells[1], gap: 0f))
             {
@@ -2126,7 +2126,7 @@ internal sealed partial class SpicaKgView
         var s = _state;
         var tok = ui.Theme.ResolvedTokens;
         var bar = ui.Line(38f);
-        ui.Box(bar, Outline(SpicaKgTheme.Surface2, tok.Chip.Border, 12f));
+        ui.Box(bar, Outline(tok.Surface.Alt, tok.Chip.Border, 12f));
         int count = s.PlaylistView.Count;
         int selected = _batchSelected.Count;
         ui.Text($"已选 {selected} 首", bar.Inset(14f, 0f, 0f, 0f).Take(170f, 38f),
@@ -2183,7 +2183,7 @@ internal sealed partial class SpicaKgView
         Color ink = danger ? ui.Theme.Palette.Danger : tok.Nav.SelectedText;
         if (!enabled) ink = ink.WithAlpha(0.38f);
         ui.Box(r, Outline(
-            Color.Lerp(SpicaKgTheme.Surface2, SpicaKgTheme.Surface3, enabled ? st.HoverT : 0f),
+            Color.Lerp(tok.Surface.Alt, tok.Surface.Active, enabled ? st.HoverT : 0f),
             danger ? ink.WithAlpha(enabled ? 0.55f : 0.25f) : tok.Chip.Border, r.H * 0.5f));
         ui.Text(label, r, Txt(ink, 12f, bold: true, alignX: 0.5f));
         return st;
@@ -2325,7 +2325,7 @@ internal sealed partial class SpicaKgView
     private void DrawFmHero(ref Ui ui, in Rect hero, int featuredTrack, int pos, int count, int activeIndex)
     {
         var s = _state;
-        bool light = SpicaKgTheme.IsLight;
+        var tok = ui.Theme.ResolvedTokens;
         bool compact = ui.Context.SizeClass == SizeClass.Compact;
         bool wide = ui.Context.SizeClass == SizeClass.Wide;
         bool busy = s.FmLoading;
@@ -2334,13 +2334,13 @@ internal sealed partial class SpicaKgView
         bool inFm = activeIndex >= 0;
         string coverKey = song is not null ? song.Cover : "";
         var cover = hasSong && coverKey.Length > 0 ? _ctx.Cover(coverKey, CoverRole.Hero) : null;
-        var wash = HeroView.Wash(_assets, coverKey);
-        var surface = HeroView.DrawSurface(ref ui, hero, FmWashBase, light, wash, SpicaKgTheme.Radius.Hero);
+        var wash = HeroView.Wash(_assets, coverKey, tok);
+        var surface = HeroView.DrawSurface(ref ui, hero, FmWashBase, wash, SpicaKgTheme.Radius.Hero);
         var tone = ColorTone.OnMedia(wash.BgB);
         float swap = ui.KeyFade(FmSwapFadeId, hasSong ? featuredTrack : -1, 0.28f);
         string primaryLabel = busy ? "更新中" : inFm ? (s.IsPlaying ? "暂停" : "继续播放") : "开始收听";
 
-        DrawFmHeroCover(ref ui, hero, cover, coverKey, featuredTrack, hasSong, busy, inFm, compact, wide, light,
+        DrawFmHeroCover(ref ui, hero, cover, coverKey, featuredTrack, hasSong, busy, inFm, compact, wide,
             surface.BgA, surface.BgB, tone.InkDim, primaryLabel);
 
         float infoLeft = hero.X + (compact ? 178f : wide ? 228f : 212f);
@@ -2349,30 +2349,30 @@ internal sealed partial class SpicaKgView
             MathF.Max(0f, hero.Right - infoRightInset - infoLeft), hero.H - 32f);
         DrawFmHeroInfo(ref ui, info, s, song, pos, count, busy, hasSong, inFm, compact, wide, swap,
             tone.Ink, tone.InkDim, tone.InkFaint, tone.ChipFill, tone.ChipBorder);
-        DrawFmHeroActions(ref ui, info, inFm, busy, light, tone.Ink, primaryLabel);
+        DrawFmHeroActions(ref ui, info, inFm, busy, tone.Ink, primaryLabel);
     }
 
     private void DrawFmHeroCover(ref Ui ui, in Rect hero, AtlasRect? cover, string coverKey, int featuredTrack,
-        bool hasSong, bool busy, bool inFm, bool compact, bool wide, bool light,
+        bool hasSong, bool busy, bool inFm, bool compact, bool wide,
         in Color bgA, in Color bgB, in Color dim, string primaryLabel)
     {
+        var media = ui.Theme.ResolvedTokens.Media;
         float coverSize = compact ? 148f : wide ? 184f : 168f;
         float coverPad = compact ? 14f : 16f;
         var coverRect = new Rect(hero.X + coverPad, hero.Y + coverPad, coverSize, coverSize);
         float coverRadius = coverSize * _assets.CoverLgCornerRatio(coverKey);
         var coverSt = busy ? default : ui.Action(FmCoverId, coverRect, focusRadius: coverRadius);
-        ui.Shadow(coverRect, coverRadius, light ? new Color(18, 22, 34, 64) : new Color(0, 0, 0, 110));
+        ui.Shadow(coverRect, coverRadius, media.CoverShadow);
         bool coverFading = ui.CrossFadeImage(FmCoverFadeId, coverRect, cover, hasSong ? WidgetId.Hash(coverKey) : 0, 0.32f);
         if (!coverFading && cover is null)
-            HeroView.DrawCoverPlaceholder(ref ui, coverRect, coverRadius, bgA, bgB, light, dim, 38f);
+            HeroView.DrawCoverPlaceholder(ref ui, coverRect, coverRadius, bgA, bgB, dim, 38f);
         if (!busy && coverSt.HoverT > 0.01f)
         {
             ui.Box(coverRect, Fill(Color.Black.WithAlpha(0.44f * coverSt.HoverT), coverRadius));
             ui.Text(primaryLabel, coverRect, Txt(Color.White.WithAlpha(coverSt.HoverT), 13f, bold: true,
                 alignX: 0.5f, letterSpacing: 1f));
         }
-        ui.Box(coverRect, Outline(Color.Transparent,
-            light ? Color.White.WithAlpha(0.35f) : Color.White.WithAlpha(0.10f), coverRadius));
+        ui.Box(coverRect, Outline(Color.Transparent, media.HaloCoverBorder, coverRadius));
         if (!busy && Pressed(coverSt)) ToggleFmPlayback(inFm);
     }
 
@@ -2380,6 +2380,7 @@ internal sealed partial class SpicaKgView
         bool busy, bool hasSong, bool inFm, bool compact, bool wide, float swap,
         in Color ink, in Color dim, in Color faint, in Color chipFill, in Color chipBorder)
     {
+        var tok = ui.Theme.ResolvedTokens;
         using (ui.PushOpacity(swap))
         {
             float tagW = ui.MeasureText("PRIVATE FM", SpicaKgTheme.ScaleFor(11f), 0.3f, bold: true) + 16f;
@@ -2390,7 +2391,7 @@ internal sealed partial class SpicaKgView
             float dotCy = info.Y + 9.5f;
             bool live = !busy && inFm && s.IsPlaying;
             bool pulse = busy || live;
-            Color dotInk = pulse ? SpicaKgTheme.Live : faint;
+            Color dotInk = pulse ? tok.Effect.Live : faint;
             if (pulse && ui.Context.AnimationsEnabled)
             {
                 double now = ui.Context.Now;
@@ -2430,7 +2431,7 @@ internal sealed partial class SpicaKgView
         }
     }
 
-    private void DrawFmHeroActions(ref Ui ui, in Rect info, bool inFm, bool busy, bool light, in Color ink,
+    private void DrawFmHeroActions(ref Ui ui, in Rect info, bool inFm, bool busy, in Color ink,
         string primaryLabel)
     {
         const float BtnH = 34f;
@@ -2440,7 +2441,7 @@ internal sealed partial class SpicaKgView
         var primaryRect = new Rect(info.Right - primaryW, btnY, primaryW, BtnH);
         var refreshRect = new Rect(primaryRect.X - 8f - refreshW, btnY, refreshW, BtnH);
 
-        bool refreshClicked = DrawFmGhostButton(ref ui, FmRefreshId, refreshRect, "换一批", !busy, light, ink);
+        bool refreshClicked = DrawFmGhostButton(ref ui, FmRefreshId, refreshRect, "换一批", !busy, ink);
         bool playClicked = Pressed(Kit.HeroButton(ref ui, FmPlayId, primaryRect, primaryLabel, enabled: !busy));
         if (playClicked) ToggleFmPlayback(inFm);
         if (refreshClicked)
@@ -2496,7 +2497,7 @@ internal sealed partial class SpicaKgView
         var st = enabled ? ui.Action(FmStationIdBase + index, rect, focusRadius: 12f) : default;
         using (ui.PushTransform(rect, 1f - 0.015f * (enabled ? st.PressT : 0f)))
         {
-            if (on) ui.Box(rect, Grad(SpicaKgTheme.Soft, SpicaKgTheme.SoftTo, 12f));
+            if (on) ui.Box(rect, Grad(tok.Accent.Soft, tok.Accent.SoftTo, 12f));
             else if (enabled && st.HoverT > 0.01f)
                 ui.Box(rect, Fill(Color.Lerp(Color.Transparent, tok.Nav.HoverBackground, st.HoverT), 12f));
             var nameColor = on ? tok.Table.RowText
@@ -2525,7 +2526,7 @@ internal sealed partial class SpicaKgView
         bool compact = ui.Context.SizeClass == SizeClass.Compact;
         int rowId = Interaction.Mix(FmRowIdBase, index);
         var rowSt = enabled ? ui.Action(rowId, row, focusRadius: 12f) : default;
-        if (active) ui.Box(row, Grad(SpicaKgTheme.Soft, SpicaKgTheme.SoftClear, 12f));
+        if (active) ui.Box(row, Grad(tok.Accent.Soft, tok.Accent.SoftClear, 12f));
         else if (enabled && rowSt.HoverT > 0.01f)
             ui.Box(row, Fill(Color.Lerp(Color.Transparent, tok.Nav.HoverBackground, rowSt.HoverT), 12f));
 
@@ -2561,7 +2562,7 @@ internal sealed partial class SpicaKgView
 
         var coverRect = new Rect(coverX, cy - CoverSize * 0.5f, CoverSize, CoverSize);
         if (song.Cover.Length > 0 && _ctx.Cover(song.Cover, CoverRole.Thumb) is { } coverImg) ui.Image(coverImg, coverRect);
-        else ui.Box(coverRect, Fill(SpicaKgTheme.Surface3, 9f));
+        else ui.Box(coverRect, Fill(tok.Surface.Active, 9f));
 
         float titleY = cy - 17.5f;
         float titleRoom = MathF.Max(0f, titleW);
@@ -2577,13 +2578,13 @@ internal sealed partial class SpicaKgView
         {
             bool hiRes = string.Equals(song.Quality, "Hi-Res", StringComparison.OrdinalIgnoreCase);
             bx += DrawBadge(ref ui, song.Quality, bx, titleY + 0.5f,
-                hiRes ? SpicaKgTheme.CyanFill : tok.Chip.Background,
-                hiRes ? SpicaKgTheme.CyanRim : Color.Transparent,
-                hiRes ? SpicaKgTheme.Cyan : tok.Chip.Text, qualityBadgeW) + 6f;
+                hiRes ? tok.Accent.CoolFill : tok.Chip.Background,
+                hiRes ? tok.Accent.CoolRim : Color.Transparent,
+                hiRes ? tok.Accent.Cool : tok.Chip.Text, qualityBadgeW) + 6f;
         }
         if (song.Vip && bx + vipBadgeW <= titleX + titleRoom)
-            DrawBadge(ref ui, "VIP", bx, titleY + 0.5f, SpicaKgTheme.GoldFill, SpicaKgTheme.GoldRim,
-                SpicaKgTheme.Gold, vipBadgeW);
+            DrawBadge(ref ui, "VIP", bx, titleY + 0.5f, tok.Accent.GoldFill, tok.Accent.GoldRim,
+                tok.Accent.Gold, vipBadgeW);
         ui.TextFit(song.Artist, new Rect(titleX, titleY + 20f, titleRoom, 15f), Txt(tok.Table.SecondaryText, 12f));
         ui.TextFit(song.Album, new Rect(albumX, cy - 9f, albumW, 18f), Txt(tok.Table.SecondaryText, 12f));
         ui.TextTime(song.Duration, new Rect(durX, cy - 9f, MathF.Max(0f, durW - 4f), 18f),
@@ -2606,15 +2607,15 @@ internal sealed partial class SpicaKgView
         bool liked = s.IsLiked(track);
         var likeSt = ui.Action(Interaction.Mix(rowId, 1), likeRect, focusRadius: 15f, drawFocusRing: false);
         if (likeSt.HoverT > 0.01f)
-            ui.Box(likeRect, Fill(Color.Lerp(Color.Transparent, SpicaKgTheme.Surface3, likeSt.HoverT), 15f));
+            ui.Box(likeRect, Fill(Color.Lerp(Color.Transparent, tok.Surface.Active, likeSt.HoverT), 15f));
         ui.Icon(liked ? IconId.LikeFilled : IconId.Like, likeRect.Center(17f, 17f),
-            liked ? SpicaKgTheme.Like : Color.Lerp(tok.Nav.NormalIcon, tok.Nav.SelectedText, likeSt.HoverT));
+            liked ? tok.Effect.Like : Color.Lerp(tok.Nav.NormalIcon, tok.Nav.SelectedText, likeSt.HoverT));
         bool likeClicked = likeSt.Clicked || likeSt.Activated;
 
         var addRect = new Rect(addX, cy - 15f, AddW, 30f);
         var addSt = ui.Action(Interaction.Mix(rowId, 2), addRect, focusRadius: 15f, drawFocusRing: false);
         if (addSt.HoverT > 0.01f)
-            ui.Box(addRect, Fill(Color.Lerp(Color.Transparent, SpicaKgTheme.Surface3, addSt.HoverT), 15f));
+            ui.Box(addRect, Fill(Color.Lerp(Color.Transparent, tok.Surface.Active, addSt.HoverT), 15f));
         ui.Icon(IconId.QueueAdd, addRect.Center(17f, 17f),
             Color.Lerp(tok.Nav.NormalIcon, tok.Nav.SelectedText, addSt.HoverT));
         bool addClicked = addSt.Clicked || addSt.Activated;
@@ -2651,11 +2652,13 @@ internal sealed partial class SpicaKgView
     }
 
     private static bool DrawFmGhostButton(ref Ui ui, int id, in Rect r, string label, bool enabled,
-        bool light, in Color ink)
+        in Color ink)
     {
-        Color bg = light ? Color.White.WithAlpha(0.50f) : Color.White.WithAlpha(0.10f);
-        Color bgHot = light ? Color.White.WithAlpha(0.72f) : Color.White.WithAlpha(0.16f);
-        Color rim = SpicaKgTheme.LineStrong;
+        var tok = ui.Theme.ResolvedTokens;
+        var hero = tok.Hero;
+        Color bg = hero.ControlFill;
+        Color bgHot = hero.ControlFillHover;
+        Color rim = tok.Line.HairlineStrong;
         if (!enabled)
         {
             ui.Box(r, Outline(bg.MultiplyAlpha(0.38f), rim.MultiplyAlpha(0.38f), r.H * 0.5f));
@@ -2749,10 +2752,10 @@ internal sealed partial class SpicaKgView
     private void DrawArtistHero(ref Ui ui, in Rect hero, Artist? a, PlayerState s, bool compact, bool wide)
     {
         var tok = ui.Theme.ResolvedTokens;
-        bool light = SpicaKgTheme.IsLight;
+        var media = tok.Media;
         string avatarKey = a?.Avatar ?? "";
-        var wash = HeroView.Wash(_assets, avatarKey);
-        var surface = HeroView.DrawSurface(ref ui, hero, ArtistWashBase, light, wash, SpicaKgTheme.Radius.Xl);
+        var wash = HeroView.Wash(_assets, avatarKey, tok);
+        var surface = HeroView.DrawSurface(ref ui, hero, ArtistWashBase, wash, SpicaKgTheme.Radius.Xl);
         var tone = ColorTone.OnMedia(wash.BgB);
         var ink = tone.Ink;
         var dim = tone.InkDim;
@@ -2762,7 +2765,7 @@ internal sealed partial class SpicaKgView
         float gap = compact ? 12f : wide ? 20f : 18f;
         var avatarRect = new Rect(hero.X + padX, hero.CenterY - avatarSize * 0.5f, avatarSize, avatarSize);
         float avatarRadius = avatarSize * 0.5f;
-        ui.Shadow(avatarRect, avatarRadius, light ? new Color(18, 22, 34, 64) : new Color(0, 0, 0, 110));
+        ui.Shadow(avatarRect, avatarRadius, media.CoverShadow);
         var avatar = avatarKey.Length > 0 ? _ctx.Cover(avatarKey, CoverRole.Card) : null;
         using (ui.ClipRounded(avatarRect, avatarRadius))
         {
@@ -2775,8 +2778,7 @@ internal sealed partial class SpicaKgView
                 ui.Icon(IconId.User, avatarRect.Center(iconSize, iconSize), tok.Nav.SectionText);
             }
         }
-        ui.Box(avatarRect, Outline(Color.Transparent,
-            light ? Color.White.WithAlpha(0.35f) : Color.White.WithAlpha(0.10f), avatarRadius));
+        ui.Box(avatarRect, Outline(Color.Transparent, media.HaloCoverBorder, avatarRadius));
 
         float nameSize = compact ? 21f : wide ? 26f : 24f;
         float nameH = compact ? 27f : wide ? 32f : 30f;
@@ -2845,7 +2847,7 @@ internal sealed partial class SpicaKgView
                 var coverRect = new Rect(r.X, r.Y, cover, cover);
                 if (st.HoverT > 0.01f)
                     ui.Shadow(coverRect, SpicaKgTheme.Radius.Md,
-                        (SpicaKgTheme.IsLight ? new Color(18, 22, 34, 46) : new Color(0, 0, 0, 86)).MultiplyAlpha(st.HoverT));
+                        tok.Media.CoverShadowHover.MultiplyAlpha(st.HoverT));
                 var art = album.Cover.Length > 0 ? _ctx.Cover(album.Cover, CoverRole.Card) : null;
                 if (art is { } img)
                 {
@@ -2861,7 +2863,7 @@ internal sealed partial class SpicaKgView
                 }
                 else
                 {
-                    ui.Box(coverRect, Fill(SpicaKgTheme.Surface3, SpicaKgTheme.Radius.Md));
+                    ui.Box(coverRect, Fill(tok.Surface.Active, SpicaKgTheme.Radius.Md));
                     ui.Icon(IconId.Music, coverRect.Center(28f, 28f), tok.Nav.SectionText);
                 }
                 ui.TextFit(album.Name, new Rect(r.X + 2f, r.Y + cover + 6f, MathF.Max(0f, cover - 4f), 17f),
