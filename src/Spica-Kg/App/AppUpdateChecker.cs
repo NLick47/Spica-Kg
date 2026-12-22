@@ -95,6 +95,7 @@ internal sealed class AppUpdateChecker : IDisposable
     public bool CheckNow()
     {
         Version? currentVersion = _currentVersion ?? _fallbackVersion;
+        bool supported;
         lock (_gate)
         {
             if (_disposed || _state == UpdateCheckState.Checking) return false;
@@ -102,10 +103,19 @@ internal sealed class AppUpdateChecker : IDisposable
             {
                 _state = UpdateCheckState.Failed;
                 _lastError = "当前版本不支持检查更新";
-                return false;
+                supported = false;
             }
-            _state = UpdateCheckState.Checking;
-            _lastError = null;
+            else
+            {
+                _state = UpdateCheckState.Checking;
+                _lastError = null;
+                supported = true;
+            }
+        }
+        if (!supported)
+        {
+            NotifyChanged();
+            return false;
         }
         _ = Task.Run(() => CheckAsync(manual: true, currentVersion));
         NotifyChanged();

@@ -20,6 +20,7 @@ public sealed partial class AppStore
         {
             Quality = QualityTier.Normalize(stored.Quality),
             DesktopLyricsFontSize = DesktopLyricsFont.Normalize(stored.DesktopLyricsFontSize),
+            FrameRateLimit = NormalizeFrameRateLimit(stored.FrameRateLimit),
         };
         _searchHistory = NormalizeSearchHistory(_prefs.SearchHistory);
         InitCheckIn();

@@ -92,6 +92,7 @@ public sealed partial class AppStore
     public bool DesktopLyricsTranslation => _prefs.DesktopLyricsTranslation;
     public bool? ThemeLight => _prefs.ThemeLight;
     public bool CheckUpdates => _prefs.CheckUpdates;
+    public int FrameRateLimit => _prefs.FrameRateLimit;
     public string Quality => IsSignedIn ? _prefs.Quality : QualityTier.Standard;
 
     private const int DefaultCoverCacheLimitMB = 512;

@@ -24,6 +24,7 @@ internal sealed partial class SpicaKgView
     private const int CoverCacheStepMB = 64;
 
     private static readonly string[] ThemeModeLabels = ["跟随系统", "浅色", "深色"];
+    private static readonly string[] FrameRateLabels = ["不限制", "30", "60", "90", "120", "144"];
     private static readonly string[] QualityLabels = ["标准", "高品", "无损", "Hi-Res"];
 
     private readonly record struct SettingsSkin(
@@ -108,13 +109,21 @@ internal sealed partial class SpicaKgView
         DrawSectionTitle(ref ui, "外观", skin);
         {
             float rowH = wide ? SettingsRowH : SettingsStackedRowH;
-            Rect card = SettingsCardLine(ref ui, rowH);
+            Rect card = SettingsCardLine(ref ui, rowH * 2f);
             int theme = store.ThemeLight switch { true => 1, false => 2, _ => 0 };
             int picked = SettingsPillChoice(ref ui, SettingsRowRect(card, 0f, rowH), wide,
                 "settings-theme", ThemeModeLabels, theme, true,
                 "主题", "选择界面配色，或跟随系统设置", out Rect themeControl);
             if (picked != theme)
                 SetThemeWithRift(picked switch { 0 => null, 1 => true, _ => false }, themeControl, ui.Context);
+            SettingsRowDivider(ref ui, card, rowH);
+            int frameRate = Array.IndexOf(AppStore.FrameRateOptions, store.FrameRateLimit);
+            if (frameRate < 0) frameRate = 0;
+            int framePicked = SettingsPillChoice(ref ui, SettingsRowRect(card, rowH, rowH), wide,
+                "settings-frame-rate", FrameRateLabels, frameRate, true,
+                "帧率上限", "不限制时跟随屏幕刷新率，其余为帧/秒上限", out _);
+            if (framePicked != frameRate)
+                store.SetFrameRateLimit(AppStore.FrameRateOptions[framePicked]);
         }
 
         DrawSectionTitle(ref ui, "播放", skin);

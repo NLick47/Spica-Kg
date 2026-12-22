@@ -1710,7 +1710,7 @@ internal sealed partial class SpicaKgView
                 ref filter, "搜索歌单名、作者或标签"))
         {
             s.RecommendedFilter = filter;
-            ui.Context.RequestWakeAt(ui.Context.Now + 1.0 / 60.0);
+            ui.Context.RequestWakeAt(ui.Context.Now);
         }
         using (ui.Row(cells[1], gap: 0f))
         using (ui.Align(sortW, SpicaKgTheme.Size.Inline, 1f, 0.5f))
@@ -1719,7 +1719,7 @@ internal sealed partial class SpicaKgView
             if (sort != s.RecommendedSort)
             {
                 s.RecommendedSort = Math.Clamp(sort, 0, RecommendedSortLabels.Length - 1);
-                ui.Context.RequestWakeAt(ui.Context.Now + 1.0 / 60.0);
+                ui.Context.RequestWakeAt(ui.Context.Now);
             }
         }
 
@@ -1737,7 +1737,7 @@ internal sealed partial class SpicaKgView
                 if (DrawRecommendedTagPill(ref ui, RecommendedIdBase + 100 + i, pillRect, pill.Label, selected))
                 {
                     s.RecommendedTag = pill.Label == "全部" ? "" : pill.Label;
-                    ui.Context.RequestWakeAt(ui.Context.Now + 1.0 / 60.0);
+                    ui.Context.RequestWakeAt(ui.Context.Now);
                 }
             }
             ui.Line(12f);
@@ -1822,7 +1822,7 @@ internal sealed partial class SpicaKgView
         {
             s.RecommendedFilter = "";
             s.RecommendedTag = "";
-            ui.Context.RequestWakeAt(ui.Context.Now + 1.0 / 60.0);
+            ui.Context.RequestWakeAt(ui.Context.Now);
         }
     }
 
@@ -2396,7 +2396,7 @@ internal sealed partial class SpicaKgView
                 double now = ui.Context.Now;
                 float phase = (float)(now / (busy ? 0.9 : 1.8) % 1.0);
                 ui.FillCircle(dotCx, dotCy, 3f + 5f * phase, dotInk.WithAlpha(0.5f * (1f - phase)));
-                ui.Context.RequestWakeAt(now + 1.0 / 30.0);
+                ui.Context.RequestWakeAt(now);
             }
             ui.FillCircle(dotCx, dotCy, 3f, dotInk);
             if (busy)

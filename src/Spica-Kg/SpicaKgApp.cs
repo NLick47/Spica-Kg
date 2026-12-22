@@ -92,6 +92,8 @@ internal sealed partial class SpicaKgApp : IHostedApp
         ? (light ? ColorScheme.Light : ColorScheme.Dark)
         : _forcedScheme;
 
+    public int FrameRateLimit => _store.FrameRateLimit;
+
     
     public bool AnimationsEnabled => !_headless || Environment.GetEnvironmentVariable("SPICA_KG_ANIM") is not null;
 
@@ -171,6 +173,7 @@ internal sealed partial class SpicaKgApp : IHostedApp
         => recipe.BuildDefault(SpicaKgTheme.Type);
 
     // 按需出帧模式下逻辑节拍：加载/寻址时保持 60Hz 走状态机；播放 10Hz 足够检测曲尾与进度；
+    // 菜单栏歌词状态条的逐字进度和悬停按钮都靠 tick 刷新，开启时保持 20Hz；
     // 其它情况低频兜底（签到轮询、落盘防抖、托盘/媒体会话同步），异步结果本身会 RequestFrame。
     public double TickInterval(bool windowVisible)
     {
@@ -178,9 +181,9 @@ internal sealed partial class SpicaKgApp : IHostedApp
         if (!ReferenceEquals(player, PlayerState.Empty))
         {
             if (player.Loading) return 1.0 / 60.0;
-            // 隐藏时托盘/菜单栏歌词状态条按 tick 刷新：开着菜单栏歌词时 20Hz 保持逐字进度顺滑
-            if (player.IsPlaying) return _trayLyricsShown ? 0.05 : 0.1;
         }
+        if (_trayLyricsShown) return 0.05;
+        if (!ReferenceEquals(player, PlayerState.Empty) && player.IsPlaying) return 0.1;
         if (_store.HasPendingRequests) return windowVisible ? 0.1 : 0.5;
         return windowVisible ? 0.25 : 1.0;
     }

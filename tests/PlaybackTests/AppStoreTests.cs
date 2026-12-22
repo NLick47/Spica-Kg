@@ -239,8 +239,11 @@ internal static partial class Program
         try
         {
             using var disabled = new AppUpdateChecker("0.1.0", "https://update.test/latest", http);
+            int disabledChanged = 0;
+            disabled.Changed += () => disabledChanged++;
             Check(!disabled.CheckNow() && disabled.State == UpdateCheckState.Failed
-                && disabled.ErrorMessage is { Length: > 0 }, "更新检查被环境变量禁用时拒绝手动检查并提示");
+                && disabled.ErrorMessage is { Length: > 0 } && disabledChanged > 0,
+                "更新检查被环境变量禁用时拒绝手动检查并提示，同时通知界面刷新");
         }
         finally
         {

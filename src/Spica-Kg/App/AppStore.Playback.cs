@@ -789,6 +789,34 @@ public sealed partial class AppStore
         _localDirty = true;
     }
 
+    // 0 表示不限制，其余为帧率上限档位（Hz）
+    public static readonly int[] FrameRateOptions = [0, 30, 60, 90, 120, 144];
+
+    public static int NormalizeFrameRateLimit(int hz)
+    {
+        if (hz <= 0) return 0;
+        int best = 0, bestDelta = int.MaxValue;
+        for (int i = 1; i < FrameRateOptions.Length; i++)
+        {
+            int option = FrameRateOptions[i];
+            int delta = Math.Abs(option - hz);
+            if (delta < bestDelta)
+            {
+                bestDelta = delta;
+                best = option;
+            }
+        }
+        return best;
+    }
+
+    public void SetFrameRateLimit(int hz)
+    {
+        hz = NormalizeFrameRateLimit(hz);
+        if (_prefs.FrameRateLimit == hz) return;
+        _prefs = _prefs with { FrameRateLimit = hz };
+        _localDirty = true;
+    }
+
     
     public string? TakeNotice()
     {

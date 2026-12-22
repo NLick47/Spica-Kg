@@ -341,6 +341,7 @@ internal static partial class Program
     {
         Check(LocalState.Empty.CheckUpdates, "启动时检查更新默认开启");
         Check(LocalState.Empty.ThemeLight is null, "主题默认跟随系统");
+        Check(LocalState.Empty.FrameRateLimit == 0, "帧率上限默认不限制");
 
         var local = new MemoryLocalStateStore();
         var cacheBackend = new FakeBackend();
@@ -349,7 +350,7 @@ internal static partial class Program
             "设置页加载时不平铺歌曲列表骨架");
         store.Start();
         WaitFor(store, () => store.Content == LoadState.Ready, "content ready");
-        Check(store.CheckUpdates && store.ThemeLight is null, "设置初始值来自本机状态");
+        Check(store.CheckUpdates && store.ThemeLight is null && store.FrameRateLimit == 0, "设置初始值来自本机状态");
         Check(store.CanConfigureCoverCache && store.CoverCacheEnabled && store.CoverCacheLimitMB == 512,
             "封面缓存设置初始值来自后端");
         Check(store.SetCoverCacheEnabled(false) && !store.CoverCacheEnabled, "封面缓存开关立即生效");
@@ -367,29 +368,48 @@ internal static partial class Program
         Check(store.ThemeLight is null, "主题可恢复跟随系统");
         store.SetCheckUpdates(false);
         Check(!store.CheckUpdates, "关闭启动时检查更新");
+        store.SetFrameRateLimit(120);
+        Check(store.FrameRateLimit == 120, "帧率上限立即生效");
+        store.SetFrameRateLimit(100);
+        Check(store.FrameRateLimit == 90, "非档位帧率吸附到最近档位");
+        store.SetFrameRateLimit(120);
         store.Flush(force: true);
         var persisted = local.Load();
-        Check(persisted.ThemeLight is null && !persisted.CheckUpdates, "主题与更新开关落盘");
+        Check(persisted.ThemeLight is null && !persisted.CheckUpdates && persisted.FrameRateLimit == 120,
+            "主题、更新开关与帧率上限落盘");
 
         string path = Path.Combine(Path.GetTempPath(), $"spica-settings-{Environment.ProcessId}.json");
         string songsPath = Path.ChangeExtension(path, ".songs.json");
         try
         {
             var file = new FileLocalStateStore(path);
-            file.Save(new LocalState([], [], PlayMode.Loop, 0.72f) { ThemeLight = true, CheckUpdates = false });
+            file.Save(new LocalState([], [], PlayMode.Loop, 0.72f)
+            {
+                ThemeLight = true,
+                CheckUpdates = false,
+                FrameRateLimit = 90,
+            });
             file.Flush();
             var loaded = new FileLocalStateStore(path).Load();
-            Check(loaded.ThemeLight == true && !loaded.CheckUpdates, "状态文件保存并恢复主题与更新开关");
+            Check(loaded.ThemeLight == true && !loaded.CheckUpdates && loaded.FrameRateLimit == 90,
+                "状态文件保存并恢复主题、更新开关与帧率上限");
 
             var reset = new FileLocalStateStore(path);
-            reset.Save(new LocalState([], [], PlayMode.Loop, 0.72f) { ThemeLight = null, CheckUpdates = true });
+            reset.Save(new LocalState([], [], PlayMode.Loop, 0.72f)
+            {
+                ThemeLight = null,
+                CheckUpdates = true,
+                FrameRateLimit = 0,
+            });
             reset.Flush();
             var restored = new FileLocalStateStore(path).Load();
-            Check(restored.ThemeLight is null && restored.CheckUpdates, "状态文件保存并恢复跟随系统与更新开关");
+            Check(restored.ThemeLight is null && restored.CheckUpdates && restored.FrameRateLimit == 0,
+                "状态文件保存并恢复跟随系统、更新开关与不限制帧率");
 
             File.WriteAllText(path, """{"Version":6,"Prefs":{}}""");
             var legacy = new FileLocalStateStore(path).Load();
-            Check(legacy.CheckUpdates && legacy.ThemeLight is null, "旧状态文件缺少设置字段时使用默认值");
+            Check(legacy.CheckUpdates && legacy.ThemeLight is null && legacy.FrameRateLimit == 0,
+                "旧状态文件缺少设置字段时使用默认值");
         }
         finally
         {

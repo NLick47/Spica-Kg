@@ -1574,7 +1574,7 @@ internal sealed partial class SpicaKgView
         }
         // 逐字填充随播放进度连续推进：只有歌词可见且正在播放时才需要高帧率
         if (s.IsPlaying && ui.Context.AnimationsEnabled)
-            ui.Context.RequestWakeAt(ui.Context.Now + 1.0 / 60.0);
+            ui.Context.RequestWakeAt(ui.Context.Now);
     }
 
 
@@ -2828,8 +2828,8 @@ internal sealed partial class SpicaKgView
                 float period = Pause + travel / Speed;
                 float t = (float)((ui.Context.Now - _detailTitleAt) % period);
                 if (t > Pause) offset = MathF.Min(travel, (t - Pause) * Speed);
-                // 36px/s 的跑马灯 30fps 足够平滑
-                ui.Context.RequestWakeAt(ui.Context.Now + 1.0 / 30.0);
+                // 跑马灯跟随显示刷新节拍
+                ui.Context.RequestWakeAt(ui.Context.Now);
             }
         }
 
@@ -3053,7 +3053,7 @@ internal sealed partial class SpicaKgView
             _vinylAngle += speed * (MathF.Tau / 20f) * dt;
             if (_vinylAngle > MathF.Tau) _vinylAngle -= MathF.Tau;
             // 播放/加减速期间唱片在转：动画值停稳后自动不再请求
-            if (s.IsPlaying) ui.Context.RequestWakeAt(ui.Context.Now + 1.0 / 60.0);
+            if (s.IsPlaying) ui.Context.RequestWakeAt(ui.Context.Now);
         }
 
         ui.Glow(halo, Color.Black.WithAlpha(light ? 0.9f : 1f));
