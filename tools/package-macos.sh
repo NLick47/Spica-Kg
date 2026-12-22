@@ -4,7 +4,7 @@
 # 用法:
 #   tools/package-macos.sh VERSION PUBLISH_DIR [OUT_DIR]
 #
-# PUBLISH_DIR 为 dotnet publish 的输出目录，至少包含 Spica-Kg 与 SDL3.dylib。
+# PUBLISH_DIR 为 dotnet publish 的输出目录，至少包含 Spica-Kg。
 set -euo pipefail
 
 VERSION="${1:?usage: package-macos.sh VERSION PUBLISH_DIR [OUT_DIR]}"
@@ -24,6 +24,10 @@ if [[ ! -x "$BIN" ]]; then
 fi
 if [[ ! -f "$ICON" ]]; then
   echo "error: app icon not found: $ICON" >&2
+  exit 1
+fi
+if [[ -f "$PUBLISH_DIR/SDL3.dylib" ]]; then
+  echo "error: publish 目录不应包含 SDL3.dylib" >&2
   exit 1
 fi
 
@@ -48,9 +52,6 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 
 cp "$BIN" "$APP/Contents/MacOS/Spica-Kg"
 chmod +x "$APP/Contents/MacOS/Spica-Kg"
-if [[ -f "$PUBLISH_DIR/SDL3.dylib" ]]; then
-  cp "$PUBLISH_DIR/SDL3.dylib" "$APP/Contents/MacOS/SDL3.dylib"
-fi
 if [[ -f "$REPO_ROOT/config.example.json" ]]; then
   cp "$REPO_ROOT/config.example.json" "$APP/Contents/Resources/config.example.json"
 fi
@@ -106,10 +107,7 @@ xattr -cr "$APP" 2>/dev/null || true
 
 # 没有 Developer ID 时使用 ad-hoc 签名：Apple Silicon 必须签名才能运行，
 # 也能避免 Gatekeeper 的“已损坏”提示，首次打开需要右键选择“打开”。
-for f in "$APP/Contents/MacOS/"*.dylib "$APP/Contents/MacOS/Spica-Kg"; do
-  [[ -f "$f" ]] || continue
-  codesign --force --sign - "$f"
-done
+codesign --force --sign - "$APP/Contents/MacOS/Spica-Kg"
 codesign --force --sign - "$APP"
 codesign --verify --deep --strict "$APP"
 

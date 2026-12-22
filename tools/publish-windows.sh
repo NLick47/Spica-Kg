@@ -58,3 +58,8 @@ case "$(uname -s)" in
       -p:CppLinker="$LLD_LINK" -o "$OUT"
     ;;
 esac
+
+if compgen -G "$OUT/SDL3*.dll" >/dev/null; then
+  echo "发布目录不应包含 SDL3 DLL" >&2
+  exit 1
+fi
