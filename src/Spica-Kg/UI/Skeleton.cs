@@ -11,10 +11,9 @@ internal static class Skeleton
 {
     internal static void Draw(ref Ui ui, PlayerState state, in Rect content)
     {
-        var tok = ui.Theme.ResolvedTokens;
         bool animating = ui.Context.AnimationsEnabled;
         float pulse = animating ? 0.55f + 0.45f * MathF.Sin((float)(ui.Context.Now * 2.4)) : 0.75f;
-        Color block = Color.Lerp(tok.Card.Background, tok.Surface.Active, 0.35f + 0.45f * pulse);
+        Color block = SpicaKgThemeDefinitions.SkeletonBlock(ui.Theme.IsLight, pulse);
         
         if (animating) ui.Context.RequestWakeAt(ui.Context.Now);
         var col = content.Inset(24f, 18f, 24f, 12f);

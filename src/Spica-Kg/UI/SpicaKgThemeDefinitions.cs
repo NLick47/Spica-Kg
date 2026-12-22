@@ -37,6 +37,8 @@ internal static class SpicaKgThemeDefinitions
         public Color Canvas { get; init; }
         public Color CanvasBottom { get; init; }
         public Color Panel { get; init; }
+        public Color SkeletonDim { get; init; }
+        public Color SkeletonBright { get; init; }
         public Color Surface { get; init; }
         public Color Surface2 { get; init; }
         public Color Surface3 { get; init; }
@@ -125,6 +127,8 @@ internal static class SpicaKgThemeDefinitions
         Canvas = new(246, 247, 251),
         CanvasBottom = new(238, 240, 246),
         Panel = new(235, 238, 245),
+        SkeletonDim = new(204, 207, 213),
+        SkeletonBright = new(222, 224, 229),
         Surface = new(255, 255, 255),
         Surface2 = new(237, 240, 247),
         Surface3 = new(222, 227, 238),
@@ -212,6 +216,8 @@ internal static class SpicaKgThemeDefinitions
         Canvas = new(39, 39, 43),
         CanvasBottom = new(35, 35, 39),
         Panel = new(30, 30, 34),
+        SkeletonDim = new(60, 60, 66),
+        SkeletonBright = new(72, 72, 78),
         Surface = new(51, 51, 56),
         Surface2 = new(61, 61, 67),
         Surface3 = new(77, 77, 84),
@@ -271,6 +277,12 @@ internal static class SpicaKgThemeDefinitions
         PillSelectedText = new(255, 255, 255),
         PillShadow = new(0, 0, 0, 96),
     };
+
+    internal static Color SkeletonBlock(bool light, float pulse)
+    {
+        var scheme = light ? Light : Dark;
+        return Color.Lerp(scheme.SkeletonDim, scheme.SkeletonBright, pulse);
+    }
 
     internal static Theme Build(Scheme s)
     {

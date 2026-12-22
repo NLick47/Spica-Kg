@@ -516,7 +516,7 @@ internal sealed partial class SpicaKgView
         });
         const float KnobRadius = 8f;
         float knobX = sw.X + 3f + KnobRadius + t * (sw.W - 6f - KnobRadius * 2f);
-        ui.FillCircle(knobX, sw.CenterY + 0.5f, KnobRadius, tok.Line.Shadow.MultiplyAlpha(0.55f));
+        ui.FillCircle(knobX, sw.CenterY + 0.5f, KnobRadius, Color.Black.WithAlpha(0.22f));
         ui.FillCircle(knobX, sw.CenterY, KnobRadius, tok.Accent.OnPrimary);
     }
 

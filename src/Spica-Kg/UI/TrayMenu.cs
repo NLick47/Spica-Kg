@@ -263,7 +263,7 @@ internal sealed class TrayMenu : ISatelliteApp
         var danger = ui.Theme.Palette.Danger;
 
         var card = CardBounds;
-        ui.Shadow(card, CardRadius, tok.Effect.CardShadow, 10f, 3f);
+        ui.Shadow(card, CardRadius, tok.Line.Shadow, 10f, 3f);
         ui.Box(card, new BoxStyle
         {
             Gradient = Gradient.Vertical(tok.Card.Background, tok.Surface.Panel),
