@@ -706,10 +706,15 @@ internal sealed class FakeBackend : IMusicBackend, ICoverCacheControl
     public Task<Catalog> GetCatalogAsync(CancellationToken ct = default) => Task.FromResult(new Catalog(
         [], [], [], [], [], [], new Dictionary<string, LyricLine[]>()));
 
-    public Task<DiscoverChannel[]> GetDiscoverChannelsAsync(CancellationToken ct = default)
-        => Task.FromResult(Array.Empty<DiscoverChannel>());
-    public Task<DiscoverChannel[]> GetDiscoverChannelsAsync(int start, int count, int songsPerChannel, CancellationToken ct = default)
-        => Task.FromResult(Array.Empty<DiscoverChannel>());
+    public DiscoverFeed DiscoverFeed { get; set; } = new([], [], [], []);
+    private int _discoverCalls;
+    public int DiscoverCalls => Volatile.Read(ref _discoverCalls);
+
+    public Task<DiscoverFeed> GetDiscoverFeedAsync(CancellationToken ct = default)
+    {
+        Interlocked.Increment(ref _discoverCalls);
+        return Task.FromResult(DiscoverFeed);
+    }
 
     public Task<string?> FetchCoverAsync(string cover, int pixels, CancellationToken ct = default) => Task.FromResult<string?>(null);
 

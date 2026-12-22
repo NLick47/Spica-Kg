@@ -30,14 +30,7 @@ public sealed partial class AppStore
         _clock.Tick();
         var player = Player;
         if (!ReferenceEquals(player, PlayerState.Empty) && Content == LoadState.Ready)
-        {
             EnsurePageData(player);
-            if (player.Page == Page.Discover && !_discoverRestStarted
-                && _channelsState == LoadState.Ready
-                && _recommendedPlaylistsState == LoadState.Ready
-                && _ranksState == LoadState.Ready)
-                StartDiscoverRest(player, _generation);
-        }
 
         if (_pendingQualitySwitch is { } pending)
         {

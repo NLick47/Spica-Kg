@@ -106,18 +106,6 @@ internal sealed partial class SpicaKgView
 
     private static float ScrollViewHeight(in Rect page) => page.H - 30f - BarH - BarMargin - 10f;
 
-    private const float DiscoverShelfCardW = 172f;
-    private const float DiscoverShelfCardH = 220f;
-    private const float DiscoverShelfCover = 156f;
-    private const float DiscoverShelfGap = 4f;
-    private const float DiscoverShelfH = 232f;
-    private const float DiscoverRankH = 112f;
-    private const float DiscoverRankGap = 12f;
-    private const float DiscoverHeroH = 292f;
-    private const float DiscoverTopGap = 16f;
-    private const float DiscoverCardGap = 14f;
-    private const float DiscoverChannelCardH = 184f;
-
     private const float RecommendedTagH = 28f;
     private const float RecommendedTagGapX = 8f;
     private const float RecommendedTagGapY = 6f;
@@ -128,495 +116,1322 @@ internal sealed partial class SpicaKgView
     private float _recommendedTagWidth = -1f;
     private float _recommendedTagsHeight;
 
-    private static readonly string[] DiscoverTrackLabels = ["01", "02", "03", "04", "05"];
+    internal static int DiscoverShelfColumns(SizeClass sizeClass)
+        => sizeClass == SizeClass.Compact ? 5 : sizeClass == SizeClass.Wide ? 8 : 7;
 
-    private static Color ReadableLightInk(Color tint, Color ink, float mix, float maxLuminance)
-    {
-        Color result = Color.Lerp(tint, ink, mix);
-        float lum = ColorTone.Luminance(result);
-        if (lum <= maxLuminance) return result;
-        float target = ColorTone.Luminance(ink);
-        float t = Math.Clamp((lum - maxLuminance) / MathF.Max(0.01f, lum - target), 0f, 1f);
-        return Color.Lerp(result, ink, t);
-    }
+    private const int DiscoverWashBase = AnimIdBase + 401;
+    private const int DiscoverHeroCoverFadeId = DiscoverIdBase + 40;
+    private const int DiscoverHeroSwapId = DiscoverIdBase + 41;
+    private const int DiscoverHeroCoverId = DiscoverIdBase + 21;
+    private const int DiscoverHeroPlayId = DiscoverIdBase + 20;
+    private const int DiscoverHeroViewId = DiscoverIdBase + 22;
+    private const int DiscoverHeroPrevId = DiscoverIdBase + 23;
+    private const int DiscoverHeroNextId = DiscoverIdBase + 24;
+    private const int DiscoverRefreshId = DiscoverIdBase + 60;
+    private const int DiscoverBlindRerollId = DiscoverIdBase + 25;
+    private const int DiscoverBlindPlayId = DiscoverIdBase + 26;
+    private const int DiscoverNewSongPlayAllId = DiscoverIdBase + 27;
+    private const int DiscoverAlbumPrevId = DiscoverIdBase + 28;
+    private const int DiscoverAlbumNextId = DiscoverIdBase + 29;
+    private const int DiscoverPlaylistPrevId = DiscoverIdBase + 30;
+    private const int DiscoverPlaylistNextId = DiscoverIdBase + 31;
+    private const int DiscoverPlaylistMoreId = DiscoverIdBase + 32;
+    private const int DiscoverDetailBackId = DiscoverIdBase + 33;
+    private const int DiscoverDetailPlayAllId = DiscoverIdBase + 34;
+
+    private static readonly string[] DiscoverPlaylistTagLabels = ["精选", "流行", "伤感", "古风", "网络热歌"];
+    private static readonly string[] DiscoverPlaylistTagValues = ["", "流行", "伤感", "古风", "网络"];
 
     private void DrawDiscover(ref Ui ui, in Rect c)
     {
+        _activeTable = null;
+        if (_state.DiscoverDetailOpen)
+        {
+            DrawDiscoverDetail(ref ui, c);
+            return;
+        }
         float viewH = ScrollViewHeight(c);
         using (ui.Column(ScrollPage(c, viewH), gap: 0f))
         using (ui.ScrollView("discover", viewH, _discoverContent, ScrollBarOutset)) { }
     }
 
+    private void DrawDiscoverDetail(ref Ui ui, in Rect c)
+    {
+        var tok = ui.Theme.ResolvedTokens;
+        ui.GradientRect(c, Gradient.Vertical(tok.Ambient.BackdropTop, tok.Ambient.BackdropBottom));
+        float viewH = ScrollViewHeight(c);
+        using (ui.Column(ScrollPage(c, viewH), gap: 0f))
+        using (ui.ScrollView("discover-detail", viewH, _discoverDetailContent, ScrollBarOutset)) { }
+    }
 
     private void DrawDiscoverContent(ref Ui ui)
     {
         var s = _state;
         var tok = ui.Theme.ResolvedTokens;
-        var pls = s.Playlists;
-        var ranks = s.Ranks;
-        var channels = s.Channels;
-        if (channels.Length > 0) s.DiscoverChannel = Math.Clamp(s.DiscoverChannel, 0, channels.Length - 1);
+        bool compact = ui.Context.SizeClass == SizeClass.Compact;
+        bool wide = ui.Context.SizeClass == SizeClass.Wide;
+        bool light = SpicaKgTheme.IsLight;
         Rect area = ui.Context.VisibleRect;
         float w = area.W;
 
-        ui.Line(4f);
-
-
         Rect head = ui.Line(34f);
-        ui.TextFit("探索发现", new Rect(head.X, head.Y, MathF.Max(0f, head.W - 72f), head.H),
-            Txt(tok.BodyStrong.Color, 22f, bold: true, letterSpacing: 0.2f));
-        bool light = SpicaKgTheme.IsLight;
-        float shuffleW = ui.MeasureText("换一批", SpicaKgTheme.ScaleFor(12f)) + 18f;
-        var shuffle = new Rect(head.Right - shuffleW, head.CenterY - 14f, shuffleW, 28f);
-        var shuffleSt = ui.Action(DiscoverIdBase + 60, shuffle, focusRadius: 14f);
-        if (shuffleSt.HoverT > 0.01f)
-            ui.Box(shuffle, Fill(Color.Lerp(Color.Transparent, tok.Nav.HoverBackground, shuffleSt.HoverT), 14f));
-        Color shuffleInk = light ? tok.Table.SecondaryText : tok.Nav.SectionText;
-        ui.Text("换一批", shuffle, Txt(Color.Lerp(shuffleInk, tok.Table.RowText, shuffleSt.HoverT), 12f, alignX: 0.5f));
-        if (Pressed(shuffleSt) && channels.Length > 1)
-            s.DiscoverChannel = (s.DiscoverChannel + 1) % channels.Length;
-
-        if (channels.Length > 0)
+        ui.TextFit("探索发现", new Rect(head.X, head.Y, MathF.Max(0f, head.W - 96f), head.H),
+            Txt(tok.BodyStrong.Color, 23f, bold: true, letterSpacing: 0.2f));
+        float refreshW = MathF.Max(74f, ui.MeasureText("换一批", SpicaKgTheme.ScaleFor(12f)) + 42f);
+        var refresh = new Rect(head.Right - refreshW, head.CenterY - 14f, refreshW, 28f);
+        if (DrawDiscoverGhostButton(ref ui, DiscoverRefreshId, refresh, "换一批", IconId.Repeat, 12f,
+                bordered: true, light, tok))
         {
-            ui.Line(14f);
-            int active = s.DiscoverChannel;
-            float rightW = Math.Clamp(w * 0.36f, 260f, 350f);
-            if (w >= 680f)
+            if (s.DiscoverCards.Length > 1)
+                s.DiscoverCardIndex = (Math.Clamp(s.DiscoverCardIndex, 0, s.DiscoverCards.Length - 1) + 1) % s.DiscoverCards.Length;
+            if (s.DiscoverBlindBoxes.Length > 1)
+            {
+                s.DiscoverBlindBoxIndex = (Math.Clamp(s.DiscoverBlindBoxIndex, 0, s.DiscoverBlindBoxes.Length - 1) + 1)
+                    % s.DiscoverBlindBoxes.Length;
+                s.DiscoverBlindTagIndex = 0;
+            }
+        }
+
+        bool hasCards = s.DiscoverCards.Length > 0;
+        bool hasBlind = s.DiscoverBlindBoxes.Length > 0;
+        if (hasCards || hasBlind)
+        {
+            ui.Line(16f);
+            const float TopH = 320f;
+            const float TopGap = 16f;
+            float rightW = Math.Clamp(w * 0.35f, 300f, 360f);
+            bool stacked = compact || w < rightW + 380f + TopGap;
+            if (stacked)
+            {
+                if (hasCards) DrawDiscoverHero(ref ui, ui.Line(TopH), s);
+                if (hasCards && hasBlind) ui.Line(TopGap);
+                if (hasBlind) DrawDiscoverBlindBox(ref ui, ui.Line(TopH), s, compact);
+            }
+            else if (hasCards && hasBlind)
             {
                 Span<Rect> cells = stackalloc Rect[2];
-                ui.Row(ui.Line(DiscoverHeroH), DiscoverTopGap,
-                    [SizeSpec.FillRemaining(), SizeSpec.Fixed(rightW)], cells);
-                DrawDiscoverHero(ref ui, cells[0], channels, active);
-                DrawDiscoverRisingPanel(ref ui, cells[1], s);
+                ui.Row(ui.Line(TopH), TopGap, [SizeSpec.FillRemaining(), SizeSpec.Fixed(rightW)], cells);
+                DrawDiscoverHero(ref ui, cells[0], s);
+                DrawDiscoverBlindBox(ref ui, cells[1], s, compact);
+            }
+            else if (hasCards)
+            {
+                DrawDiscoverHero(ref ui, ui.Line(TopH), s);
             }
             else
             {
-                DrawDiscoverHero(ref ui, ui.Line(DiscoverHeroH), channels, active);
-                ui.Line(12f);
-                DrawDiscoverRisingPanel(ref ui, ui.Line(250f), s);
+                DrawDiscoverBlindBox(ref ui, ui.Line(TopH), s, compact);
             }
         }
 
-        if (pls.Length > 0)
-        {
-            ui.Line(22f);
-            _discoverShelfTarget = Math.Clamp(_discoverShelfTarget, 0f, DiscoverShelfMaxOffset(pls.Length, w));
-            DrawDiscoverPlaylistHead(ref ui, ui.Line(28f), pls.Length, tok);
-            ui.Line(6f);
-            DrawDiscoverShelf(ref ui, ui.Line(DiscoverShelfH), pls);
-        }
+        if (s.DiscoverNewSongs.Length > 0) DrawDiscoverNewSongs(ref ui, s, compact, wide, tok, light);
+        if (s.DiscoverAlbums.Length > 0) DrawDiscoverAlbums(ref ui, s, tok, light);
+        if (s.Playlists.Length > 0) DrawDiscoverPlaylists(ref ui, s, tok, light);
+        if (s.Ranks.Length > 0) DrawDiscoverRanks(ref ui, s, compact, wide, tok, light);
 
-        if (channels.Length > 1)
-        {
-            int active = s.DiscoverChannel;
-            int cardCount = Math.Min(3, channels.Length - 1);
-            int cols = Math.Min(cardCount, w >= 760f ? 3 : 2);
-            int rows = (cardCount + cols - 1) / cols;
-            ui.Line(22f);
-            DrawDiscoverTitle(ref ui, ui.Line(24f), "推荐频道", tok);
-            ui.Line(8f);
-            var grid = new GridLayout(ui.Line(rows * DiscoverChannelCardH + Math.Max(0, rows - 1) * DiscoverCardGap),
-                cols, DiscoverCardGap, DiscoverChannelCardH);
-            for (int k = 0; k < cardCount; k++)
-            {
-                var card = grid.Cell(k);
-                if (!ui.IsVisible(card)) continue;
-                DrawDiscoverChannelCard(ref ui, card, channels, (active + 1 + k) % channels.Length, k);
-            }
-        }
-
-        if (ranks.Length > 0)
-        {
-            ui.Line(22f);
-            DrawDiscoverTitle(ref ui, ui.Line(24f), "榜单精选", tok);
-            ui.Line(8f);
-            int cols = w >= 760f ? 3 : 2;
-            int rows = (ranks.Length + cols - 1) / cols;
-            var grid = new GridLayout(ui.Line(rows * DiscoverRankH + Math.Max(0, rows - 1) * DiscoverRankGap),
-                cols, DiscoverRankGap, DiscoverRankH);
-            for (int j = 0; j < ranks.Length; j++)
-            {
-                var card = grid.Cell(j);
-                if (!ui.IsVisible(card)) continue;
-                DrawDiscoverRankCard(ref ui, card, ranks[j], j);
-            }
-        }
-        ui.Line(12f);
+        ui.Line(16f);
     }
 
-    private static void DrawDiscoverTitle(ref Ui ui, in Rect head, string title, ThemeTokens tok)
+    private static bool DrawDiscoverGhostButton(ref Ui ui, int id, in Rect r, string label, IconId? icon,
+        float fontSize, bool bordered, bool light, ThemeTokens tok)
     {
-        ui.Text(title, new Rect(head.X, head.Y, MathF.Min(head.W, 220f), head.H),
-            Txt(tok.BodyStrong.Color, 18f, bold: true, letterSpacing: 0.2f));
-    }
-
-
-    private static bool TryGetRisingRank(PlayerState s, out Rank rank)
-    {
-        var ranks = s.Ranks;
-        for (int i = 0; i < ranks.Length; i++)
-            if (string.Equals(ranks[i].Name, "飙升榜", StringComparison.Ordinal) || ranks[i].Name == "上升最快")
+        var st = ui.Action(id, r, focusRadius: r.H * 0.5f);
+        using (ui.PushTransform(r, 1f - 0.025f * st.PressT))
+        {
+            if (bordered)
             {
-                rank = ranks[i];
-                return true;
+                Color fill = Color.Lerp(Color.Transparent, tok.Card.Background, st.HoverT);
+                Color border = Color.Lerp(tok.Card.Border, SpicaKgTheme.LineStrong, st.HoverT);
+                ui.Box(r, Outline(fill, border, r.H * 0.5f));
             }
-        if (ranks.Length > 2)
-        {
-            rank = ranks[2];
-            return true;
-        }
-        rank = null!;
-        return false;
-    }
-
-    private void DrawDiscoverRisingPanel(ref Ui ui, in Rect panel, PlayerState s)
-    {
-        var tok = ui.Theme.ResolvedTokens;
-        ui.Box(panel, Outline(tok.Card.Background, tok.Card.Border, 20f));
-        if (!TryGetRisingRank(s, out var rank)) return;
-        ui.Text("飙升榜", new Rect(panel.X + 18f, panel.Y + 15f, MathF.Max(0f, panel.W - 36f), 22f),
-            Txt(tok.BodyStrong.Color, 14f, bold: true, letterSpacing: 0.1f));
-
-        float top = panel.Y + 46f;
-        float rowH = MathF.Min(40f, MathF.Max(28f, (panel.Bottom - 12f - top) / 5f));
-        Color hoverBg = tok.Nav.HoverBackground;
-        int shown = 0;
-        for (int i = 0; i < rank.SongIds.Length && shown < 5; i++)
-        {
-            int track = s.IndexOf(rank.SongIds[i]);
-            if ((uint)track >= (uint)s.SongCount) continue;
-            var song = s[track];
-            var row = new Rect(panel.X + 8f, top + shown * rowH, panel.W - 16f, rowH);
-            var st = ui.Action(DiscoverIdBase + 80 + shown, row, focusRadius: 10f);
-            bool playing = track == s.Playing;
-            if (playing)
-                ui.Box(row, Fill(tok.Nav.SelectedBackground, 10f));
             else if (st.HoverT > 0.01f)
-                ui.Box(row, Fill(Color.Lerp(Color.Transparent, hoverBg, st.HoverT), 10f));
-
-            ui.Text(DiscoverTrackLabels[shown], new Rect(row.X + 10f, row.Y, 22f, row.H),
-                Txt(shown == 0 || playing ? tok.Nav.ActiveIndicator : tok.Nav.SectionText, 11f, bold: shown == 0 || playing));
-            float textX = row.X + 34f;
-            float textW = MathF.Max(0f, row.W - 44f);
-            Color titleInk = playing ? tok.Nav.ActiveIndicator : tok.Table.RowText;
-            ui.TextFit(song.Title, new Rect(textX, row.Y + 4f, textW, 17f), Txt(titleInk, 12.5f, bold: playing));
-            ui.TextFit(song.Artist, new Rect(textX, row.Y + 21f, textW, 14f), Txt(tok.Table.SecondaryText, 10.5f));
-            if (Pressed(st))
             {
-                int[] rankTracks = s.TracksOf(rank.SongIds);
-                int at = Array.IndexOf(rankTracks, track);
-                if (at >= 0) _store.PlayFrom(rankTracks, at, rank.Name);
-                else _store.Play(track);
+                ui.Box(r, Fill(tok.Nav.HoverBackground.MultiplyAlpha(st.HoverT), r.H * 0.5f));
             }
-            shown++;
+            Color baseInk = tok.Table.SecondaryText;
+            Color ink = Color.Lerp(baseInk, tok.Table.RowText, st.HoverT);
+            float scale = SpicaKgTheme.ScaleFor(fontSize);
+            float tw = ui.MeasureText(label, scale);
+            float iw = icon.HasValue ? 13f + (tw > 0f ? 5f : 0f) : 0f;
+            float x = r.X + (r.W - tw - iw) * 0.5f;
+            if (icon is { } glyph)
+            {
+                ui.Icon(glyph, new Rect(x, r.CenterY - 6.5f, 13f, 13f), ink);
+                x += 18f;
+            }
+            ui.Text(label, new Rect(x, r.Y, tw + 1f, r.H), Txt(ink, fontSize));
         }
+        return Pressed(st);
     }
 
-
-    private void DrawDiscoverHero(ref Ui ui, in Rect hero, DiscoverChannel[] channels, int active)
+    private static bool DrawDiscoverInlineAction(ref Ui ui, int id, in Rect r, string label, IconId icon,
+        float fontSize, ThemeTokens tok, bool iconRight = false)
     {
-        var s = _state;
-        var ch = channels[active];
+        var st = ui.Action(id, r, focusRadius: r.H * 0.5f);
+        if (st.HoverT > 0.01f)
+            ui.Box(r, Fill(tok.Nav.HoverBackground.MultiplyAlpha(st.HoverT), r.H * 0.5f));
+        Color ink = Color.Lerp(tok.Table.SecondaryText, tok.Table.RowText, st.HoverT);
+        float scale = SpicaKgTheme.ScaleFor(fontSize);
+        float tw = ui.MeasureText(label, scale);
+        float total = tw + 4f + 12f;
+        float x = r.X + (r.W - total) * 0.5f;
+        if (iconRight)
+        {
+            ui.Text(label, new Rect(x, r.Y, tw + 1f, r.H), Txt(ink, fontSize));
+            ui.Icon(icon, new Rect(x + tw + 4f, r.CenterY - 6f, 12f, 12f), ink);
+        }
+        else
+        {
+            ui.Icon(icon, new Rect(x, r.CenterY - 6f, 12f, 12f), ink);
+            ui.Text(label, new Rect(x + 16f, r.Y, tw + 1f, r.H), Txt(ink, fontSize));
+        }
+        return Pressed(st);
+    }
+
+    private void DrawDiscoverHero(ref Ui ui, in Rect hero, PlayerState s)
+    {
+        var cards = s.DiscoverCards;
+        if (cards.Length == 0) return;
+        int active = Math.Clamp(s.DiscoverCardIndex, 0, cards.Length - 1);
+        s.DiscoverCardIndex = active;
+        var card = cards[active];
+        var tracks = s.DiscoverCardTracksAt(active);
         bool light = SpicaKgTheme.IsLight;
-        string coverKey = ch.Songs.Length > 0 ? ch.Songs[0].Cover : "";
+        bool wide = ui.Context.SizeClass == SizeClass.Wide;
+        string coverKey = card.Songs.Length > 0 ? card.Songs[0].Cover : "";
         var cover = coverKey.Length > 0 ? _ctx.Cover(coverKey, CoverRole.Hero) : null;
         var wash = HeroView.Wash(_assets, coverKey);
-        var surface = HeroView.DrawSurface(ref ui, hero, AnimIdBase + 401, light, wash, 20f);
-        Color bgA = surface.BgA, bgB = surface.BgB;
-        var tone = ColorTone.OnMedia(bgB);
-        var ink = tone.Ink;
-        var dim = tone.InkDim;
-        float swap = ui.KeyFade(DiscoverIdBase + 41, ch.Id, 0.28f);
+        var surface = HeroView.DrawSurface(ref ui, hero, DiscoverWashBase, light, wash, SpicaKgTheme.Radius.Hero);
+        var tone = ColorTone.OnMedia(surface.BgB);
+        Color ink = tone.Ink;
+        Color dim = tone.InkDim;
+        Color faint = tone.InkFaint;
+        float swap = ui.KeyFade(DiscoverHeroSwapId, active, 0.28f);
 
-        const float Pad = 20f;
-        float coverSize = hero.W >= 540f ? 188f : hero.W >= 450f ? 164f : 136f;
-        var coverRect = new Rect(hero.X + Pad, hero.Y + (hero.H - coverSize) * 0.5f, coverSize, coverSize);
-        const float CoverRadius = 16f;
-        var coverSt = ui.Action(DiscoverIdBase + 21, coverRect, focusRadius: CoverRadius);
-        ui.Shadow(coverRect, CoverRadius, light ? new Color(18, 22, 34, 64) : new Color(0, 0, 0, 110));
-        bool coverFading = ui.CrossFadeImage(DiscoverIdBase + 40, coverRect, cover, WidgetId.Hash(coverKey), 0.32f);
-        if (!coverFading && cover is null)
-        {
-            HeroView.DrawCoverPlaceholder(ref ui, coverRect, CoverRadius, bgA, bgB, light, dim, 44f);
-        }
-        if (coverSt.HoverT > 0.01f)
-        {
-            ui.Box(coverRect, Fill(Color.Black.WithAlpha(0.34f * coverSt.HoverT), CoverRadius));
-            ui.Text("播放", coverRect, Txt(Color.White.WithAlpha(coverSt.HoverT), 13f, bold: true, alignX: 0.5f));
-        }
-        ui.Box(coverRect, Outline(Color.Transparent,
-            Color.White.WithAlpha(light ? 0.35f : 0.16f), CoverRadius));
+        const float PadX = 20f;
+        const float PadY = 16f;
+        float innerX = hero.X + PadX;
+        float innerW = MathF.Max(0f, hero.W - PadX * 2f);
+        float top = hero.Y + PadY;
 
-        float infoX = coverRect.Right + 20f;
-        float infoRight = hero.Right - Pad;
-        float infoW = MathF.Max(0f, infoRight - infoX);
-        float top = hero.Y + Pad;
-        float btnW = MathF.Max(76f, ui.MeasureText("播放全部", SpicaKgTheme.ScaleFor(12f), 0f, bold: true) + 24f);
-        var playBtn = new Rect(infoRight - btnW, top, btnW, 30f);
+        const float TopRowH = 26f;
+        float pagerW = 26f * 2f + 4f;
+        float pillsW = MathF.Max(0f, innerW - pagerW - 10f);
+        float scale12 = SpicaKgTheme.ScaleFor(12f);
+        float pillsTotal = 0f;
+        for (int i = 0; i < cards.Length; i++)
+        {
+            if (i > 0) pillsTotal += 2f;
+            pillsTotal += ui.MeasureText(cards[i].Tab, scale12, 0f, bold: true) + 22f;
+        }
+        int pickedPill;
+        if (pillsTotal > pillsW)
+        {
+            using (ui.Clip(new Rect(innerX, top, pillsW, TopRowH)))
+                pickedPill = DrawDiscoverHeroPills(ref ui, cards, innerX, top, pillsW, active, light, ink, dim, scale12);
+        }
+        else
+        {
+            pickedPill = DrawDiscoverHeroPills(ref ui, cards, innerX, top, pillsW, active, light, ink, dim, scale12);
+        }
+        if (pickedPill >= 0) s.DiscoverCardIndex = pickedPill;
+
+        float pagerX = innerX + innerW - pagerW;
+        var prevRect = new Rect(pagerX, top, 26f, 26f);
+        var nextRect = new Rect(pagerX + 30f, top, 26f, 26f);
+        if (DrawDiscoverHeroStep(ref ui, DiscoverHeroPrevId, prevRect, IconId.ChevronLeft, ink, light))
+            s.DiscoverCardIndex = (active - 1 + cards.Length) % cards.Length;
+        if (DrawDiscoverHeroStep(ref ui, DiscoverHeroNextId, nextRect, IconId.ChevronRight, ink, light))
+            s.DiscoverCardIndex = (active + 1) % cards.Length;
+
+        float headY = top + TopRowH + 12f;
+        const float HeadH = 30f;
+        float titleScale = SpicaKgTheme.ScaleFor(21f);
+        float playLabelW = ui.MeasureText("播放全部", SpicaKgTheme.ScaleFor(12f));
+        float playW = playLabelW + 12f + 5f + 28f;
+        float viewLabelW = ui.MeasureText("查看全部", SpicaKgTheme.ScaleFor(12f));
+        float viewW = viewLabelW + 2f + 13f + 20f;
+        float infoRight = innerX + innerW;
+        var viewRect = new Rect(infoRight - viewW, headY, viewW, HeadH);
+        var playRect = new Rect(viewRect.X - 4f - playW, headY, playW, HeadH);
         using (ui.PushOpacity(swap))
         {
-            float titleW = MathF.Max(0f, infoW - btnW - 10f);
-            ui.TextFit(ch.Title, new Rect(infoX, top, titleW, 30f),
-                Txt(ink, 22f, bold: true, letterSpacing: 0.2f));
+            ui.TextFit(Kit.SingleLine(card.Title), new Rect(innerX, headY, MathF.Max(0f, playRect.X - 12f - innerX), HeadH),
+                Txt(ink, 21f, bold: true, letterSpacing: 0.2f));
         }
-        var btnSt = Kit.HeroButton(ref ui, DiscoverIdBase + 20, playBtn, "播放全部", fontSize: 12f);
+        if (DrawDiscoverHeroGhost(ref ui, DiscoverHeroViewId, viewRect, "查看全部", ink, dim, light))
+            s.OpenDiscoverDetail(card.Title, tracks);
+        if (Pressed(Kit.HeroButton(ref ui, DiscoverHeroPlayId, playRect, "播放全部", enabled: true,
+                icon: IconId.Play, fontSize: 12f)))
+        {
+            if (tracks.Length > 0) _store.PlayAll(tracks, card.Title);
+            else ui.Notice("没有可播放的歌曲");
+        }
 
-        var channelTracks = s.ChannelTracks[active];
-        int previews = Math.Min(4, channelTracks.Length);
-        float listTop = top + 30f + 14f;
+        float bodyTop = headY + HeadH + 12f;
+        float bodyH = MathF.Max(0f, hero.Bottom - PadY - bodyTop);
+        float coverSize = MathF.Min(bodyH, wide ? 196f : 180f);
+        var coverRect = new Rect(innerX, bodyTop + (bodyH - coverSize) * 0.5f, coverSize, coverSize);
+        var coverSt = ui.Action(DiscoverHeroCoverId, coverRect, focusRadius: 14f);
+        ui.Shadow(coverRect, 14f, light ? new Color(18, 22, 34, 64) : new Color(0, 0, 0, 110));
+        bool coverFading = ui.CrossFadeImage(DiscoverHeroCoverFadeId, coverRect, cover, WidgetId.Hash(coverKey), 0.32f);
+        if (!coverFading && cover is null)
+            HeroView.DrawCoverPlaceholder(ref ui, coverRect, 14f, surface.BgA, surface.BgB, light, dim, 44f);
+        if (coverSt.HoverT > 0.01f)
+        {
+            using (ui.ClipRounded(coverRect, 14f))
+                ui.Box(coverRect, Fill(Color.Black.WithAlpha(0.46f * coverSt.HoverT), 14f));
+            ui.Icon(IconId.Play, coverRect.Center(28f, 28f), Color.White.WithAlpha(coverSt.HoverT));
+        }
+        ui.Box(coverRect, Outline(Color.Transparent,
+            light ? new Color(30, 30, 34, 20) : Color.White.WithAlpha(0.16f), 14f));
+        if (Pressed(coverSt))
+        {
+            if (tracks.Length > 0) _store.PlayAll(tracks, card.Title);
+            else ui.Notice("没有可播放的歌曲");
+        }
+
+        float tracksX = coverRect.Right + 20f;
+        float tracksW = MathF.Max(0f, innerX + innerW - tracksX);
+        int previews = Math.Min(5, tracks.Length);
         const float RowH = 40f;
+        float listH = previews * RowH;
+        float listY = bodyTop + (bodyH - listH) * 0.5f;
         using (ui.PushOpacity(swap))
         {
             for (int k = 0; k < previews; k++)
             {
-                int track = channelTracks[k];
+                int track = tracks[k];
                 if ((uint)track >= (uint)s.SongCount) continue;
-                var song = s[track];
-                var row = new Rect(infoX, listTop + k * RowH, infoW, RowH);
-                var rowSt = ui.Action(DiscoverIdBase + 10 + k, row, focusRadius: 9f);
-                if (rowSt.HoverT > 0.01f)
-                {
-                    Color hot = Color.White.WithAlpha((light ? 0.34f : 0.09f) * rowSt.HoverT);
-                    ui.Box(new Rect(row.X - 6f, row.Y + 1f, row.W + 12f, row.H - 2f), Fill(hot, 9f));
-                }
-                ui.Text(DiscoverTrackLabels[k], new Rect(row.X + 8f, row.Y, 22f, row.H), Txt(dim, 11f));
-                float titleX = row.X + 32f;
-                float rightLimit = row.Right - 8f;
-                float artistW = MathF.Min(ui.MeasureText(song.Artist, SpicaKgTheme.ScaleFor(11.5f)), 138f);
-                float artistX = rightLimit - artistW;
-                float titleW = MathF.Max(40f, artistX - 8f - titleX);
-                ui.TextFit(song.Title, new Rect(titleX, row.Y, titleW, row.H), Txt(ink, 13f, bold: true));
-                if (artistW > 12f && titleW > 76f)
-                    ui.TextFit(song.Artist, new Rect(artistX, row.Y, artistW, row.H), Txt(dim, 11.5f));
-                if (Pressed(rowSt)) _store.PlayFrom(channelTracks, k, ch.Title);
+                var row = new Rect(tracksX - 8f, listY + k * RowH, tracksW + 16f, RowH);
+                if (!ui.IsVisible(row)) continue;
+                DrawDiscoverHeroRow(ref ui, row, tracks, k, track, s[track], card.Title, ink, dim, faint, light);
             }
         }
-        if (channelTracks.Length > 0 && (Pressed(btnSt) || Pressed(coverSt)))
-            _store.PlayAll(channelTracks, ch.Title);
     }
 
+    private static int DrawDiscoverHeroPills(ref Ui ui, DiscoverCard[] cards, float innerX, float top,
+        float pillsW, int active, bool light, in Color ink, in Color dim, float scale12)
+    {
+        float px = innerX;
+        for (int i = 0; i < cards.Length; i++)
+        {
+            float pillW = ui.MeasureText(cards[i].Tab, scale12, 0f, bold: true) + 22f;
+            if (px + pillW > innerX + pillsW) break;
+            var pr = new Rect(px, top, pillW, 26f);
+            var st = ui.Action(DiscoverIdBase + 100 + i, pr, focusRadius: 13f);
+            bool on = i == active;
+            if (on) ui.Box(pr, Fill(light ? new Color(30, 30, 34) : Color.White, 13f));
+            else if (st.HoverT > 0.01f)
+                ui.Box(pr, Fill(ink.WithAlpha((light ? 0.07f : 0.14f) * st.HoverT), 13f));
+            Color pillInk = on ? (light ? Color.White : new Color(21, 21, 25)) : Color.Lerp(dim, ink, st.HoverT);
+            ui.TextFit(cards[i].Tab, new Rect(pr.X + 11f, pr.Y, MathF.Max(0f, pr.W - 22f), pr.H),
+                Txt(pillInk, 12f, bold: on));
+            if (Pressed(st) && !on) return i;
+            px += pillW + 2f;
+        }
+        return -1;
+    }
 
-    private void DrawDiscoverChannelCard(ref Ui ui, in Rect card, DiscoverChannel[] channels, int channelIndex, int slot)
+    private static bool DrawDiscoverHeroStep(ref Ui ui, int id, in Rect r, IconId icon, in Color ink, bool light)
+    {
+        var st = ui.Action(id, r, focusRadius: 13f);
+        using (ui.PushTransform(r, 1f - 0.06f * st.PressT))
+        {
+            Color fillBase = Color.White.WithAlpha(light ? 0.58f : 0.11f);
+            Color fillHover = Color.White.WithAlpha(light ? 0.85f : 0.19f);
+            Color border = light ? new Color(30, 30, 34, 24) : Color.White.WithAlpha(0.16f);
+            ui.Box(r, Outline(Color.Lerp(fillBase, fillHover, st.HoverT), border, 13f));
+            ui.Icon(icon, r.Center(13f, 13f), ink);
+        }
+        return Pressed(st);
+    }
+
+    private static bool DrawDiscoverHeroGhost(ref Ui ui, int id, in Rect r, string label, in Color ink,
+        in Color dim, bool light)
+    {
+        var st = ui.Action(id, r, focusRadius: 15f);
+        if (st.HoverT > 0.01f)
+        {
+            Color fill = Color.White.WithAlpha((light ? 0.58f : 0.11f) * st.HoverT);
+            ui.Box(r, Fill(fill, 15f));
+        }
+        Color color = Color.Lerp(dim, ink, st.HoverT);
+        float scale = SpicaKgTheme.ScaleFor(12f);
+        float tw = ui.MeasureText(label, scale);
+        float total = tw + 2f + 13f;
+        float x = r.X + (r.W - total) * 0.5f;
+        ui.Text(label, new Rect(x, r.Y, tw + 1f, r.H), Txt(color, 12f));
+        ui.Icon(IconId.ChevronRight, new Rect(x + tw + 2f, r.CenterY - 6.5f, 13f, 13f), color);
+        return Pressed(st);
+    }
+
+    private void DrawDiscoverHeroRow(ref Ui ui, in Rect row, int[] tracks, int index, int track, Song song,
+        string source, in Color ink, in Color dim, in Color faint, bool light)
     {
         var s = _state;
-        var tok = ui.Theme.ResolvedTokens;
-        var ch = channels[channelIndex];
-        bool light = SpicaKgTheme.IsLight;
-        int cardId = DiscoverIdBase + 500 + slot;
-        var cardSt = ui.Action(cardId, card, focusRadius: 18f);
-        float hover = cardSt.HoverT;
-        var r = card.Offset(0f, -2f * hover);
-        string coverKey = ch.Songs.Length > 0 ? ch.Songs[0].Cover : "";
-        var palette = _assets.Palette(coverKey);
-        Color tint = palette?.Top ?? SpicaKgTheme.Accent;
-        Color bg = Color.Lerp(tok.Card.Background, tint, light ? 0.10f : 0.13f);
-        Color bgHover = Color.Lerp(bg, tint, light ? 0.14f : 0.22f);
-        ui.Box(r, Outline(Color.Lerp(bg, bgHover, hover),
-            Color.Lerp(tok.Card.Border, SpicaKgTheme.LineStrong, hover * 0.7f), 18f));
+        int rowId = DiscoverIdBase + 10 + index;
+        var rowSt = ui.Action(rowId, row, focusRadius: 10f);
+        bool active = track == s.Playing;
+        if (active) ui.Box(row, Fill(Color.White.WithAlpha(light ? 0.72f : 0.17f), 10f));
+        else if (rowSt.HoverT > 0.01f)
+            ui.Box(row, Fill(Color.White.WithAlpha((light ? 0.48f : 0.10f) * rowSt.HoverT), 10f));
 
-        const float Pad = 14f;
-        var coverRect = new Rect(r.X + Pad, r.Y + Pad, 78f, 78f);
-        var cover = coverKey.Length > 0 ? _ctx.Cover(coverKey, CoverRole.Card) : null;
-        if (cover is { } img) ui.Image(img, coverRect);
-        else
+        float x = row.X + 8f;
+        float right = row.Right - 8f;
+        float cy = row.CenterY;
+        var thumbRect = new Rect(x, cy - 14f, 28f, 28f);
+        float addX = right - 24f;
+        float likeX = addX - 8f - 24f;
+        float durX = likeX - 8f - 34f;
+        float mainX = thumbRect.Right + 8f;
+        float mainW = MathF.Max(0f, durX - 8f - mainX);
+
+        float reveal = active ? 1f : rowSt.HoverT;
+        using (ui.PriorityOver(rowId))
         {
-            Color coverFrom = Color.Lerp(tok.Card.Background, tint, light ? 0.22f : 0.30f);
-            Color coverTo = Color.Lerp(tok.Card.Background, tint, light ? 0.36f : 0.42f);
-            ui.Box(coverRect, Grad(coverFrom, coverTo, 14f));
-            Color iconInk = light
-                ? ReadableLightInk(tint, tok.BodyStrong.Color, 0.55f, 0.36f)
-                : Color.Lerp(tint, Color.White, 0.55f);
-            ui.Icon(IconId.Music, coverRect.Center(28f, 28f), iconInk);
-        }
+            var coverSt = ui.Action(Interaction.Mix(rowId, 3), thumbRect, focusRadius: 7f, drawFocusRing: false);
+            DrawDiscoverThumb(ref ui, thumbRect, song.Cover, 7f, MathF.Max(reveal, coverSt.HoverT), active, s.IsPlaying, 13f);
+            float titleW = ui.MeasureText(Kit.SingleLine(song.Title), SpicaKgTheme.ScaleFor(12.5f), 0f, bold: true);
+            float titleMax = MathF.Min(titleW + 2f, mainW);
+            var titleRect = new Rect(mainX, row.Y, titleMax, row.H);
+            ui.TextFit(Kit.SingleLine(song.Title), titleRect, Txt(ink, 12.5f, bold: true));
+            float artistX = titleRect.Right + 6f;
+            float artistW = mainW - titleMax - 6f;
+            if (artistW > 16f)
+                ui.TextFit(Kit.SingleLine(song.Artist), new Rect(artistX, row.Y, artistW, row.H), Txt(dim, 11.5f));
+            ui.TextTime(song.Duration, new Rect(durX, row.Y, 34f, row.H), Txt(faint, 11f, alignX: 1f));
 
-        float x = coverRect.Right + 12f;
-        float w = MathF.Max(0f, r.Right - Pad - x);
-        Color titleInk = light
-            ? ReadableLightInk(tint, tok.BodyStrong.Color, 0.45f, 0.32f)
-            : Color.Lerp(tint, Color.White, 0.42f);
-        if (!light && titleInk.R + titleInk.G + titleInk.B < 360)
-            titleInk = Color.Lerp(titleInk, Color.White, 0.35f);
-        ui.TextFit(ch.Title, new Rect(x, r.Y + Pad, w, 22f), Txt(titleInk, 17f, bold: true, letterSpacing: 0.2f));
+            bool liked = s.IsLiked(track);
+            var likeRect = new Rect(likeX, cy - 12f, 24f, 24f);
+            var likeSt = DrawDiscoverRowAction(ref ui, Interaction.Mix(rowId, 1), likeRect,
+                liked ? IconId.LikeFilled : IconId.Like, liked, reveal, 14f,
+                liked ? SpicaKgTheme.Like : dim, liked ? SpicaKgTheme.Like : ink,
+                light ? new Color(30, 30, 34, 26) : Color.White.WithAlpha(0.14f));
+            var addRect = new Rect(addX, cy - 12f, 24f, 24f);
+            var addSt = DrawDiscoverRowAction(ref ui, Interaction.Mix(rowId, 2), addRect, IconId.QueueAdd, false,
+                reveal, 14f, dim, ink, light ? new Color(30, 30, 34, 26) : Color.White.WithAlpha(0.14f));
 
-        int previews = Math.Min(3, ch.Songs.Length);
-        float sy = r.Y + Pad + 27f;
-        for (int k = 0; k < previews; k++)
-        {
-            var song = ch.Songs[k];
-            ui.TextFit(song.Title, new Rect(x, sy, w, 16f), Txt(tok.Table.RowText, 12f, bold: true));
-            ui.TextFit(song.Artist, new Rect(x, sy + 16f, w, 14f), Txt(tok.Table.SecondaryText, 10.5f));
-            sy += 32f;
+            if (Pressed(coverSt) || Pressed(rowSt))
+            {
+                if (active) _store.TogglePlay();
+                else PlayDiscoverTrack(tracks, index, source);
+            }
+            else if (Pressed(likeSt)) _store.ToggleLike(track);
+            else if (Pressed(addSt)) _store.AddToQueue(track);
         }
-
-        float playW = MathF.Max(48f, ui.MeasureText("播放全部", SpicaKgTheme.ScaleFor(12f), 0f, bold: true) + 12f);
-        var playRect = new Rect(r.Right - Pad - playW, r.Bottom - Pad - 22f, playW, 22f);
-        using (ui.PriorityOver(cardId))
-        {
-            var playSt = ui.Action(DiscoverIdBase + 520 + slot, playRect, focusRadius: 8f);
-            if (playSt.HoverT > 0.01f)
-                ui.Box(playRect, Fill(Color.Lerp(Color.Transparent,
-                    light ? Color.White.WithAlpha(0.55f) : tok.Nav.HoverBackground, playSt.HoverT), 8f));
-            ui.Text("播放全部", playRect, Txt(Color.Lerp(titleInk, tok.BodyStrong.Color, playSt.HoverT * 0.4f), 12f,
-                bold: true, alignX: 1f));
-            if (Pressed(playSt) && s.ChannelTracks[channelIndex].Length > 0)
-                _store.PlayAll(s.ChannelTracks[channelIndex], ch.Title);
-        }
-        if (Pressed(cardSt)) s.DiscoverChannel = channelIndex;
     }
 
-
-    private static float DiscoverShelfMaxOffset(int count, float viewW)
-        => count <= 0 ? 0f : MathF.Max(0f, count * (DiscoverShelfCardW + DiscoverShelfGap) - DiscoverShelfGap - viewW);
-
-    private void DrawDiscoverPlaylistHead(ref Ui ui, in Rect head, int count, ThemeTokens tok)
+    private void DrawDiscoverBlindBox(ref Ui ui, in Rect panel, PlayerState s, bool compact)
     {
-        bool light = SpicaKgTheme.IsLight;
-        float titleW = ui.MeasureText("推荐歌单", SpicaKgTheme.ScaleFor(18f), 0.2f, bold: true) + 1f;
-        ui.Text("推荐歌单", head.Take(titleW, head.H), Txt(tok.BodyStrong.Color, 18f, bold: true, letterSpacing: 0.2f));
-
-        float maxOffset = DiscoverShelfMaxOffset(count, head.W);
-        float step = MathF.Max(220f, head.W * 0.72f);
-        const float Arrow = 30f;
-        var next = new Rect(head.Right - Arrow, head.CenterY - Arrow * 0.5f, Arrow, Arrow);
-        var prev = new Rect(next.X - 8f - Arrow, head.CenterY - Arrow * 0.5f, Arrow, Arrow);
-        float moreW = ui.MeasureText("更多", SpicaKgTheme.ScaleFor(12f)) + 20f;
-        var more = new Rect(prev.X - 12f - moreW, head.CenterY - 14f, moreW, 28f);
-
-        if (DrawDiscoverShelfArrow(ref ui, DiscoverIdBase + 30, prev, IconId.ChevronLeft, _discoverShelfTarget > 0.5f))
-            _discoverShelfTarget = MathF.Max(0f, _discoverShelfTarget - step);
-        if (DrawDiscoverShelfArrow(ref ui, DiscoverIdBase + 31, next, IconId.ChevronRight, _discoverShelfTarget < maxOffset - 0.5f))
-            _discoverShelfTarget = MathF.Min(maxOffset, _discoverShelfTarget + step);
-
-        var moreSt = ui.Action(DiscoverIdBase + 32, more, focusRadius: 14f);
-        if (moreSt.HoverT > 0.01f)
-            ui.Box(more, Fill(Color.Lerp(Color.Transparent, tok.Nav.HoverBackground, moreSt.HoverT), 14f));
-        Color moreInk = light ? tok.Table.SecondaryText : tok.Nav.SectionText;
-        ui.Text("更多", more, Txt(Color.Lerp(moreInk, tok.Table.RowText, moreSt.HoverT), 12f, alignX: 0.5f));
-        if (Pressed(moreSt)) _state.Page = Page.RecommendedPlaylists;
-    }
-
-
-    private static bool DrawDiscoverShelfArrow(ref Ui ui, int id, in Rect r, IconId icon, bool enabled)
-    {
+        var boxes = s.DiscoverBlindBoxes;
+        if (boxes.Length == 0) return;
+        int boxIndex = Math.Clamp(s.DiscoverBlindBoxIndex, 0, boxes.Length - 1);
+        s.DiscoverBlindBoxIndex = boxIndex;
+        var tags = s.DiscoverBlindTagsAt(boxIndex);
+        if (tags.Length == 0) return;
+        int tagIndex = Math.Clamp(s.DiscoverBlindTagIndex, 0, tags.Length - 1);
+        s.DiscoverBlindTagIndex = tagIndex;
+        var tag = tags[tagIndex];
+        var tracks = s.DiscoverBlindTracksAt(boxIndex, tagIndex);
         var tok = ui.Theme.ResolvedTokens;
         bool light = SpicaKgTheme.IsLight;
-        var st = ui.Action(id, r, focusable: enabled, focusRadius: r.H * 0.5f);
-        using (ui.PushTransform(r, 1f - 0.08f * st.PressT))
+
+        ui.Box(panel, Outline(tok.Card.Background, tok.Card.Border, 22f));
+        using (ui.ClipRounded(panel, 22f))
+            ui.GlowEllipse(panel.Right, panel.Y, panel.W * 0.62f, panel.H * 0.55f, SpicaKgTheme.Soft);
+
+        const float PadX = 18f;
+        const float PadY = 16f;
+        float innerX = panel.X + PadX;
+        float innerW = MathF.Max(0f, panel.W - PadX * 2f);
+        float headerY = panel.Y + PadY;
+        const float HeaderH = 22f;
+        ui.Icon(IconId.Sparkle, new Rect(innerX, headerY + 3.5f, 15f, 15f), SpicaKgTheme.Accent);
+        ui.TextFit("曲风盲盒", new Rect(innerX + 21f, headerY, MathF.Max(0f, innerW - 100f), HeaderH),
+            Txt(tok.BodyStrong.Color, 15f, bold: true, letterSpacing: 0.1f));
+
+        float rerollW = MathF.Max(66f, ui.MeasureText("换一盒", SpicaKgTheme.ScaleFor(11.5f)) + 12f + 4f + 16f);
+        var reroll = new Rect(panel.Right - PadX - rerollW, headerY - 2f, rerollW, 26f);
+        var rerollSt = ui.Action(DiscoverBlindRerollId, reroll, focusRadius: 13f);
+        if (rerollSt.HoverT > 0.01f)
+            ui.Box(reroll, Fill(tok.Nav.HoverBackground.MultiplyAlpha(rerollSt.HoverT), 13f));
+        Color rerollInk = Color.Lerp(tok.Nav.SectionText, tok.Table.RowText, rerollSt.HoverT);
+        float rerollTextW = ui.MeasureText("换一盒", SpicaKgTheme.ScaleFor(11.5f));
+        float rerollContentW = 12f + 4f + rerollTextW;
+        float rerollX = reroll.X + (reroll.W - rerollContentW) * 0.5f;
+        ui.Icon(IconId.Repeat, new Rect(rerollX, reroll.CenterY - 6f, 12f, 12f), rerollInk);
+        ui.Text("换一盒", new Rect(rerollX + 16f, reroll.Y, rerollTextW + 1f, reroll.H),
+            Txt(rerollInk, 11.5f));
+        if (Pressed(rerollSt) && boxes.Length > 1)
         {
-            var fill = light
-                ? Color.Lerp(new Color(0, 0, 0, 9), new Color(0, 0, 0, 20), st.HoverT)
-                : Color.Lerp(Color.White.WithAlpha(0.055f), Color.White.WithAlpha(0.125f), st.HoverT);
-            var rim = light
-                ? Color.Lerp(new Color(0, 0, 0, 26), new Color(0, 0, 0, 51), st.HoverT)
-                : Color.Lerp(Color.White.WithAlpha(0.12f), Color.White.WithAlpha(0.22f), st.HoverT);
-            ui.Box(r, Outline(fill, rim, r.H * 0.5f));
-            var ink = Color.Lerp(tok.Nav.ItemText, tok.Table.RowText, st.HoverT);
-            ui.Icon(icon, r.Center(16f, 16f), enabled ? ink : ink.WithAlpha(0.32f));
+            s.DiscoverBlindBoxIndex = (boxIndex + 1) % boxes.Length;
+            s.DiscoverBlindTagIndex = 0;
+            return;
         }
-        return enabled && (st.Clicked || st.Activated);
+
+        float tagsY = headerY + HeaderH + 10f;
+        const float TagH = 25f;
+        const float TagGap = 6f;
+        float tagX = innerX;
+        float tagY = tagsY;
+        float tagScale = SpicaKgTheme.ScaleFor(11.5f);
+        for (int i = 0; i < tags.Length; i++)
+        {
+            var label = BlindTagLabel(tags[i].Name);
+            float tw = ui.MeasureText(label, tagScale) + 20f;
+            if (tagX + tw > innerX + innerW && tagX > innerX)
+            {
+                tagX = innerX;
+                tagY += TagH + TagGap;
+            }
+            var tr = new Rect(tagX, tagY, tw, TagH);
+            var st = ui.Action(DiscoverIdBase + 110 + i, tr, focusRadius: 12.5f);
+            bool on = i == tagIndex;
+            if (on)
+            {
+                ui.Box(tr, Outline(SpicaKgTheme.Soft, SpicaKgTheme.Accent.WithAlpha(0.45f), 12.5f));
+            }
+            else if (st.HoverT > 0.01f)
+            {
+                ui.Box(tr, Fill(tok.Nav.HoverBackground.MultiplyAlpha(st.HoverT), 12.5f));
+            }
+            else
+            {
+                ui.Box(tr, Outline(Color.Transparent, tok.Card.Border, 12.5f));
+            }
+            Color tagInk = on ? SpicaKgTheme.Accent : Color.Lerp(tok.Table.SecondaryText, tok.Table.RowText, st.HoverT);
+            ui.Text(label, tr, Txt(tagInk, 11.5f, bold: on, alignX: 0.5f));
+            if (Pressed(st) && !on) s.DiscoverBlindTagIndex = i;
+            tagX += tw + TagGap;
+        }
+        float tagsBottom = tagY + TagH;
+
+        const float BtnH = 30f;
+        float btnY = panel.Bottom - PadY - BtnH;
+        float dividerY = btnY - 10f;
+        ui.Hairline(innerX, dividerY, innerW, vertical: false, tok.Divider);
+
+        float listX = panel.X + 12f;
+        float listW = MathF.Max(0f, panel.W - 24f);
+        float listTop = tagsBottom + 10f;
+        float listBottom = dividerY - 8f;
+        int cols = compact ? 2 : 1;
+        const float RowH = 38f;
+        const float ColGap = 16f;
+        const float RowGap = 1f;
+        int rows = (tags.Length + cols - 1) / cols;
+        float listH = rows * RowH + Math.Max(0, rows - 1) * RowGap;
+        float firstY = listTop + MathF.Max(0f, (listBottom - listTop - listH) * 0.5f);
+        float colW = (listW - (cols - 1) * ColGap) / cols;
+        int shown = Math.Min(4, tags.Length);
+        for (int k = 0; k < shown; k++)
+        {
+            int track = k < tracks.Length ? tracks[k] : -1;
+            if ((uint)track >= (uint)s.SongCount) continue;
+            int c = cols == 2 ? k % 2 : 0;
+            int r = cols == 2 ? k / 2 : k;
+            var row = new Rect(listX + c * (colW + ColGap), firstY + r * (RowH + RowGap), colW, RowH);
+            if (!ui.IsVisible(row)) continue;
+            DrawDiscoverBlindRow(ref ui, row, k, tracks, track, s[track], tag.Name, s, tok, light);
+        }
+
+        var btnRect = new Rect(innerX, btnY, innerW, BtnH);
+        var playSt = ui.Action(DiscoverBlindPlayId, btnRect, focusRadius: 15f);
+        using (ui.PushTransform(btnRect, 1f - 0.025f * playSt.PressT))
+        {
+            Color fill = Color.Lerp(SpicaKgTheme.Soft, SpicaKgTheme.Accent, playSt.HoverT);
+            Color border = Color.Lerp(SpicaKgTheme.Accent.WithAlpha(0.45f), Color.Transparent, playSt.HoverT);
+            ui.Box(btnRect, Outline(fill, border, 15f));
+            Color btnInk = Color.Lerp(SpicaKgTheme.Accent, Color.White, playSt.HoverT);
+            float labelScale = SpicaKgTheme.ScaleFor(11.5f);
+            float tw = ui.MeasureText("播放该曲风", labelScale);
+            float total = 11f + 4f + tw;
+            float bx = btnRect.X + (btnRect.W - total) * 0.5f;
+            ui.Icon(IconId.Play, new Rect(bx, btnRect.CenterY - 5.5f, 11f, 11f), btnInk);
+            ui.Text("播放该曲风", new Rect(bx + 15f, btnRect.Y, tw + 1f, btnRect.H), Txt(btnInk, 11.5f, bold: true));
+        }
+        if (Pressed(playSt))
+        {
+            if (tracks.Length > 0) _store.PlayAll(tracks, "盲盒 · " + tag.Name);
+            else ui.Notice("没有可播放的歌曲");
+        }
     }
 
-
-    private void DrawDiscoverShelf(ref Ui ui, in Rect shelf, Playlist[] pls)
+    private static ReadOnlySpan<char> BlindTagLabel(string name)
     {
-        float maxOffset = DiscoverShelfMaxOffset(pls.Length, shelf.W);
-        _discoverShelfTarget = Math.Clamp(_discoverShelfTarget, 0f, maxOffset);
+        int at = name.IndexOf(" · ", StringComparison.Ordinal);
+        return at > 0 ? name.AsSpan(0, at) : name.AsSpan();
+    }
 
+    private void DrawDiscoverBlindRow(ref Ui ui, in Rect row, int index, int[] tracks, int track, Song song,
+        string tagName, PlayerState s, ThemeTokens tok, bool light)
+    {
+        int rowId = Interaction.Mix(DiscoverIdBase + 130, index);
+        var rowSt = ui.Action(rowId, row, focusRadius: 9f);
+        bool active = track == s.Playing;
+        if (active) ui.Box(row, Fill(SpicaKgTheme.Soft, 9f));
+        else if (rowSt.HoverT > 0.01f)
+            ui.Box(row, Fill(tok.Nav.HoverBackground.MultiplyAlpha(rowSt.HoverT), 9f));
+
+        float x = row.X + 7f;
+        float right = row.Right - 7f;
+        float cy = row.CenterY;
+        var thumbRect = new Rect(x, cy - 14f, 28f, 28f);
+        float addX = right - 24f;
+        float likeX = addX - 6f - 24f;
+        float durX = likeX - 6f - 34f;
+        float infoX = thumbRect.Right + 6f;
+        float infoW = MathF.Max(0f, durX - 6f - infoX);
+
+        float reveal = active ? 1f : rowSt.HoverT;
+        using (ui.PriorityOver(rowId))
+        {
+            var coverSt = ui.Action(Interaction.Mix(rowId, 3), thumbRect, focusRadius: 7f, drawFocusRing: false);
+            DrawDiscoverThumb(ref ui, thumbRect, song.Cover, 7f, MathF.Max(reveal, coverSt.HoverT), active, s.IsPlaying, 13f);
+            Color titleInk = active ? tok.Nav.ActiveIndicator : tok.Table.RowText;
+            ui.TextFit(Kit.SingleLine(song.Title), new Rect(infoX, row.Y + 3f, infoW, 17f), Txt(titleInk, 12.5f, bold: true));
+            ui.TextFit(Kit.SingleLine(song.Artist), new Rect(infoX, row.Y + 20f, infoW, 15f), Txt(tok.Table.SecondaryText, 11f));
+            ui.TextTime(song.Duration, new Rect(durX, row.Y, 34f, row.H),
+                Txt(tok.Nav.SectionText, 10.5f, alignX: 1f));
+
+            bool liked = s.IsLiked(track);
+            var likeSt = DrawDiscoverRowAction(ref ui, Interaction.Mix(rowId, 1),
+                new Rect(likeX, cy - 13f, 26f, 26f), liked ? IconId.LikeFilled : IconId.Like, liked, reveal, 14f,
+                liked ? SpicaKgTheme.Like : tok.Nav.SectionText, liked ? SpicaKgTheme.Like : tok.Table.RowText,
+                SpicaKgTheme.Surface3);
+            var addSt = DrawDiscoverRowAction(ref ui, Interaction.Mix(rowId, 2),
+                new Rect(addX, cy - 13f, 26f, 26f), IconId.QueueAdd, false, reveal, 14f,
+                tok.Nav.SectionText, tok.Table.RowText, SpicaKgTheme.Surface3);
+
+            if (Pressed(coverSt) || Pressed(rowSt))
+            {
+                if (active) _store.TogglePlay();
+                else PlayDiscoverTrack(tracks, index, "盲盒 · " + tagName);
+            }
+            else if (Pressed(likeSt)) _store.ToggleLike(track);
+            else if (Pressed(addSt)) _store.AddToQueue(track);
+        }
+    }
+
+    private void DrawDiscoverNewSongs(ref Ui ui, PlayerState s, bool compact, bool wide, ThemeTokens tok, bool light)
+    {
+        var groups = s.DiscoverNewSongs;
+        ui.Line(26f);
+        Rect head = ui.Line(28f);
+        float titleW = ui.MeasureText("新歌速递", SpicaKgTheme.ScaleFor(17f), 0.1f, bold: true) + 1f;
+        ui.Text("新歌速递", head.Take(titleW, head.H), Txt(tok.BodyStrong.Color, 17f, bold: true, letterSpacing: 0.1f));
+
+        int tab = Math.Clamp(s.DiscoverNewSongTab, 0, groups.Length - 1);
+        s.DiscoverNewSongTab = tab;
+        float playW = ui.MeasureText("播放全部", SpicaKgTheme.ScaleFor(12f)) + 4f + 12f + 16f;
+        var playRect = new Rect(head.Right - playW, head.CenterY - 13f, playW, 26f);
+        float tabsRight = playRect.X - 8f;
+        float tx = head.X + titleW + 14f;
+        float tabScale = SpicaKgTheme.ScaleFor(12f);
+        for (int i = 0; i < groups.Length; i++)
+        {
+            float tw = ui.MeasureText(groups[i].Label, tabScale) + 20f;
+            if (tx + tw > tabsRight) break;
+            var tr = new Rect(tx, head.CenterY - 13f, tw, 26f);
+            var st = ui.Action(DiscoverIdBase + 150 + i, tr, focusRadius: 13f);
+            bool on = i == tab;
+            if (on) ui.Box(tr, Outline(tok.Card.Background, tok.Card.Border, 13f));
+            else if (st.HoverT > 0.01f)
+                ui.Box(tr, Fill(tok.Nav.HoverBackground.MultiplyAlpha(st.HoverT), 13f));
+            Color ink = on ? tok.Table.RowText : Color.Lerp(tok.Table.SecondaryText, tok.Table.RowText, st.HoverT);
+            ui.Text(groups[i].Label, tr, Txt(ink, 12f, bold: on, alignX: 0.5f));
+            if (Pressed(st) && !on)
+            {
+                s.DiscoverNewSongTab = i;
+                tab = i;
+            }
+            tx += tw + 2f;
+        }
+        var currentTracks = s.DiscoverNewSongTracksAt(tab);
+        if (DrawDiscoverInlineAction(ref ui, DiscoverNewSongPlayAllId, playRect, "播放全部", IconId.Play, 12f, tok))
+        {
+            if (currentTracks.Length > 0) _store.PlayAll(currentTracks, "新歌速递");
+            else ui.Notice("没有可播放的歌曲");
+        }
+        ui.Line(8f);
+
+        var current = groups[tab];
+        int cols = wide ? 3 : 2;
+        int rows = (current.Songs.Length + cols - 1) / cols;
+        const float RowH = 54f;
+        const float ColGap = 8f;
+        const float RowGap = 2f;
+        Rect grid = ui.Line(rows * RowH + Math.Max(0, rows - 1) * RowGap);
+        float cellW = (grid.W - ColGap * (cols - 1)) / cols;
+        for (int index = 0; index < current.Songs.Length; index++)
+        {
+            int track = index < currentTracks.Length ? currentTracks[index] : -1;
+            if ((uint)track >= (uint)s.SongCount) continue;
+            int c = index % cols;
+            int r = index / cols;
+            var row = new Rect(grid.X + c * (cellW + ColGap), grid.Y + r * (RowH + RowGap), cellW, RowH);
+            if (!ui.IsVisible(row)) continue;
+            DrawDiscoverNewSongRow(ref ui, row, currentTracks, index, track, s[track], current.Label, s, tok);
+        }
+    }
+
+    private void DrawDiscoverNewSongRow(ref Ui ui, in Rect row, int[] tracks, int index, int track, Song song,
+        string source, PlayerState s, ThemeTokens tok)
+    {
+        int rowId = Interaction.Mix(DiscoverIdBase + 160, index);
+        var rowSt = ui.Action(rowId, row, focusRadius: 12f);
+        bool active = track == s.Playing;
+        if (active) ui.Box(row, Grad(SpicaKgTheme.Soft, SpicaKgTheme.SoftClear, 12f));
+        else if (rowSt.HoverT > 0.01f)
+            ui.Box(row, Fill(tok.Nav.HoverBackground.MultiplyAlpha(rowSt.HoverT), 12f));
+
+        float x = row.X + 8f;
+        float right = row.Right - 8f;
+        float cy = row.CenterY;
+        var coverRect = new Rect(x, cy - 19f, 38f, 38f);
+        float addX = right - 26f;
+        float likeX = addX - 10f - 26f;
+        float durX = likeX - 10f - 42f;
+        float infoX = coverRect.Right + 10f;
+        float infoW = MathF.Max(0f, durX - 10f - infoX);
+
+        float reveal = active ? 1f : rowSt.HoverT;
+        using (ui.PriorityOver(rowId))
+        {
+            var coverSt = ui.Action(Interaction.Mix(rowId, 3), coverRect, focusRadius: 9f, drawFocusRing: false);
+            DrawDiscoverThumb(ref ui, coverRect, song.Cover, 9f, MathF.Max(reveal, coverSt.HoverT), active, s.IsPlaying, 14f);
+            Color titleInk = active ? tok.Nav.ActiveIndicator : tok.Table.RowText;
+            ui.TextFit(Kit.SingleLine(song.Title), new Rect(infoX, row.Y + 8f, infoW, 18f), Txt(titleInk, 13f, bold: true));
+            string artistText = Kit.SingleLine(song.Artist);
+            string albumText = Kit.SingleLine(song.Album);
+            var sub = new TextBuffer(ui.Context, artistText.Length + albumText.Length + 8);
+            sub.Append(artistText);
+            if (albumText.Length > 0)
+            {
+                sub.Append(" · ");
+                sub.Append(albumText);
+            }
+            ui.TextFit(sub.Text, new Rect(infoX, row.Y + 27f, infoW, 16f), Txt(tok.Table.SecondaryText, 11.5f));
+            ui.TextTime(song.Duration, new Rect(durX, row.Y, 42f, row.H),
+                Txt(tok.Nav.SectionText, 11f, alignX: 1f));
+
+            bool liked = s.IsLiked(track);
+            var likeSt = DrawDiscoverRowAction(ref ui, Interaction.Mix(rowId, 1),
+                new Rect(likeX, cy - 13f, 26f, 26f), liked ? IconId.LikeFilled : IconId.Like, liked, reveal, 14f,
+                liked ? SpicaKgTheme.Like : tok.Nav.SectionText, liked ? SpicaKgTheme.Like : tok.Table.RowText,
+                SpicaKgTheme.Surface3);
+            var addSt = DrawDiscoverRowAction(ref ui, Interaction.Mix(rowId, 2),
+                new Rect(addX, cy - 13f, 26f, 26f), IconId.QueueAdd, false, reveal, 14f,
+                tok.Nav.SectionText, tok.Table.RowText, SpicaKgTheme.Surface3);
+
+            if (Pressed(coverSt) || Pressed(rowSt))
+            {
+                if (active) _store.TogglePlay();
+                else PlayDiscoverTrack(tracks, index, source);
+            }
+            else if (Pressed(likeSt)) _store.ToggleLike(track);
+            else if (Pressed(addSt)) _store.AddToQueue(track);
+        }
+    }
+
+    private void DrawDiscoverAlbums(ref Ui ui, PlayerState s, ThemeTokens tok, bool light)
+    {
+        var albums = s.DiscoverAlbums;
+        ui.Line(26f);
+        Rect head = ui.Line(28f);
+        float titleW = ui.MeasureText("新碟上架", SpicaKgTheme.ScaleFor(17f), 0.1f, bold: true) + 1f;
+        ui.Text("新碟上架", head.Take(titleW, head.H), Txt(tok.BodyStrong.Color, 17f, bold: true, letterSpacing: 0.1f));
+
+        int cols = DiscoverShelfColumns(ui.Context.SizeClass);
+        const float Gap = 16f;
+        float cardW = MathF.Max(80f, (head.W - Gap * (cols - 1)) / cols);
+        float maxOffset = MathF.Max(0f, albums.Length * (cardW + Gap) - Gap - head.W);
+        _discoverAlbumShelfTarget = Math.Clamp(_discoverAlbumShelfTarget, 0f, maxOffset);
+        float step = cols * (cardW + Gap);
+        var next = new Rect(head.Right - 26f, head.CenterY - 13f, 26f, 26f);
+        var prev = new Rect(next.X - 4f - 26f, head.CenterY - 13f, 26f, 26f);
+        if (DrawDiscoverShelfArrow(ref ui, DiscoverAlbumPrevId, prev, IconId.ChevronLeft,
+                _discoverAlbumShelfTarget > 0.5f))
+            _discoverAlbumShelfTarget = MathF.Max(0f, _discoverAlbumShelfTarget - step);
+        if (DrawDiscoverShelfArrow(ref ui, DiscoverAlbumNextId, next, IconId.ChevronRight,
+                _discoverAlbumShelfTarget < maxOffset - 0.5f))
+            _discoverAlbumShelfTarget = MathF.Min(maxOffset, _discoverAlbumShelfTarget + step);
+        _discoverAlbumShelfTarget = MathF.Min(_discoverAlbumShelfTarget, maxOffset);
+        ui.Line(8f);
+
+        float coverSize = cardW;
+        const float TextH = 44f;
+        Rect shelf = ui.Line(coverSize + TextH + 2f);
         if (!ui.Context.MeasureOnly && ui.Hit(shelf))
         {
             float wheel = ui.Context.Input.WheelPixelsX;
             if (MathF.Abs(wheel) > 0.01f)
-                _discoverShelfTarget = Math.Clamp(_discoverShelfTarget + wheel, 0f, maxOffset);
+                _discoverAlbumShelfTarget = Math.Clamp(_discoverAlbumShelfTarget + wheel, 0f, maxOffset);
         }
-
-        float offset = ui.AnimValue(AnimIdBase + 450, _discoverShelfTarget, 0.10f);
-        offset = Math.Clamp(offset, 0f, maxOffset);
-
+        float offset = Math.Clamp(ui.AnimValue(AnimIdBase + 450, _discoverAlbumShelfTarget, 0.10f), 0f, maxOffset);
         using (ui.Clip(shelf))
         {
-            float cardY = shelf.Y + 4f;
-            var style = new PlaylistCard.CardStyle(8f, DiscoverShelfCover, 10f, 9f,
-                ShowPlays: true, ShowTags: false, ShowSongCount: false, ShowQuickPlay: true, HoverLift: -2f);
-            for (int i = 0; i < pls.Length; i++)
+            for (int i = 0; i < albums.Length; i++)
             {
-                float cardX = shelf.X + i * (DiscoverShelfCardW + DiscoverShelfGap) - offset;
-                if (cardX + DiscoverShelfCardW < shelf.X || cardX > shelf.Right) continue;
-                PlaylistCard.DrawCard(ref ui, _ctx, _state, pls[i],
-                    new Rect(cardX, cardY, DiscoverShelfCardW, DiscoverShelfCardH),
-                    DiscoverIdBase + 100 + i, DiscoverIdBase + 200 + i, style);
+                float x = shelf.X + i * (cardW + Gap) - offset;
+                if (x + cardW < shelf.X - 8f || x > shelf.Right + 8f) continue;
+                var card = new Rect(x, shelf.Y, cardW, coverSize + TextH);
+                if (!ui.IsVisible(card)) continue;
+                var album = albums[i];
+                var st = ui.Action(DiscoverIdBase + 200 + i, card, focusRadius: 14f);
+                float hover = st.HoverT;
+                var coverRect = new Rect(x, shelf.Y + 1f, coverSize, coverSize);
+                ui.Shadow(coverRect, 12f, tok.Card.Shadow.MultiplyAlpha(0.55f + 0.35f * hover));
+                if (album.Cover.Length > 0 && _ctx.Cover(album.Cover, CoverRole.Card) is { } img)
+                {
+                    ui.Image(img, coverRect);
+                }
+                else
+                {
+                    ui.Box(coverRect, Fill(SpicaKgTheme.Surface2, 12f));
+                    ui.Icon(IconId.Music, coverRect.Center(32f, 32f), tok.Nav.SectionText);
+                }
+                ui.TextFit(Kit.SingleLine(album.Name), new Rect(x + 1f, coverRect.Bottom + 9f, MathF.Max(0f, cardW - 2f), 18f),
+                    Txt(Color.Lerp(tok.Table.RowText, SpicaKgTheme.Accent, hover), 13f, bold: true));
+                string artistText = Kit.SingleLine(album.Artist);
+                var sub = new TextBuffer(ui.Context, artistText.Length + 16);
+                sub.Append(artistText);
+                if (album.PublishDate.Length >= 7)
+                {
+                    sub.Append(" · ");
+                    sub.Append(album.PublishDate.AsSpan(0, 7));
+                }
+                else if (album.PublishDate.Length > 0)
+                {
+                    sub.Append(" · ");
+                    sub.Append(album.PublishDate);
+                }
+                ui.TextFit(sub.Text, new Rect(x + 1f, coverRect.Bottom + 28f, MathF.Max(0f, cardW - 2f), 16f),
+                    Txt(tok.Table.SecondaryText, 11.5f));
+                if (Pressed(st)) _store.OpenAlbum(album.Id);
             }
         }
     }
 
-
-    private void DrawDiscoverRankCard(ref Ui ui, in Rect card, Rank rank, int j)
+    private void DrawDiscoverPlaylists(ref Ui ui, PlayerState s, ThemeTokens tok, bool light)
     {
-        var s = _state;
+        string selectedTag = s.DiscoverPlaylistTag;
+        int selected = Array.IndexOf(DiscoverPlaylistTagValues, selectedTag);
+        if (selected < 0)
+        {
+            selected = 0;
+            selectedTag = "";
+            s.DiscoverPlaylistTag = "";
+        }
+        _discoverVisiblePlaylists.Clear();
+        string filter = DiscoverPlaylistTagValues[selected];
+        for (int i = 0; i < s.Playlists.Length; i++)
+        {
+            var p = s.Playlists[i];
+            if (filter.Length > 0 && Array.IndexOf(p.Tags, filter) < 0) continue;
+            _discoverVisiblePlaylists.Add(p);
+        }
+        if (!string.Equals(_discoverPlaylistShelfTag, filter, StringComparison.Ordinal))
+        {
+            _discoverPlaylistShelfTag = filter;
+            _discoverPlaylistShelfTarget = 0f;
+        }
+
+        ui.Line(26f);
+        Rect head = ui.Line(28f);
+        float titleW = ui.MeasureText("推荐歌单", SpicaKgTheme.ScaleFor(17f), 0.1f, bold: true) + 1f;
+        ui.Text("推荐歌单", head.Take(titleW, head.H), Txt(tok.BodyStrong.Color, 17f, bold: true, letterSpacing: 0.1f));
+
+        int cols = DiscoverShelfColumns(ui.Context.SizeClass);
+        const float Gap = 16f;
+        float cardW = MathF.Max(80f, (head.W - Gap * (cols - 1)) / cols);
+        int count = _discoverVisiblePlaylists.Count;
+        float maxOffset = MathF.Max(0f, count * (cardW + Gap) - Gap - head.W);
+        _discoverPlaylistShelfTarget = Math.Clamp(_discoverPlaylistShelfTarget, 0f, maxOffset);
+        float step = cols * (cardW + Gap);
+        var next = new Rect(head.Right - 26f, head.CenterY - 13f, 26f, 26f);
+        var prev = new Rect(next.X - 4f - 26f, head.CenterY - 13f, 26f, 26f);
+        float moreW = MathF.Max(58f, ui.MeasureText("更多", SpicaKgTheme.ScaleFor(12f)) + 4f + 12f + 16f);
+        var more = new Rect(prev.X - 4f - moreW, head.CenterY - 13f, moreW, 26f);
+        if (DrawDiscoverInlineAction(ref ui, DiscoverPlaylistMoreId, more, "更多", IconId.ChevronRight, 12f, tok,
+                iconRight: true))
+            s.Page = Page.RecommendedPlaylists;
+        if (DrawDiscoverShelfArrow(ref ui, DiscoverPlaylistPrevId, prev, IconId.ChevronLeft,
+                _discoverPlaylistShelfTarget > 0.5f))
+            _discoverPlaylistShelfTarget = MathF.Max(0f, _discoverPlaylistShelfTarget - step);
+        if (DrawDiscoverShelfArrow(ref ui, DiscoverPlaylistNextId, next, IconId.ChevronRight,
+                _discoverPlaylistShelfTarget < maxOffset - 0.5f))
+            _discoverPlaylistShelfTarget = MathF.Min(maxOffset, _discoverPlaylistShelfTarget + step);
+        _discoverPlaylistShelfTarget = MathF.Min(_discoverPlaylistShelfTarget, maxOffset);
+
+        float tagsRight = more.X - 8f;
+        float tx = head.X + titleW + 14f;
+        float tabScale = SpicaKgTheme.ScaleFor(12f);
+        for (int i = 0; i < DiscoverPlaylistTagLabels.Length; i++)
+        {
+            float tw = ui.MeasureText(DiscoverPlaylistTagLabels[i], tabScale) + 20f;
+            if (tx + tw > tagsRight) break;
+            var tr = new Rect(tx, head.CenterY - 13f, tw, 26f);
+            var st = ui.Action(DiscoverIdBase + 170 + i, tr, focusRadius: 13f);
+            bool on = i == selected;
+            if (on) ui.Box(tr, Outline(tok.Card.Background, tok.Card.Border, 13f));
+            else if (st.HoverT > 0.01f)
+                ui.Box(tr, Fill(tok.Nav.HoverBackground.MultiplyAlpha(st.HoverT), 13f));
+            Color ink = on ? tok.Table.RowText : Color.Lerp(tok.Table.SecondaryText, tok.Table.RowText, st.HoverT);
+            ui.Text(DiscoverPlaylistTagLabels[i], tr, Txt(ink, 12f, bold: on, alignX: 0.5f));
+            if (Pressed(st) && !on) s.DiscoverPlaylistTag = DiscoverPlaylistTagValues[i];
+            tx += tw + 2f;
+        }
+        ui.Line(8f);
+
+        float coverSize = cardW;
+        const float TextH = 44f;
+        Rect shelf = ui.Line(coverSize + TextH + 2f);
+        if (!ui.Context.MeasureOnly && ui.Hit(shelf))
+        {
+            float wheel = ui.Context.Input.WheelPixelsX;
+            if (MathF.Abs(wheel) > 0.01f)
+                _discoverPlaylistShelfTarget = Math.Clamp(_discoverPlaylistShelfTarget + wheel, 0f, maxOffset);
+        }
+        if (count == 0)
+        {
+            ui.Text("暂无该标签歌单", shelf.Take(shelf.W, 44f), Txt(tok.Nav.SectionText, 13f, alignX: 0.5f));
+            return;
+        }
+        float offset = Math.Clamp(ui.AnimValue(AnimIdBase + 451, _discoverPlaylistShelfTarget, 0.10f), 0f, maxOffset);
+        using (ui.Clip(shelf))
+        {
+            for (int i = 0; i < count; i++)
+            {
+                float x = shelf.X + i * (cardW + Gap) - offset;
+                if (x + cardW < shelf.X - 8f || x > shelf.Right + 8f) continue;
+                var card = new Rect(x, shelf.Y, cardW, coverSize + TextH);
+                if (!ui.IsVisible(card)) continue;
+                var p = _discoverVisiblePlaylists[i];
+                int cardId = DiscoverIdBase + 300 + i;
+                var st = ui.Action(cardId, card, focusRadius: 15f);
+                float hover = st.HoverT;
+                var coverRect = new Rect(x, shelf.Y + 1f, coverSize, coverSize);
+                ui.Shadow(coverRect, 13f, tok.Card.Shadow.MultiplyAlpha(0.55f + 0.35f * hover));
+                string coverKey = _ctx.PlaylistCoverSource(s, p);
+                if (coverKey.Length > 0 && _ctx.Cover(coverKey, CoverRole.Card) is { } img)
+                {
+                    ui.Image(img, coverRect);
+                }
+                else
+                {
+                    PlaylistCard.DrawPlaceholder(ref ui, coverRect, p, 13f);
+                }
+
+                bool quick = false;
+                var fab = new Rect(coverRect.Right - 42f, coverRect.Bottom - 42f, 34f, 34f);
+                using (ui.PriorityOver(cardId))
+                {
+                    var fabSt = ui.Action(Interaction.Mix(cardId, 5), fab, focusRadius: 17f);
+                    float alpha = MathF.Max(hover, fabSt.HoverT);
+                    if (alpha > 0.01f)
+                    {
+                        float scale = 0.86f + 0.14f * alpha - 0.05f * fabSt.PressT + 0.06f * fabSt.HoverT;
+                        using (ui.PushTransform(fab, scale))
+                        {
+                            ui.Shadow(fab, 17f, SpicaKgTheme.Accent.WithAlpha(0.38f * alpha));
+                            ui.Box(fab, Fill(SpicaKgTheme.Accent.WithAlpha(alpha), 17f));
+                            ui.Icon(IconId.Play, fab.Center(14f, 14f), Color.White.WithAlpha(alpha));
+                        }
+                    }
+                    quick = Pressed(fabSt);
+                }
+                ui.TextFit(Kit.SingleLine(p.Name), new Rect(x + 1f, coverRect.Bottom + 9f, MathF.Max(0f, cardW - 2f), 18f),
+                    Txt(Color.Lerp(tok.Table.RowText, SpicaKgTheme.Accent, hover), 13f, bold: true));
+                string ownerText = Kit.SingleLine(p.Owner);
+                var sub = new TextBuffer(ui.Context, ownerText.Length + 24);
+                sub.Append(ownerText);
+                if (p.Plays > 0)
+                {
+                    sub.Append(" · ");
+                    sub.Append(FormatCount(p.Plays));
+                    sub.Append(" 播放");
+                }
+                ui.TextFit(sub.Text, new Rect(x + 1f, coverRect.Bottom + 28f, MathF.Max(0f, cardW - 2f), 16f),
+                    Txt(tok.Table.SecondaryText, 11.5f));
+                if (quick) _store.OpenPlaylist(p, play: true);
+                else if (Pressed(st)) _store.OpenPlaylist(p);
+            }
+        }
+    }
+
+    private static bool DrawDiscoverShelfArrow(ref Ui ui, int id, in Rect r, IconId icon, bool enabled)
+    {
         var tok = ui.Theme.ResolvedTokens;
-        int cardId = PageIdBase + 360 + j;
+        var st = ui.Action(id, r, focusable: enabled, focusRadius: r.H * 0.5f);
+        using (ui.PushTransform(r, 1f - 0.06f * st.PressT))
+        {
+            Color fill = Color.Lerp(Color.Transparent, tok.Card.Background, st.HoverT);
+            Color border = Color.Lerp(tok.Card.Border, SpicaKgTheme.LineStrong, st.HoverT);
+            ui.Box(r, Outline(fill, border, r.H * 0.5f));
+            Color ink = Color.Lerp(tok.Table.SecondaryText, tok.Table.RowText, st.HoverT);
+            ui.Icon(icon, r.Center(14f, 14f), enabled ? ink : ink.WithAlpha(0.30f));
+        }
+        return enabled && Pressed(st);
+    }
+
+    private void DrawDiscoverRanks(ref Ui ui, PlayerState s, bool compact, bool wide, ThemeTokens tok, bool light)
+    {
+        var ranks = s.Ranks;
+        ui.Line(26f);
+        Rect head = ui.Line(28f);
+        float titleW = ui.MeasureText("榜单精选", SpicaKgTheme.ScaleFor(17f), 0.1f, bold: true) + 1f;
+        ui.Text("榜单精选", head.Take(titleW, head.H), Txt(tok.BodyStrong.Color, 17f, bold: true, letterSpacing: 0.1f));
+        ui.Line(8f);
+
+        int cols = wide ? 3 : 2;
+        int rows = (ranks.Length + cols - 1) / cols;
+        const float CardH = 116f;
+        const float Gap = 12f;
+        Rect grid = ui.Line(rows * CardH + Math.Max(0, rows - 1) * Gap);
+        float cellW = (grid.W - Gap * (cols - 1)) / cols;
+        for (int j = 0; j < ranks.Length; j++)
+        {
+            int c = j % cols;
+            int r = j / cols;
+            var card = new Rect(grid.X + c * (cellW + Gap), grid.Y + r * (CardH + Gap), cellW, CardH);
+            if (!ui.IsVisible(card)) continue;
+            DrawDiscoverRankCard(ref ui, card, s, ranks[j], j, compact, tok, light);
+        }
+    }
+
+    private void DrawDiscoverRankCard(ref Ui ui, in Rect card, PlayerState s, Rank rank, int j, bool compact,
+        ThemeTokens tok, bool light)
+    {
+        int[] tracks = s.TracksOf(rank.SongIds);
+        int cardId = DiscoverIdBase + 400 + j;
         var cardSt = ui.Action(cardId, card, focusRadius: 16f);
         float hover = cardSt.HoverT;
-        var r = card.Offset(0f, -1.5f * hover);
-        if (hover > 0.01f) ui.Shadow(r, 16f, tok.Card.Shadow.MultiplyAlpha(hover));
-        ui.Box(r, Outline(
-            Color.Lerp(tok.Card.Background, tok.Nav.HoverBackground, 0.35f * hover),
-            Color.Lerp(tok.Card.Border, SpicaKgTheme.LineStrong, hover), 16f));
+        if (hover > 0.01f)
+            ui.Box(card, Fill(Color.Lerp(Color.Transparent, tok.Card.Background, hover), 16f));
 
-        const float Pad = 12f;
-        float coverSize = r.H - Pad * 2f;
-        var coverRect = new Rect(r.X + Pad, r.Y + Pad, coverSize, coverSize);
-        int firstTrack = rank.SongIds.Length > 0 ? s.IndexOf(rank.SongIds[0]) : -1;
-        string coverKey = firstTrack >= 0 ? s[firstTrack].Cover : "";
-        if (coverKey.Length > 0 && _ctx.Cover(coverKey, CoverRole.Card) is { } img) ui.Image(img, coverRect);
+        var coverRect = new Rect(card.X + 12f, card.CenterY - 46f, 92f, 92f);
+        int firstTrack = tracks.Length > 0 ? tracks[0] : -1;
+        string coverKey = (uint)firstTrack < (uint)s.SongCount ? s[firstTrack].Cover : "";
+        ui.Shadow(coverRect, 12f, tok.Card.Shadow.MultiplyAlpha(0.55f));
+        if (coverKey.Length > 0 && _ctx.Cover(coverKey, CoverRole.Card) is { } img)
+        {
+            ui.Image(img, coverRect);
+        }
         else
         {
-            ui.Box(coverRect, Fill(SpicaKgTheme.Surface3, 12f));
+            ui.Box(coverRect, Fill(SpicaKgTheme.Surface2, 12f));
             ui.Icon(IconId.Music, coverRect.Center(28f, 28f), tok.Nav.SectionText);
         }
 
-        float textX = coverRect.Right + Pad;
-        float textW = MathF.Max(0f, r.Right - Pad - textX);
-        float btnW = MathF.Max(42f, ui.MeasureText("播放", SpicaKgTheme.ScaleFor(11f), 0f, bold: true) + 18f);
-        var playRect = new Rect(r.Right - Pad - btnW, r.Y + Pad, btnW, 24f);
-        ui.TextFit(rank.Name, new Rect(textX, r.Y + Pad, MathF.Max(30f, playRect.X - 8f - textX), 22f),
-            Txt(tok.BodyStrong.Color, 14f, bold: true, letterSpacing: 0.1f));
+        float bodyX = coverRect.Right + 14f;
+        float right = card.Right - 12f;
+        float bodyW = MathF.Max(0f, right - bodyX);
+        float topY = coverRect.Y;
+        var playRect = new Rect(right - 24f, topY, 24f, 24f);
+        float titleScale = SpicaKgTheme.ScaleFor(15f);
+        string rankName = Kit.SingleLine(rank.Name);
+        string rankSub = Kit.SingleLine(rank.Subtitle);
+        float nameW = MathF.Min(ui.MeasureText(rankName, titleScale) + 2f, MathF.Max(30f, bodyW - 28f));
+        ui.TextFit(rankName, new Rect(bodyX, topY, nameW, 22f),
+            Txt(tok.BodyStrong.Color, 15f, bold: true, letterSpacing: 0.1f));
+        float subX = bodyX + nameW + 6f;
+        float subW = MathF.Max(0f, playRect.X - 8f - subX);
+        if (subW > 18f)
+            ui.TextFit(rankSub, new Rect(subX, topY + 1f, subW, 22f), Txt(tok.Nav.SectionText, 11.5f));
 
+        bool childClicked = false;
         using (ui.PriorityOver(cardId))
         {
-            var playSt = ui.Action(PageIdBase + 380 + j, playRect, focusRadius: 12f);
-            ui.Box(playRect, Outline(
-                Color.Lerp(SpicaKgTheme.Surface2, SpicaKgTheme.Surface3, playSt.HoverT), tok.Chip.Border, 12f));
-            ui.Text("播放", playRect, Txt(Color.Lerp(tok.Chip.Text, tok.Table.RowText, playSt.HoverT), 11f, bold: true, alignX: 0.5f));
-            if (Pressed(playSt)) _store.PlayAll(s.TracksOf(rank.SongIds), rank.Name);
+            var playSt = ui.Action(DiscoverIdBase + 430 + j, playRect, focusRadius: 12f);
+            if (playSt.HoverT > 0.01f)
+                ui.Box(playRect, Fill(SpicaKgTheme.Accent.WithAlpha(playSt.HoverT), 12f));
+            else
+                ui.Box(playRect, Outline(Color.Transparent, tok.Card.Border, 12f));
+            Color playInk = Color.Lerp(tok.Nav.SectionText, Color.White, playSt.HoverT);
+            ui.Icon(IconId.Play, playRect.Center(11f, 11f), playInk);
+            if (Pressed(playSt))
+            {
+                childClicked = true;
+                if (tracks.Length > 0) _store.PlayAll(tracks, rank.Name);
+                else ui.Notice("没有可播放的歌曲");
+            }
 
-            const float RowH = 17f;
-            const float RowGap = 4f;
-            float rowsY = r.Y + Pad + 26f;
-            for (int k = 0; k < rank.SongIds.Length && k < 3; k++)
+            float rowsY = topY + 26f;
+            const float RowH = 22f;
+            bool showArtist = !compact && bodyW >= 190f;
+            int shown = Math.Min(3, rank.SongIds.Length);
+            for (int k = 0; k < shown; k++)
             {
                 int track = s.IndexOf(rank.SongIds[k]);
-                if (track < 0) continue;
+                if ((uint)track >= (uint)s.SongCount) continue;
                 var song = s[track];
-                var row = new Rect(textX, rowsY + k * (RowH + RowGap), textW, RowH);
-                var rowSt = ui.Action(Interaction.Mix(PageIdBase + 300, j * 8 + k), row, focusRadius: 6f, drawFocusRing: false);
-                if (rowSt.HoverT > 0.01f)
-                    ui.Box(new Rect(row.X - 4f, row.Y, row.W + 8f, row.H),
-                        Fill(Color.Lerp(Color.Transparent, tok.Nav.HoverBackground, rowSt.HoverT), 6f));
-                ui.Text(DiscoverTrackLabels[k], new Rect(row.X, row.Y, 18f, row.H),
-                    Txt(k == 0 ? tok.Nav.ActiveIndicator : tok.Nav.SectionText, 11f, bold: true));
-                ui.TextFit(song.Title, new Rect(row.X + 20f, row.Y, MathF.Max(0f, row.W - 20f), row.H),
-                    Txt(tok.Table.SecondaryText, 12f));
-                if (Pressed(rowSt))
+                var row = new Rect(bodyX, rowsY + k * RowH, bodyW, RowH);
+                int rowId = Interaction.Mix(DiscoverIdBase + 460 + j, k);
+                var rowSt = ui.Action(rowId, row, focusRadius: 6f);
+                bool active = track == s.Playing;
+                if (active) ui.Box(row, Fill(SpicaKgTheme.Soft, 6f));
+                else if (rowSt.HoverT > 0.01f)
+                    ui.Box(row, Fill(tok.Nav.HoverBackground.MultiplyAlpha(rowSt.HoverT), 6f));
+
+                float cy = row.CenterY;
+                float idxFade = active ? 1f : rowSt.HoverT;
+                float addX = row.Right - 22f;
+                float likeX = addX - 5f - 22f;
+                float artistW = showArtist ? MathF.Min(72f, MathF.Max(36f, row.W * 0.24f)) : 0f;
+                float artistX = likeX - 5f - artistW;
+                float titleX = row.X + 22f;
+                float titleW = MathF.Max(0f, artistX - 5f - titleX);
+
+                float numberAlpha = 1f - Math.Clamp(idxFade, 0f, 1f);
+                if (numberAlpha > 0.01f)
                 {
-                    int[] rankTracks = s.TracksOf(rank.SongIds);
-                    int at = Array.IndexOf(rankTracks, track);
-                    if (at >= 0) _store.PlayFrom(rankTracks, at, rank.Name);
-                    else _store.Play(track);
+                    Color numColor = k switch
+                    {
+                        0 => SpicaKgTheme.Accent,
+                        1 => SpicaKgTheme.Cyan,
+                        2 => SpicaKgTheme.Gold,
+                        _ => tok.Nav.SectionText,
+                    };
+                    ui.Text(Kit.TwoDigitLabel(k + 1), new Rect(row.X, row.Y, 17f, row.H),
+                        Txt(numColor.WithAlpha(numberAlpha), 11f, bold: true, alignX: 0.5f));
+                }
+                if (idxFade > 0.01f)
+                {
+                    var icon = active && s.IsPlaying ? IconId.Pause : IconId.Play;
+                    ui.Icon(icon, new Rect(row.X, cy - 5f, 17f, 10f), SpicaKgTheme.Accent.WithAlpha(idxFade), scale: 0.72f);
+                }
+
+                ui.TextFit(Kit.SingleLine(song.Title), new Rect(titleX, row.Y, titleW, row.H),
+                    Txt(active ? SpicaKgTheme.Accent : tok.Table.RowText, 12f, bold: active));
+                if (artistW >= 36f)
+                    ui.TextFit(Kit.SingleLine(song.Artist), new Rect(artistX, row.Y, artistW, row.H), Txt(tok.Nav.SectionText, 11f));
+
+                float reveal = active ? 1f : rowSt.HoverT;
+                WidgetState likeSt = default, addSt = default;
+                using (ui.PriorityOver(rowId))
+                {
+                    bool liked = s.IsLiked(track);
+                    likeSt = DrawDiscoverRowAction(ref ui, Interaction.Mix(rowId, 1),
+                        new Rect(likeX, cy - 11f, 22f, 22f), liked ? IconId.LikeFilled : IconId.Like, liked, reveal, 12f,
+                        liked ? SpicaKgTheme.Like : tok.Nav.SectionText, liked ? SpicaKgTheme.Like : tok.Table.RowText,
+                        SpicaKgTheme.Surface3);
+                    addSt = DrawDiscoverRowAction(ref ui, Interaction.Mix(rowId, 2),
+                        new Rect(addX, cy - 11f, 22f, 22f), IconId.QueueAdd, false, reveal, 12f,
+                        tok.Nav.SectionText, tok.Table.RowText, SpicaKgTheme.Surface3);
+                }
+
+                if (Pressed(likeSt))
+                {
+                    childClicked = true;
+                    _store.ToggleLike(track);
+                }
+                else if (Pressed(addSt))
+                {
+                    childClicked = true;
+                    _store.AddToQueue(track);
+                }
+                else if (Pressed(rowSt))
+                {
+                    childClicked = true;
+                    int at = Array.IndexOf(tracks, track);
+                    if (active) _store.TogglePlay();
+                    else if (at >= 0) _store.PlayFrom(tracks, at, rank.Name);
                 }
             }
         }
-        if (Pressed(cardSt)) _store.PlayAll(s.TracksOf(rank.SongIds), rank.Name);
+        if (!childClicked && Pressed(cardSt)) s.OpenDiscoverDetail(rank.Name, tracks);
     }
+
+    private void DrawDiscoverDetailContent(ref Ui ui)
+    {
+        var s = _state;
+        var tok = ui.Theme.ResolvedTokens;
+        bool light = SpicaKgTheme.IsLight;
+        bool compact = ui.Context.SizeClass == SizeClass.Compact;
+
+        Rect backLine = ui.Line(28f);
+        float backW = ui.MeasureText("返回探索发现", SpicaKgTheme.ScaleFor(12f)) + 14f + 4f + 8f + 11f;
+        var backRect = backLine.Take(backW, 28f);
+        if (DrawDiscoverBackButton(ref ui, backRect, tok))
+        {
+            s.CloseDiscoverDetail();
+            return;
+        }
+        ui.Line(14f);
+
+        Rect head = ui.Line(104f);
+        var coverRect = new Rect(head.X, head.Y, 104f, 104f);
+        int firstTrack = s.DiscoverDetailTracks.Length > 0 ? s.DiscoverDetailTracks[0] : -1;
+        string coverKey = (uint)firstTrack < (uint)s.SongCount ? s[firstTrack].Cover : "";
+        ui.Shadow(coverRect, 14f, tok.Card.Shadow.MultiplyAlpha(0.6f));
+        if (coverKey.Length > 0 && _ctx.Cover(coverKey, CoverRole.Card) is { } img)
+        {
+            ui.Image(img, coverRect);
+        }
+        else
+        {
+            ui.Box(coverRect, Fill(SpicaKgTheme.Surface2, 14f));
+            ui.Icon(IconId.Music, coverRect.Center(38f, 38f), tok.Nav.SectionText);
+        }
+
+        float metaX = coverRect.Right + 16f;
+        float metaW = MathF.Max(0f, head.Right - metaX);
+        float metaY = head.Y + 18f;
+        ui.TextFit(Kit.SingleLine(s.DiscoverDetailTitle), new Rect(metaX, metaY, metaW, 28f),
+            Txt(tok.BodyStrong.Color, 21f, bold: true, letterSpacing: 0.2f));
+        float btnW = MathF.Max(92f, ui.MeasureText("播放全部", SpicaKgTheme.ScaleFor(12f), 0f, bold: true) + 12f + 5f + 28f);
+        var playRect = new Rect(metaX, metaY + 38f, btnW, 30f);
+        var playSt = ui.Action(DiscoverDetailPlayAllId, playRect, focusRadius: 15f);
+        using (ui.PushTransform(playRect, 1f - 0.025f * playSt.PressT))
+        {
+            ui.Box(playRect, Grad(SpicaKgTheme.Accent, SpicaKgTheme.GradTo, 15f));
+            float labelW = ui.MeasureText("播放全部", SpicaKgTheme.ScaleFor(12f), 0f, bold: true);
+            float total = 12f + 5f + labelW;
+            float bx = playRect.X + (playRect.W - total) * 0.5f;
+            ui.Icon(IconId.Play, new Rect(bx, playRect.CenterY - 6f, 12f, 12f), Color.White);
+            ui.Text("播放全部", new Rect(bx + 17f, playRect.Y, labelW + 1f, playRect.H),
+                Txt(Color.White, 12f, bold: true));
+        }
+        if (Pressed(playSt))
+        {
+            if (s.DiscoverDetailTracks.Length > 0) _store.PlayAll(s.DiscoverDetailTracks, s.DiscoverDetailTitle);
+            else ui.Notice("没有可播放的歌曲");
+        }
+        ui.Line(14f);
+
+        var tracks = s.DiscoverDetailTracks;
+        const float RowH = 52f;
+        const float RowGap = 1f;
+        if (tracks.Length == 0)
+        {
+            ui.Text("没有可播放的歌曲", ui.Line(72f), Txt(tok.Nav.SectionText, 13f, alignX: 0.5f));
+            ui.Line(16f);
+            return;
+        }
+        Rect rows = ui.Line(tracks.Length * RowH + Math.Max(0, tracks.Length - 1) * RowGap + 16f);
+        for (int i = 0; i < tracks.Length; i++)
+        {
+            int track = tracks[i];
+            if ((uint)track >= (uint)s.SongCount) continue;
+            var row = new Rect(rows.X, rows.Y + i * (RowH + RowGap), rows.W, RowH);
+            if (!ui.IsVisible(row)) continue;
+            DrawDiscoverDetailRow(ref ui, row, tracks, i, track, s[track], s.DiscoverDetailTitle, s, tok, light, compact);
+        }
+    }
+
+    private static bool DrawDiscoverBackButton(ref Ui ui, in Rect r, ThemeTokens tok)
+    {
+        var st = ui.Action(DiscoverDetailBackId, r, focusRadius: 14f);
+        Color fill = Color.Lerp(Color.Transparent, tok.Card.Background, st.HoverT);
+        Color border = Color.Lerp(tok.Card.Border, SpicaKgTheme.LineStrong, st.HoverT);
+        ui.Box(r, Outline(fill, border, 14f));
+        Color ink = Color.Lerp(tok.Table.SecondaryText, tok.Table.RowText, st.HoverT);
+        ui.Icon(IconId.ChevronLeft, new Rect(r.X + 8f, r.CenterY - 7f, 14f, 14f), ink);
+        ui.Text("返回探索发现", new Rect(r.X + 26f, r.Y, MathF.Max(0f, r.W - 34f), r.H), Txt(ink, 12f));
+        return Pressed(st);
+    }
+
+    private void DrawDiscoverDetailRow(ref Ui ui, in Rect row, int[] tracks, int index, int track, Song song,
+        string source, PlayerState s, ThemeTokens tok, bool light, bool compact)
+    {
+        int rowId = Interaction.Mix(DiscoverIdBase + 520, index);
+        var rowSt = ui.Action(rowId, row, focusRadius: 12f);
+        bool active = track == s.Playing;
+        if (active) ui.Box(row, Grad(SpicaKgTheme.Soft, SpicaKgTheme.SoftClear, 12f));
+        else if (rowSt.HoverT > 0.01f)
+            ui.Box(row, Fill(tok.Nav.HoverBackground.MultiplyAlpha(rowSt.HoverT), 12f));
+
+        float x = row.X + 10f;
+        float right = row.Right - 10f;
+        float cy = row.CenterY;
+        float idxX = x;
+        var thumbRect = new Rect(idxX + 26f + 12f, cy - 19f, 38f, 38f);
+        float addX = right - 26f;
+        float likeX = addX - 12f - 26f;
+        float durX = likeX - 12f - 44f;
+        float titleX = thumbRect.Right + 12f;
+        float albumW = compact ? Math.Clamp(row.W * 0.16f, 80f, 110f) : Math.Clamp(row.W * 0.2f, 80f, 180f);
+        float albumX = durX - 12f - albumW;
+        if (albumW > 0f && albumX - 12f - titleX < 120f)
+        {
+            albumW = 0f;
+            albumX = durX;
+        }
+        float titleW = MathF.Max(0f, albumX - 12f - titleX);
+
+        ui.Text(Kit.TwoDigitLabel(index + 1), new Rect(idxX, row.Y, 26f, row.H),
+            Txt(active ? SpicaKgTheme.Accent : tok.Nav.SectionText, 11.5f, bold: active, alignX: 0.5f));
+
+        float reveal = active ? 1f : rowSt.HoverT;
+        using (ui.PriorityOver(rowId))
+        {
+            var coverSt = ui.Action(Interaction.Mix(rowId, 3), thumbRect, focusRadius: 9f, drawFocusRing: false);
+            DrawDiscoverThumb(ref ui, thumbRect, song.Cover, 9f, MathF.Max(reveal, coverSt.HoverT), active, s.IsPlaying, 14f);
+            Color titleInk = active ? SpicaKgTheme.Accent : tok.Table.RowText;
+            ui.TextFit(Kit.SingleLine(song.Title), new Rect(titleX, row.Y + 9f, titleW, 18f), Txt(titleInk, 13f, bold: true));
+            ui.TextFit(Kit.SingleLine(song.Artist), new Rect(titleX, row.Y + 27f, titleW, 16f), Txt(tok.Table.SecondaryText, 11.5f));
+            if (albumW > 0f)
+                ui.TextFit(Kit.SingleLine(song.Album), new Rect(albumX, row.Y, albumW, row.H), Txt(tok.Table.SecondaryText, 12f));
+            ui.TextTime(song.Duration, new Rect(durX, row.Y, 44f, row.H),
+                Txt(tok.Nav.SectionText, 12f, alignX: 1f));
+
+            bool liked = s.IsLiked(track);
+            var likeSt = DrawDiscoverRowAction(ref ui, Interaction.Mix(rowId, 1),
+                new Rect(likeX, cy - 13f, 26f, 26f), liked ? IconId.LikeFilled : IconId.Like, liked, reveal, 14f,
+                liked ? SpicaKgTheme.Like : tok.Nav.SectionText, liked ? SpicaKgTheme.Like : tok.Table.RowText,
+                SpicaKgTheme.Surface3);
+            var addSt = DrawDiscoverRowAction(ref ui, Interaction.Mix(rowId, 2),
+                new Rect(addX, cy - 13f, 26f, 26f), IconId.QueueAdd, false, reveal, 14f,
+                tok.Nav.SectionText, tok.Table.RowText, SpicaKgTheme.Surface3);
+
+            if (Pressed(coverSt) || Pressed(rowSt))
+            {
+                if (active) _store.TogglePlay();
+                else PlayDiscoverTrack(tracks, index, source);
+            }
+            else if (Pressed(likeSt)) _store.ToggleLike(track);
+            else if (Pressed(addSt)) _store.AddToQueue(track);
+        }
+    }
+
+    private static WidgetState DrawDiscoverRowAction(ref Ui ui, int id, in Rect r, IconId icon, bool liked,
+        float reveal, float iconSize, in Color baseColor, in Color hotColor, in Color hoverBackground)
+    {
+        var st = ui.Action(id, r, focusRadius: r.H * 0.5f, drawFocusRing: false);
+        float visibility = liked ? 1f : MathF.Max(reveal, st.HoverT);
+        if (visibility <= 0.01f) return st;
+        if (st.HoverT > 0.01f)
+            ui.Box(r, Fill(hoverBackground.MultiplyAlpha(st.HoverT * visibility), r.H * 0.5f));
+        Color color = Color.Lerp(baseColor, hotColor, st.HoverT).WithAlpha(visibility);
+        ui.Icon(icon, r.Center(iconSize, iconSize), color);
+        return st;
+    }
+
+    private void DrawDiscoverThumb(ref Ui ui, in Rect r, string cover, float radius, float veil, bool active,
+        bool playing, float iconSize)
+    {
+        if (cover.Length > 0 && _ctx.Cover(cover, CoverRole.Thumb) is { } img)
+        {
+            ui.Image(img, r);
+        }
+        else
+        {
+            ui.Box(r, Fill(SpicaKgTheme.Surface2, radius));
+        }
+        if (veil <= 0.01f) return;
+        ui.Box(r, Fill(Color.Black.WithAlpha(0.46f * veil), radius));
+        ui.Icon(active && playing ? IconId.Pause : IconId.Play, r.Center(iconSize, iconSize),
+            Color.White.WithAlpha(veil));
+    }
+
+    private void PlayDiscoverTrack(int[] tracks, int index, string source)
+    {
+        if ((uint)index >= (uint)tracks.Length) return;
+        _store.PlayFrom(tracks, index, source);
+    }
+
 
     private void DrawHistory(ref Ui ui, in Rect c)
     {

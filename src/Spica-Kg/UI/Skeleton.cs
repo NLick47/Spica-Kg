@@ -90,81 +90,143 @@ internal static class Skeleton
         Color soft = Soft(block);
         float y = col.Y + 2f;
         Block(ref ui, col.X, y, 118f, 24f, 8f, block);
-        Block(ref ui, col.Right - 58f, y + 5f, 52f, 14f, 5f, soft);
+        Block(ref ui, col.Right - 76f, y + 2f, 76f, 22f, 11f, soft);
         y += 44f;
 
-        const float HeroH = 292f;
-        Block(ref ui, col.X, y, col.W, HeroH, 20f, block);
-        Block(ref ui, col.X + 20f, y + (HeroH - 168f) * 0.5f, 168f, 168f, 16f, soft);
-        Block(ref ui, col.X + 208f, y + 20f, MathF.Min(150f, col.W - 360f), 24f, 8f, soft);
-        Block(ref ui, col.Right - 116f, y + 18f, 96f, 30f, 15f, soft);
-        for (int i = 0; i < 4; i++)
+        const float TopH = 320f;
+        const float TopGap = 16f;
+        float rightW = Math.Clamp(col.W * 0.35f, 300f, 360f);
+        bool stacked = col.W < rightW + 380f + TopGap;
+        if (stacked)
         {
-            float ry = y + 74f + i * 42f;
-            Block(ref ui, col.X + 212f, ry + 14f, 20f, 9f, 4f, soft);
-            Block(ref ui, col.X + 242f, ry + 13f, 120f + ((i * 23) % 84), 12f, 6f, soft);
-            Block(ref ui, col.Right - 150f, ry + 14f, 90f, 9f, 4f, soft);
-            Block(ref ui, col.Right - 50f, ry + 14f, 28f, 9f, 4f, soft);
+            DrawDiscoverHeroSkeleton(ref ui, new Rect(col.X, y, col.W, TopH), block, soft);
+            y += TopH + TopGap;
+            DrawDiscoverBlindSkeleton(ref ui, new Rect(col.X, y, col.W, TopH), block, soft, twoCols: true);
+            y += TopH;
         }
-        y += HeroH + 22f;
-
-        
-        Block(ref ui, col.X, y, 72f, 14f, 5f, block);
-        Block(ref ui, col.Right - 134f, y - 3f, 40f, 20f, 5f, soft);
-        Block(ref ui, col.Right - 88f, y - 8f, 30f, 30f, 15f, soft);
-        Block(ref ui, col.Right - 52f, y - 8f, 30f, 30f, 15f, soft);
-        y += 28f;
-        const float CardW = 160f, Gap = 14f;
-        int cards = Math.Clamp((int)((col.W + Gap) / (CardW + Gap)), 1, 6);
-        for (int i = 0; i < cards; i++)
+        else
         {
-            float x = col.X + i * (CardW + Gap);
-            Block(ref ui, x, y, CardW, CardW, 16f, block);
-            Block(ref ui, x + 2f, y + CardW + 10f, CardW * (0.62f + ((i * 7) % 22) * 0.01f), 11f, 5f, block);
-            Block(ref ui, x + 2f, y + CardW + 27f, CardW * 0.42f, 9f, 4.5f, soft);
+            float heroW = col.W - rightW - TopGap;
+            DrawDiscoverHeroSkeleton(ref ui, new Rect(col.X, y, heroW, TopH), block, soft);
+            DrawDiscoverBlindSkeleton(ref ui, new Rect(col.X + heroW + TopGap, y, rightW, TopH), block, soft, twoCols: false);
+            y += TopH;
         }
-        y += CardW + 46f + 22f;
 
-        
+        y += 26f;
+        Block(ref ui, col.X, y, 76f, 18f, 6f, block);
+        float tabX = col.X + 94f;
+        for (int i = 0; i < 4 && tabX + 56f < col.Right - 90f; i++)
+        {
+            float tw = i == 3 ? 86f : 54f;
+            Block(ref ui, tabX, y - 3f, tw, 24f, 12f, i == 0 ? block : soft);
+            tabX += tw + 6f;
+        }
+        y += 34f;
+        bool wide = ui.Context.SizeClass == SizeClass.Wide;
+        int newCols = wide ? 3 : 2;
+        float colGap = 8f;
+        float rowW = (col.W - colGap * (newCols - 1)) / newCols;
+        for (int i = 0; i < 6; i++)
+        {
+            int c = i % newCols, r = i / newCols;
+            float x = col.X + c * (rowW + colGap);
+            float ry = y + r * 56f;
+            if (ry + 54f > col.Bottom + 8f) continue;
+            Block(ref ui, x, ry, rowW, 54f, 12f, soft);
+            Block(ref ui, x + 8f, ry + 8f, 38f, 38f, 9f, block);
+            Block(ref ui, x + 56f, ry + 12f, rowW * 0.56f, 12f, 6f, block);
+            Block(ref ui, x + 56f, ry + 30f, rowW * 0.72f, 9f, 4.5f, soft);
+        }
+        y += 3 * 56f + 20f;
+
+        int shelfCols = SpicaKgView.DiscoverShelfColumns(ui.Context.SizeClass);
+        float cardW = (col.W - 16f * (shelfCols - 1)) / shelfCols;
+        float shelfH = cardW + 44f;
+        for (int section = 0; section < 2; section++)
+        {
+            if (y + shelfH + 40f > col.Bottom + 24f) return;
+            Block(ref ui, col.X, y, section == 0 ? 76f : 92f, 18f, 6f, block);
+            if (section == 0)
+            {
+                Block(ref ui, col.Right - 62f, y - 4f, 26f, 26f, 13f, soft);
+                Block(ref ui, col.Right - 32f, y - 4f, 26f, 26f, 13f, soft);
+            }
+            y += 32f;
+            for (int i = 0; i < shelfCols; i++)
+            {
+                float x = col.X + i * (cardW + 16f);
+                Block(ref ui, x, y, cardW, cardW, 12f, block);
+                Block(ref ui, x + 1f, y + cardW + 9f, cardW * 0.62f, 12f, 6f, block);
+                Block(ref ui, x + 1f, y + cardW + 28f, cardW * 0.44f, 9f, 4.5f, soft);
+            }
+            y += shelfH + 26f;
+        }
+
         if (y + 40f > col.Bottom) return;
-        Block(ref ui, col.X, y, 72f, 14f, 5f, block);
-        y += 24f;
-        int cols = col.W >= 760f ? 3 : 2;
-        float cellW = (col.W - (cols - 1) * 14f) / cols;
+        Block(ref ui, col.X, y, 76f, 18f, 6f, block);
+        y += 34f;
+        int rankCols = wide ? 3 : 2;
+        float rankW = (col.W - 12f * (rankCols - 1)) / rankCols;
         for (int i = 0; i < 3; i++)
         {
-            int c = i % cols, r = i / cols;
-            float x = col.X + c * (cellW + 14f), cy = y + r * (184f + 14f);
-            if (cy + 184f > col.Bottom) continue;
-            Block(ref ui, x, cy, cellW, 184f, 18f, soft);
-            Block(ref ui, x + 14f, cy + 14f, 78f, 78f, 14f, block);
-            Block(ref ui, x + 104f, cy + 14f, MathF.Min(84f, cellW - 116f), 18f, 6f, block);
+            int c = i % rankCols, r = i / rankCols;
+            float x = col.X + c * (rankW + 12f);
+            float cy = y + r * (116f + 12f);
+            if (cy + 116f > col.Bottom + 16f) continue;
+            Block(ref ui, x + 12f, cy + 12f, 92f, 92f, 12f, block);
+            Block(ref ui, x + 118f, cy + 16f, MathF.Min(96f, rankW - 150f), 13f, 6f, block);
             for (int k = 0; k < 3; k++)
-            {
-                Block(ref ui, x + 104f, cy + 44f + k * 32f, MathF.Min(110f, cellW - 120f), 10f, 5f, soft);
-                Block(ref ui, x + 104f, cy + 57f + k * 32f, MathF.Min(72f, cellW - 130f), 8f, 4f, soft);
-            }
-        }
-        y += (3 + cols - 1) / cols * (184f + 14f) + 8f;
-
-        
-        if (y + 40f > col.Bottom) return;
-        Block(ref ui, col.X, y, 72f, 14f, 5f, block);
-        y += 24f;
-        float rankW = (col.W - (cols - 1) * 12f) / cols;
-        for (int i = 0; i < 3 && y + 96f <= col.Bottom; i++)
-        {
-            int c = i % cols, r = i / cols;
-            float x = col.X + c * (rankW + 12f), cy = y + r * 108f;
-            Block(ref ui, x, cy, rankW, 96f, 16f, soft);
-            Block(ref ui, x + 12f, cy + 12f, 72f, 72f, 12f, block);
-            Block(ref ui, x + 96f, cy + 16f, MathF.Min(96f, rankW - 108f), 12f, 6f, block);
-            for (int k = 0; k < 3; k++)
-                Block(ref ui, x + 96f, cy + 42f + k * 15f, MathF.Min(120f, rankW - 112f), 8f, 4f, soft);
+                Block(ref ui, x + 118f, cy + 42f + k * 22f, MathF.Min(130f, rankW - 154f), 9f, 4.5f, soft);
         }
     }
 
-    
+    private static void DrawDiscoverHeroSkeleton(ref Ui ui, in Rect hero, in Color block, in Color soft)
+    {
+        Block(ref ui, hero.X, hero.Y, hero.W, hero.H, 22f, block);
+        for (int i = 0; i < 4; i++)
+            Block(ref ui, hero.X + 20f + i * 58f, hero.Y + 16f, i == 0 ? 72f : 52f, 24f, 12f, soft);
+        Block(ref ui, hero.X + 20f, hero.Y + 56f, MathF.Min(160f, hero.W - 180f), 20f, 8f, soft);
+        Block(ref ui, hero.Right - 104f, hero.Y + 52f, 84f, 28f, 14f, soft);
+        float cover = MathF.Min(hero.H - 96f, 180f);
+        Block(ref ui, hero.X + 20f, hero.Y + 96f + (hero.H - 96f - 16f - cover) * 0.5f, cover, cover, 14f, soft);
+        float tx = hero.X + 40f + cover;
+        float tw = MathF.Max(0f, hero.Right - 28f - tx);
+        for (int i = 0; i < 5; i++)
+        {
+            float ry = hero.Y + 96f + i * 40f;
+            Block(ref ui, tx, ry + 6f, 28f, 28f, 7f, soft);
+            Block(ref ui, tx + 36f, ry + 12f, tw * 0.48f, 11f, 5f, soft);
+            Block(ref ui, tx + 36f, ry + 24f, tw * 0.34f, 8f, 4f, soft);
+        }
+    }
+
+    private static void DrawDiscoverBlindSkeleton(ref Ui ui, in Rect panel, in Color block, in Color soft, bool twoCols)
+    {
+        Block(ref ui, panel.X, panel.Y, panel.W, panel.H, 22f, block);
+        Block(ref ui, panel.X + 18f, panel.Y + 17f, 86f, 18f, 7f, soft);
+        float tx = panel.X + 18f;
+        for (int i = 0; i < 4; i++)
+        {
+            float tw = i == 0 ? 58f : 72f;
+            if (tx + tw > panel.Right - 16f) break;
+            Block(ref ui, tx, panel.Y + 48f, tw, 24f, 12f, i == 0 ? soft : block);
+            tx += tw + 6f;
+        }
+        int cols = twoCols ? 2 : 1;
+        float colW = (panel.W - 32f - (cols - 1) * 14f) / cols;
+        for (int i = 0; i < 4; i++)
+        {
+            int c = i % cols, r = i / cols;
+            float x = panel.X + 16f + c * (colW + 14f);
+            float ry = panel.Y + 92f + r * 40f;
+            Block(ref ui, x, ry + 5f, 28f, 28f, 7f, soft);
+            Block(ref ui, x + 36f, ry + 9f, colW * 0.55f, 11f, 5f, soft);
+            Block(ref ui, x + 36f, ry + 23f, colW * 0.38f, 8f, 4f, soft);
+        }
+        Block(ref ui, panel.X + 18f, panel.Bottom - 16f - 38f, panel.W - 36f, 1f, 0f, soft);
+        Block(ref ui, panel.X + 18f, panel.Bottom - 16f - 30f, panel.W - 36f, 30f, 15f, soft);
+    }
+
     private static void DrawRecommendedGrid(ref Ui ui, in Rect col, in Color block)
     {
         Color soft = Soft(block);

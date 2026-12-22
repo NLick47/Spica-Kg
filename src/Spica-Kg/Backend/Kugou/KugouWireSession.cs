@@ -32,6 +32,7 @@ internal sealed class WireRequest
     public readonly List<(string Key, string Value)> Params = new();
     public readonly List<(string Key, string Value)> Headers = new();
     public string? Body;
+    public string? ContentType { get; set; }
     public WireSign Sign = WireSign.Default;
     public bool ClearDefaults { get; set; }
 }
@@ -891,7 +892,13 @@ internal sealed class KugouWireSession : IDisposable
                 message.Headers.TryAddWithoutValidation("Cookie", cookie);
             }
             foreach (var (key, value) in request.Headers) message.Headers.TryAddWithoutValidation(key, value);
-            if (postBody is not null) message.Content = new ByteArrayContent(postBody);
+            if (postBody is not null)
+            {
+                var content = new ByteArrayContent(postBody);
+                if (!string.IsNullOrEmpty(request.ContentType))
+                    content.Headers.TryAddWithoutValidation("Content-Type", request.ContentType);
+                message.Content = content;
+            }
             return message;
         }
 

@@ -6,7 +6,7 @@ namespace SpicaKg.Backend.Fixture;
 
 public sealed class SnapshotData
 {
-    public const string CurrentVersion = "2";
+    public const string CurrentVersion = "3";
 
     public string Version { get; set; } = CurrentVersion;
     public string CapturedAt { get; set; } = "";
@@ -14,7 +14,7 @@ public sealed class SnapshotData
 
     public Catalog Catalog { get; set; } = new([], [], [], [], [], [], new Dictionary<string, LyricLine[]>());
     public DailyRecommend Daily { get; set; } = new("", "", []);
-    public DiscoverChannel[] Channels { get; set; } = [];
+    public DiscoverFeed Discover { get; set; } = new([], [], [], []);
     public QrLoginTicket Qr { get; set; } = new("", 0, "");
 
     

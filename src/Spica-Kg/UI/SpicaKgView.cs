@@ -70,6 +70,7 @@ internal sealed partial class SpicaKgView
 
 
     private readonly UiFrame _discoverContent;
+    private readonly UiFrame _discoverDetailContent;
     private readonly UiFrame _recommendedPlaylistsContent;
     private readonly UiFrame _fmContent;
     private readonly UiFrame _artistAlbumsContent;
@@ -151,7 +152,10 @@ internal sealed partial class SpicaKgView
     private string _fmLoadingNote = "正在为你调频…";
 
 
-    private float _discoverShelfTarget;
+    private float _discoverAlbumShelfTarget;
+    private float _discoverPlaylistShelfTarget;
+    private string _discoverPlaylistShelfTag = "\0";
+    private readonly List<Playlist> _discoverVisiblePlaylists = new();
 
 
     private bool _volumeBeside;
@@ -315,6 +319,7 @@ internal sealed partial class SpicaKgView
 
         _artist.BottomInset = 0f;
         _discoverContent = DrawDiscoverContent;
+        _discoverDetailContent = DrawDiscoverDetailContent;
         _recommendedPlaylistsContent = DrawRecommendedPlaylistsContent;
         _fmContent = DrawFmContent;
         _artistAlbumsContent = DrawArtistAlbumsContent;
@@ -398,6 +403,7 @@ internal sealed partial class SpicaKgView
     {
         _state = player;
         if (!_store.IsSignedIn && player.Page == Page.Fm) player.Page = Page.Daily;
+        if (player.Page != Page.Discover && player.DiscoverDetailOpen) player.CloseDiscoverDetail();
         if (ui.Context.Input.FocusLost) CommitAllScrubs();
         TrackNavigation();
         HandleKeys(ref ui);
@@ -552,6 +558,7 @@ internal sealed partial class SpicaKgView
         {
             if (_overlay != Overlay.None) CloseOverlay();
             else if (_state.Page == Page.Now) CloseDetail(ref ui);
+            else if (_state.Page == Page.Discover && _state.DiscoverDetailOpen) _state.CloseDiscoverDetail();
             else ctx.FocusedId = 0;
         }
 
@@ -565,8 +572,9 @@ internal sealed partial class SpicaKgView
             int step = input.RightPressedKey ? 1 : -1;
             if (_state.Page == Page.Discover)
             {
-                int n = _state.Channels.Length;
-                if (n > 0) _state.DiscoverChannel = (_state.DiscoverChannel + step + n) % n;
+                int n = _state.DiscoverCards.Length;
+                if (n > 0 && !_state.DiscoverDetailOpen)
+                    _state.DiscoverCardIndex = (_state.DiscoverCardIndex + step + n) % n;
             }
             else _store.SeekBy(step * 5f);
         }
@@ -940,13 +948,18 @@ internal sealed partial class SpicaKgView
         for (int dir = -1; dir <= 1; dir += 2)
         {
             var b = dir < 0 ? back : fwd;
-            bool can = dir < 0 ? _navIndex > 0 : _navIndex < _nav.Count - 1;
+            bool discoverBack = dir < 0 && s.Page == Page.Discover && s.DiscoverDetailOpen;
+            bool can = discoverBack || (dir < 0 ? _navIndex > 0 : _navIndex < _nav.Count - 1);
             var st = ui.Action(TopBarIdBase + 30 + dir, b, focusRadius: 16f);
             if (can && st.HoverT > 0.01f)
                 ui.Box(b, Fill(Color.Lerp(Color.Transparent, tok.Nav.HoverBackground, st.HoverT), 16f));
             ui.Icon(dir < 0 ? IconId.ChevronLeft : IconId.ChevronRight, b.Center(18f, 18f),
                 can ? tok.Nav.NormalIcon : tok.Nav.SectionText.WithAlpha(0.45f));
-            if (can && (st.Clicked || st.Activated)) Navigate(dir);
+            if (can && (st.Clicked || st.Activated))
+            {
+                if (discoverBack) s.CloseDiscoverDetail();
+                else Navigate(dir);
+            }
         }
 
 

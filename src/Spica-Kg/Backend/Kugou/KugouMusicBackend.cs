@@ -159,14 +159,21 @@ public sealed class KugouMusicBackend : IMusicBackend, ICoverCacheControl, IDisp
         (59900, "纯音乐榜", "纯音乐"),
     ];
     
-    private static readonly (int Id, string Title, string TagLabel)[] ChannelList =
+    private static readonly (int Id, string Title, string Tab)[] DiscoverCardList =
     [
-        (1, "私人专属好歌", "私人定制"),
-        (2, "经典怀旧金曲", "时光金曲"),
-        (3, "热门好歌精选", "热播精选"),
-        (4, "小众宝藏佳作", "小众宝藏"),
-        (5, "潮流尝鲜", "前沿新声"),
-        (6, "VIP 专属推荐", "VIP 甄选"),
+        (3101, "概念er新推", "概念er新推"),
+        (3005, "潮流尝鲜", "潮流尝鲜"),
+        (3004, "小众宝藏佳作", "小众宝藏"),
+        (3001, "私人专属好歌", "私人专属"),
+        (3102, "", "相似延展"),
+        (3006, "VIP 专属推荐", "无损甄选"),
+    ];
+
+    private static readonly (string Key, string Label, int RankId)[] DiscoverNewSongTabs =
+    [
+        ("all", "全部", 0),
+        ("chinese", "华语", 21608),
+        ("eu", "欧美", 28),
     ];
 
     public string Name => "酷狗概念版";
@@ -462,73 +469,299 @@ public sealed class KugouMusicBackend : IMusicBackend, ICoverCacheControl, IDisp
         return await FetchLikedSongsAsync(ct).ConfigureAwait(false);
     }
 
-    public Task<DiscoverChannel[]> GetDiscoverChannelsAsync(CancellationToken ct = default)
-        => GetDiscoverChannelsAsync(0, 0, 0, ct);
-
-    public async Task<DiscoverChannel[]> GetDiscoverChannelsAsync(int start, int count, int songsPerChannel, CancellationToken ct = default)
+    public async Task<DiscoverFeed> GetDiscoverFeedAsync(CancellationToken ct = default)
     {
         var wire = GetWire();
-        if (start < 0) start = 0;
-        int need = count > 0 ? count : Math.Max(0, ChannelList.Length - start);
-        if (need <= 0 || start >= ChannelList.Length) return [];
-        var requests = new WireRequest[ChannelList.Length];
-        lock (_stateGate)
-        {
-            for (int i = start; i < ChannelList.Length; i++) requests[i] = ChannelSpec(wire, ChannelList[i].Id);
-        }
-
-        var channels = new List<DiscoverChannel>(need);
-        int next = start;
-        while (channels.Count < need && next < ChannelList.Length)
-        {
-            int batchSize = Math.Min(need - channels.Count, ChannelList.Length - next);
-            var batch = new Task<DiscoverChannel?>[batchSize];
-            for (int i = 0; i < batchSize; i++)
-            {
-                int index = next + i;
-                batch[i] = FetchChannelAsync(wire, index, requests[index], songsPerChannel, ct);
-            }
-            next += batchSize;
-            var fetched = await Task.WhenAll(batch).ConfigureAwait(false);
-            for (int i = 0; i < fetched.Length && channels.Count < need; i++)
-                if (fetched[i] is { } channel) channels.Add(channel);
-        }
-        return channels.ToArray();
+        var cardsTask = FetchDiscoverCardsAsync(wire, ct);
+        var boxesTask = FetchDiscoverBlindBoxesAsync(wire, ct);
+        var newSongsTask = FetchDiscoverNewSongsAsync(wire, ct);
+        var albumsTask = FetchDiscoverAlbumsAsync(wire, ct);
+        await Task.WhenAll((Task)cardsTask, (Task)boxesTask, (Task)newSongsTask, (Task)albumsTask).ConfigureAwait(false);
+        var cards = await cardsTask.ConfigureAwait(false);
+        var boxes = await boxesTask.ConfigureAwait(false);
+        var newSongs = await newSongsTask.ConfigureAwait(false);
+        var albums = await albumsTask.ConfigureAwait(false);
+        if (cards.Length == 0 && boxes.Length == 0 && newSongs.Length == 0 && albums.Length == 0)
+            throw new BackendException("获取探索发现失败");
+        return new DiscoverFeed(cards, boxes, newSongs, albums);
     }
 
-    private static async Task<DiscoverChannel?> FetchChannelAsync(KugouWireSession wire, int index,
-        WireRequest request, int songsPerChannel, CancellationToken ct)
+    private static async Task<DiscoverCard[]> FetchDiscoverCardsAsync(KugouWireSession wire, CancellationToken ct)
     {
-        var (id, title, tag) = ChannelList[index];
+        string clienttime = DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture);
+        var tasks = new Task<DiscoverCard?>[DiscoverCardList.Length];
+        for (int i = 0; i < DiscoverCardList.Length; i++)
+        {
+            var spec = DiscoverCardList[i];
+            tasks[i] = FetchDiscoverCardAsync(wire, spec.Id, spec.Title, spec.Tab, 8, clienttime, ct);
+        }
+        var fetched = await Task.WhenAll(tasks).ConfigureAwait(false);
+        var cards = new List<DiscoverCard>(fetched.Length);
+        foreach (var card in fetched)
+            if (card is not null) cards.Add(card);
+        return cards.ToArray();
+    }
+
+    private static async Task<DiscoverCard?> FetchDiscoverCardAsync(KugouWireSession wire, int cardId,
+        string fallbackTitle, string tab, int pageSize, string clienttime, CancellationToken ct)
+    {
         try
         {
-            using var doc = await wire.RequestAsync(request, ct).ConfigureAwait(false);
+            using var doc = await wire.RequestAsync(
+                DiscoverCardSpec(wire, cardId, pageSize, clienttime), ct).ConfigureAwait(false);
             var root = doc.RootElement;
             if (Status(root) != 1
                 || !root.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Object
                 || !data.TryGetProperty("song_list", out var list) || list.ValueKind != JsonValueKind.Array)
             {
-                Console.Error.WriteLine($"[Kugou] channel {id} failed: {Failure(root, "获取推荐频道失败")}");
+                Console.Error.WriteLine($"[Kugou] discover card {cardId} failed: {Failure(root, "获取推荐卡片失败")}");
                 return null;
             }
-
-            var songs = new List<Song>(list.GetArrayLength());
-            foreach (var item in list.EnumerateArray())
-            {
-                if (songsPerChannel > 0 && songs.Count >= songsPerChannel) break;
-                var song = MapChannelSong(item);
-                if (song.Id.Length > 0 && song.Source.Length > 0) songs.Add(song);
-            }
-            if (songs.Count == 0) return null;
-            string description = Text(data, "rec_desc");
-            if (description.Length == 0 || string.Equals(description, title, StringComparison.Ordinal))
-                description = $"{songs[0].Title} · {songs[0].Artist}";
-            return new DiscoverChannel(id, title, tag, description, songs.ToArray());
+            var songs = CollectDiscoverSongs(list, pageSize);
+            if (songs.Length == 0) return null;
+            string apiTitle = Text(data, "card_info", "card_title");
+            string title = fallbackTitle.Length > 0 ? fallbackTitle : apiTitle;
+            if (title.Length == 0) title = "推荐";
+            return new DiscoverCard(cardId, title, tab, songs);
         }
-        catch (BackendException ex)
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
-            Console.Error.WriteLine($"[Kugou] channel {id} failed: {ex.Message}");
+            throw;
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"[Kugou] discover card {cardId} failed: {ex.Message}");
             return null;
+        }
+    }
+
+    private static async Task<DiscoverBlindBox[]> FetchDiscoverBlindBoxesAsync(KugouWireSession wire, CancellationToken ct)
+    {
+        const int Calls = 5;
+        long baseTime = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        var tasks = new Task<DiscoverBlindTag[]>[Calls];
+        for (int i = 0; i < Calls; i++)
+        {
+            string clienttime = (baseTime + i).ToString(CultureInfo.InvariantCulture);
+            tasks[i] = FetchDiscoverBlindTagCallAsync(wire, clienttime, ct);
+        }
+        var fetched = await Task.WhenAll(tasks).ConfigureAwait(false);
+        var tags = new List<DiscoverBlindTag>(8);
+        var seen = new HashSet<int>();
+        foreach (var group in fetched)
+        {
+            foreach (var tag in group)
+            {
+                if (!seen.Add(tag.Id)) continue;
+                tags.Add(tag);
+                if (tags.Count >= 8) break;
+            }
+            if (tags.Count >= 8) break;
+        }
+        if (tags.Count == 0) return [];
+        int firstCount = Math.Min(4, tags.Count);
+        var boxes = new List<DiscoverBlindBox>(2)
+        {
+            new(tags.GetRange(0, firstCount).ToArray()),
+        };
+        if (tags.Count > firstCount)
+            boxes.Add(new DiscoverBlindBox(tags.GetRange(firstCount, tags.Count - firstCount).ToArray()));
+        return boxes.ToArray();
+    }
+
+    private static async Task<DiscoverBlindTag[]> FetchDiscoverBlindTagCallAsync(KugouWireSession wire,
+        string clienttime, CancellationToken ct)
+    {
+        try
+        {
+            using var doc = await wire.RequestAsync(DiscoverBlindSpec(wire, clienttime), ct).ConfigureAwait(false);
+            var root = doc.RootElement;
+            if (Status(root) != 1
+                || !root.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Object
+                || !data.TryGetProperty("tag_list", out var tags) || tags.ValueKind != JsonValueKind.Array)
+            {
+                Console.Error.WriteLine($"[Kugou] discover blind box failed: {Failure(root, "获取曲风盲盒失败")}");
+                return [];
+            }
+            var result = new List<DiscoverBlindTag>(tags.GetArrayLength());
+            foreach (var tag in tags.EnumerateArray())
+            {
+                string name = Text(tag, "label_name");
+                if (name.Length == 0
+                    || !tag.TryGetProperty("song_list", out var list) || list.ValueKind != JsonValueKind.Array)
+                    continue;
+                var songs = CollectDiscoverSongs(list, 6);
+                if (songs.Length == 0) continue;
+                result.Add(new DiscoverBlindTag(Number(tag, "label_id"), name, songs));
+            }
+            return result.ToArray();
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"[Kugou] discover blind box failed: {ex.Message}");
+            return [];
+        }
+    }
+
+    private static async Task<DiscoverNewSongs[]> FetchDiscoverNewSongsAsync(KugouWireSession wire, CancellationToken ct)
+    {
+        var publishTasks = new Task<DiscoverNewSongs?>[DiscoverNewSongTabs.Length];
+        for (int i = 0; i < DiscoverNewSongTabs.Length; i++)
+        {
+            var tab = DiscoverNewSongTabs[i];
+            publishTasks[i] = FetchNewSongsPublishAsync(wire, tab.Key, tab.Label, tab.RankId, ct);
+        }
+        var recommendTask = FetchNewSongsRecommendAsync(wire, ct);
+        var published = await Task.WhenAll(publishTasks).ConfigureAwait(false);
+        var result = new List<DiscoverNewSongs>(4);
+        foreach (var tab in published)
+            if (tab is not null) result.Add(tab);
+        var recommend = await recommendTask.ConfigureAwait(false);
+        if (recommend is not null) result.Add(recommend);
+        return result.ToArray();
+    }
+
+    private static async Task<DiscoverNewSongs?> FetchNewSongsPublishAsync(KugouWireSession wire, string key,
+        string label, int rankId, CancellationToken ct)
+    {
+        try
+        {
+            using var doc = await wire.RequestAsync(NewSongPublishSpec(wire, rankId, 6), ct).ConfigureAwait(false);
+            var root = doc.RootElement;
+            if (Status(root) != 1 || !root.TryGetProperty("data", out var data)
+                || data.ValueKind != JsonValueKind.Array) return null;
+            var songs = new List<Song>(6);
+            foreach (var item in data.EnumerateArray())
+            {
+                var song = MapNewsongPublishSong(item);
+                if (song.Id.Length == 0 || song.Source.Length == 0) continue;
+                songs.Add(song);
+                if (songs.Count >= 6) break;
+            }
+            return songs.Count > 0 ? new DiscoverNewSongs(key, label, songs.ToArray()) : null;
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"[Kugou] discover new songs {key} failed: {ex.Message}");
+            return null;
+        }
+    }
+
+    private static async Task<DiscoverNewSongs?> FetchNewSongsRecommendAsync(KugouWireSession wire, CancellationToken ct)
+    {
+        try
+        {
+            using var doc = await wire.RequestAsync(NewsongRecommendSpec(wire, "国风,纯音乐"), ct).ConfigureAwait(false);
+            var root = doc.RootElement;
+            if (Status(root) != 1
+                || !root.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Object
+                || !data.TryGetProperty("info", out var info) || info.ValueKind != JsonValueKind.Array)
+                return null;
+            var matched = new List<Song>(6);
+            var others = new List<Song>(6);
+            foreach (var item in info.EnumerateArray())
+            {
+                var song = MapNewsongRecommendSong(item);
+                if (song.Id.Length == 0 || song.Source.Length == 0) continue;
+                bool match = IsNationalOrInstrumental(item);
+                if (match)
+                {
+                    if (matched.Count < 6) matched.Add(song);
+                }
+                else if (others.Count < 6)
+                {
+                    others.Add(song);
+                }
+                if (matched.Count >= 6) break;
+            }
+            foreach (var song in others)
+            {
+                if (matched.Count >= 6) break;
+                if (matched.Exists(x => x.Id == song.Id)) continue;
+                matched.Add(song);
+            }
+            return matched.Count > 0 ? new DiscoverNewSongs("acg", "国风 · 器乐", matched.ToArray()) : null;
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"[Kugou] discover new songs acg failed: {ex.Message}");
+            return null;
+        }
+    }
+
+    private static bool IsNationalOrInstrumental(JsonElement item)
+    {
+        if (string.Equals(Text(item, "trans_param", "language"), "纯音乐", StringComparison.Ordinal)) return true;
+        string text = Text(item, "songname") + " " + Text(item, "remark");
+        return text.Contains("国风", StringComparison.Ordinal)
+            || text.Contains("戏腔", StringComparison.Ordinal)
+            || text.Contains("古风", StringComparison.Ordinal)
+            || text.Contains("古筝", StringComparison.Ordinal)
+            || text.Contains("古琴", StringComparison.Ordinal)
+            || text.Contains("笛", StringComparison.Ordinal)
+            || text.Contains("琵琶", StringComparison.Ordinal)
+            || text.Contains("二胡", StringComparison.Ordinal)
+            || text.Contains("纯音乐", StringComparison.Ordinal)
+            || text.Contains("配乐", StringComparison.Ordinal);
+    }
+
+    private static async Task<Album[]> FetchDiscoverAlbumsAsync(KugouWireSession wire, CancellationToken ct)
+    {
+        try
+        {
+            using var doc = await wire.RequestAsync(NewAlbumSpec(wire), ct).ConfigureAwait(false);
+            var root = doc.RootElement;
+            if (Status(root) != 1 || !root.TryGetProperty("data", out var data)
+                || data.ValueKind != JsonValueKind.Object) return [];
+            string[] regions = ["chn", "eur", "jpn", "kor"];
+            var arrays = new JsonElement[regions.Length];
+            int max = 0;
+            for (int r = 0; r < regions.Length; r++)
+            {
+                if (!data.TryGetProperty(regions[r], out var array) || array.ValueKind != JsonValueKind.Array) continue;
+                arrays[r] = array;
+                if (array.GetArrayLength() > max) max = array.GetArrayLength();
+            }
+            var albums = new List<Album>(12);
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            for (int i = 0; i < max && albums.Count < 12; i++)
+            {
+                for (int r = 0; r < arrays.Length && albums.Count < 12; r++)
+                {
+                    if (arrays[r].ValueKind != JsonValueKind.Array || i >= arrays[r].GetArrayLength()) continue;
+                    var item = arrays[r][i];
+                    string id = Text(item, "albumid");
+                    if (id.Length == 0 || !seen.Add(id)) continue;
+                    string name = Text(item, "albumname");
+                    if (name.Length == 0) continue;
+                    string date = Text(item, "publishtime");
+                    if (date.Length >= 10) date = date[..10];
+                    albums.Add(new Album(id, name, Text(item, "singername"), Text(item, "singerid"),
+                        Text(item, "imgurl"), "", date));
+                }
+            }
+            return albums.ToArray();
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"[Kugou] discover albums failed: {ex.Message}");
+            return [];
         }
     }
 
@@ -2568,32 +2801,93 @@ public sealed class KugouMusicBackend : IMusicBackend, ICoverCacheControl, IDisp
     }
 
     
-    private static Song MapChannelSong(JsonElement item)
+    private static Song[] CollectDiscoverSongs(JsonElement list, int limit)
     {
-        string hash = FirstNonEmpty(Text(item, "hash"), Text(item, "hash_128"));
-        string id = Text(item, "mixsongid");
-        if (id.Length == 0) id = Text(item, "album_audio_id");
-        if (id.Length == 0) id = hash;
-
-        string quality = Text(item, "hash_flac").Length > 0 ? "FLAC"
-            : Text(item, "hash_320").Length > 0 ? "320K" : "128K";
-        string cover = Text(item, "sizable_cover");
-        if (cover.Length == 0) cover = Text(item, "trans_param", "union_cover");
-
-        string artist = Text(item, "author_name");
-        string artistId = "";
-        if (item.TryGetProperty("singerinfo", out var singers)
-            && singers.ValueKind == JsonValueKind.Array && singers.GetArrayLength() > 0)
+        var songs = new List<Song>(Math.Min(list.GetArrayLength(), Math.Max(1, limit)));
+        foreach (var item in list.EnumerateArray())
         {
-            var first = singers[0];
-            if (artist.Length == 0) artist = Text(first, "name");
-            artistId = Text(first, "id");
+            if (limit > 0 && songs.Count >= limit) break;
+            var song = MapDiscoverSong(item);
+            if (song.Id.Length == 0 || song.Source.Length == 0) continue;
+            if (songs.Exists(x => x.Id == song.Id)) continue;
+            songs.Add(song);
         }
+        return songs.ToArray();
+    }
 
-        return new Song(id, Text(item, "songname"), artist, Text(item, "album_name"),
-            NumberSeconds(item, "time_length"), cover, quality, "", "", 0,
-            Number(item, "privilege") is 1 or 10, hash, Text(item, "album_id"),
+    internal static Song MapDiscoverSong(JsonElement item)
+    {
+        JsonElement audio = item.TryGetProperty("audio_info", out var a) && a.ValueKind == JsonValueKind.Object ? a : default;
+        JsonElement album = item.TryGetProperty("album_info", out var al) && al.ValueKind == JsonValueKind.Object ? al : default;
+        string hash = FirstNonEmpty(Text(audio, "hash"), Text(item, "hash"), Text(audio, "hash_128"), Text(item, "hash_128"));
+        string id = FirstNonEmpty(Text(item, "mixsongid"), Text(item, "album_audio_id"));
+        if (id.Length == 0) id = hash;
+        string title = FirstNonEmpty(Text(item, "ori_audio_name"), Text(item, "songname"));
+        string artist = Text(item, "author_name");
+        if (artist.Length == 0) artist = FirstArrayText(item, "authors", "author_name");
+        string artistId = FirstSingerId(item, "authors");
+        if (artistId.Length == 0) artistId = Text(item, "author_id");
+        string quality = Text(audio, "hash_flac").Length > 0 || Text(item, "hash_flac").Length > 0 ? "FLAC"
+            : Text(audio, "hash_320").Length > 0 || Text(item, "hash_320").Length > 0 ? "320K" : "128K";
+        string cover = FirstNonEmpty(Text(album, "sizable_cover"), Text(item, "sizable_cover"),
+            Text(item, "cover_pic"), Text(item, "trans_param", "union_cover"));
+        int duration = Number(audio, "timelength_128") / 1000;
+        if (duration <= 0) duration = Number(audio, "timelength") / 1000;
+        if (duration <= 0) duration = NumberSeconds(item, "time_length");
+        if (duration <= 0) duration = Number(item, "duration");
+        bool vip = Number(audio, "privilege_128") is 1 or 10 || Number(item, "privilege") is 1 or 10;
+        return new Song(id, title.Length > 0 ? title : "未知歌曲", artist,
+            FirstNonEmpty(Text(album, "album_name"), Text(item, "album_name")), duration, cover, quality,
+            "", "", 0, vip, hash, FirstNonEmpty(Text(album, "album_id"), Text(item, "album_id")),
             Text(item, "mixsongid"), artistId);
+    }
+
+    internal static Song MapNewsongPublishSong(JsonElement item)
+    {
+        string id = FirstNonEmpty(Text(item, "album_audio_id"), Text(item, "mixsongid"));
+        string hash = FirstNonEmpty(Text(item, "hash"), Text(item, "hash_128"));
+        if (id.Length == 0) id = hash;
+        string quality = Text(item, "hash_super").Length > 0 || Text(item, "hash_flac").Length > 0 ? "FLAC"
+            : Text(item, "hash_320").Length > 0 ? "320K" : "128K";
+        string cover = FirstNonEmpty(Text(item, "album_sizable_cover"), Text(item, "sizable_cover"),
+            Text(item, "trans_param", "union_cover"));
+        int duration = Number(item, "timelength") / 1000;
+        if (duration <= 0) duration = Number(item, "timelength_128") / 1000;
+        if (duration <= 0) duration = NumberSeconds(item, "time_length");
+        string artistId = FirstSingerId(item, "authors");
+        if (artistId.Length == 0) artistId = Text(item, "author_id");
+        return new Song(id, Text(item, "songname"), Text(item, "author_name"), Text(item, "album_name"),
+            duration, cover, quality, "", "", 0, Number(item, "privilege") is 1 or 10, hash,
+            Text(item, "album_id"), FirstNonEmpty(Text(item, "mixsongid"), id), artistId);
+    }
+
+    internal static Song MapNewsongRecommendSong(JsonElement item)
+    {
+        string hash = Text(item, "hash");
+        string id = FirstNonEmpty(Text(item, "album_audio_id"), Text(item, "songid"));
+        if (id.Length == 0) id = hash;
+        string quality = Text(item, "sqhash").Length > 0 ? "FLAC"
+            : FirstNonEmpty(Text(item, "320hash"), Text(item, "hash_high")).Length > 0 ? "320K" : "128K";
+        string cover = FirstNonEmpty(Text(item, "cover"), Text(item, "trans_param", "union_cover"));
+        string artist = Text(item, "singername");
+        if (artist.Length == 0) artist = FirstArrayText(item, "authors", "author_name");
+        string artistId = FirstSingerId(item, "authors");
+        if (artistId.Length == 0) artistId = Text(item, "author_id");
+        return new Song(id, Text(item, "songname"), artist, Text(item, "remark"),
+            NumberSeconds(item, "duration"), cover, quality, "", "", 0, Number(item, "privilege") is 1 or 10,
+            hash, Text(item, "album_id"), id, artistId);
+    }
+
+    private static string FirstArrayText(JsonElement item, string arrayName, string name)
+    {
+        if (item.ValueKind != JsonValueKind.Object || !item.TryGetProperty(arrayName, out var arr)
+            || arr.ValueKind != JsonValueKind.Array) return "";
+        foreach (var entry in arr.EnumerateArray())
+        {
+            string value = Text(entry, name);
+            if (value.Length > 0) return value;
+        }
+        return "";
     }
 
     private static int NumberSeconds(JsonElement item, string name)
@@ -3285,29 +3579,82 @@ public sealed class KugouMusicBackend : IMusicBackend, ICoverCacheControl, IDisp
         .Build();
 
     
-    private WireRequest ChannelSpec(KugouWireSession wire, int cardId)
+    internal static WireRequest DiscoverCardSpec(KugouWireSession wire, int cardId, int pageSize,
+        string? clienttime = null)
     {
-        const string fakem = "60f7ebf1f812edbac3c63a7310001701760f";
-        long clienttimeMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-        string clienttime = clienttimeMs.ToString(CultureInfo.InvariantCulture);
-        string key = KugouProtocol.DefaultKey(clienttime);
-        string mid = wire.Mid;
-        string uuid = wire.Uuid;
-        return new Spec("POST", "/singlecardrec.service/v1/single_card_recommend")
+        clienttime ??= DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture);
+        var spec = new Spec("POST", "/youth/v1/song/single_card_recommend")
+            .ClearDefaults()
             .Object("params")
+                .Text("area_code", "1").Text("mid", wire.Mid).Text("userid", wire.UserId)
+                .Text("uuid", wire.Uuid).Text("platform", "android")
+                .Text("dfid", wire.Dfid).Text("appid", KugouClientProfile.AppId)
+                .Text("clientver", KugouClientProfile.ClientVersion).Text("clienttime", clienttime)
+                .Text("ver", "v2").Text("module_id", "1")
                 .Text("card_id", cardId.ToString(CultureInfo.InvariantCulture))
-                .Text("fakem", fakem).Text("area_code", "1").Text("platform", "ios")
-            .End()
+                .Text("pagesize", Math.Max(1, pageSize).ToString(CultureInfo.InvariantCulture));
+        if (wire.Token.Length > 0) spec.Text("token", wire.Token);
+        return spec.End()
             .Object("body")
-                .Text("appid", KugouClientProfile.AppId).Text("clientver", KugouClientProfile.ClientVersion)
-                .Text("platform", "android")
-                .Text("clienttime", clienttime).Text("userid", UserId).Text("key", key)
-                .Text("fakem", fakem).Number("area_code", 1).Text("mid", mid).Text("uuid", uuid)
-                .Array("client_playlist").EndArray()
-                .Text("u_info", "a0c35cd40af564444b5584c2754dedec")
+                .Text("source_mixsong", "").Text("tagid", "").Text("u_info", "")
             .End()
             .Build();
     }
+
+    private static WireRequest DiscoverBlindSpec(KugouWireSession wire, string clienttime)
+    {
+        var spec = new Spec("POST", "/youth/v1/song/tag_card_recommend")
+            .ClearDefaults()
+            .Object("params")
+                .Text("area_code", "1").Text("mid", wire.Mid).Text("userid", wire.UserId)
+                .Text("uuid", wire.Uuid).Text("platform", "android")
+                .Text("dfid", wire.Dfid).Text("appid", KugouClientProfile.AppId)
+                .Text("clientver", KugouClientProfile.ClientVersion).Text("clienttime", clienttime)
+                .Text("ver", "v2").Text("module_id", "1");
+        if (wire.Token.Length > 0) spec.Text("token", wire.Token);
+        return spec.End()
+            .Object("body")
+                .Text("source_mixsong", "").Text("tagid", "").Text("u_info", "")
+            .End()
+            .Build();
+    }
+
+    private static WireRequest NewSongPublishSpec(KugouWireSession wire, int rankId, int pageSize)
+    {
+        int userId = int.TryParse(wire.UserId, NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsed)
+            ? parsed : 0;
+        return new Spec("POST", "/musicadservice/container/v1/newsong_publish")
+            .Object("body")
+                .Number("show_video", 1).Number("filter_original_remarks", 1)
+                .Number("user_id", userId).Number("page", 1).Number("pagesize", pageSize)
+                .Number("rank_id", rankId).Text("area_code", "1")
+            .End()
+            .Build();
+    }
+
+    private static WireRequest NewsongRecommendSpec(KugouWireSession wire, string tagIds)
+    {
+        string clienttime = DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture);
+        var spec = new Spec("POST", "/newsong/api/v1/recommend/index_v3")
+            .ClearDefaults()
+            .Object("params")
+                .Text("dfid", wire.Dfid).Text("mid", wire.Mid).Text("uuid", "-")
+                .Text("appid", KugouClientProfile.AppId).Text("clientver", "11621")
+                .Text("clienttime", clienttime).Text("plat", "1070").Text("version", "11621")
+                .Text("from", "all_tab").Text("apiver", "3").Text("refresh_type", "1")
+                .Text("since_id", "0").Text("user_type", "0").Text("has_cache", "0")
+                .Text("need_subscribed", "1").Text("encoding", "1").Text("area_code", "1");
+        if (wire.UserId.Length > 0) spec.Text("userid", wire.UserId);
+        if (wire.Token.Length > 0) spec.Text("token", wire.Token);
+        return spec.Text("tag_ids", tagIds).End().ContentType("text/plain; charset=utf-8").Build();
+    }
+
+    private static WireRequest NewAlbumSpec(KugouWireSession wire) => new Spec("POST", "/musicadservice/v1/mobile_newalbum_sp")
+        .Object("body")
+            .Number("apiver", 20).Text("token", wire.Token).Number("page", 1)
+            .Number("pagesize", 6).Number("withpriv", 1)
+        .End()
+        .Build();
 
     private static WireRequest RankSpec(int rankId, int pageSize = 10) => new Spec("POST", "/openapi/kmr/v2/rank/audio")
         .Object("headers").Text("kg-tid", "369").End()
@@ -3356,6 +3703,10 @@ public sealed class KugouMusicBackend : IMusicBackend, ICoverCacheControl, IDisp
 
         public Spec Text(string name, string value) { _writer.WriteString(name, value); return this; }
 
+        public Spec ClearDefaults() { _writer.WriteBoolean("clear_defaults", true); return this; }
+
+        public Spec ContentType(string value) { _writer.WriteString("content_type", value); return this; }
+
         public Spec Number(string name, int value) { _writer.WriteNumber(name, value); return this; }
 
         public Spec Number(string name, long value) { _writer.WriteNumber(name, value); return this; }
@@ -3400,6 +3751,8 @@ public sealed class KugouMusicBackend : IMusicBackend, ICoverCacheControl, IDisp
             }
             if (spec.TryGetProperty("clear_defaults", out var clear) && clear.ValueKind == JsonValueKind.True)
                 request.ClearDefaults = true;
+            if (spec.TryGetProperty("content_type", out var contentType) && contentType.ValueKind == JsonValueKind.String)
+                request.ContentType = contentType.GetString();
             if (spec.TryGetProperty("params", out var parameters) && parameters.ValueKind == JsonValueKind.Object)
             {
                 var entries = new List<(string Key, string Value)>();

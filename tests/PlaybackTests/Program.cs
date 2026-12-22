@@ -79,6 +79,7 @@ internal static partial class Program
         QualityFallbackByAuth();
         LegacyBestQualityPreference();
         AutoCheckInOncePerDay();
+        DiscoverFeedTests();
         AudioPlayerSelection();
         AppUpdateCheckerTests();
         if (OperatingSystem.IsMacOS()) MacNowPlayingUpdates();

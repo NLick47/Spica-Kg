@@ -79,11 +79,18 @@ public sealed partial class PlayerState
     public PlayMode Mode => _queue.Mode;
 
     public int Filter;                  
-    public int DiscoverChannel;         
     public int RecommendedSort;         
     public string RecommendedTag = "";  
     public string RecommendedFilter = ""; 
     public string Search = "";          
+    public int DiscoverCardIndex;
+    public int DiscoverBlindBoxIndex;
+    public int DiscoverBlindTagIndex;
+    public int DiscoverNewSongTab;
+    public string DiscoverPlaylistTag = "";
+    public bool DiscoverDetailOpen;
+    public string DiscoverDetailTitle = "";
+    public int[] DiscoverDetailTracks { get; private set; } = [];
 
     public float LyricBias;             
 
@@ -102,8 +109,13 @@ public sealed partial class PlayerState
     public int PlaylistsRevision { get; private set; }
     public Playlist[] Mine { get; private set; }
     public Rank[] Ranks { get; private set; }
-    public DiscoverChannel[] Channels { get; private set; }
-    public int[][] ChannelTracks { get; private set; }   
+    public DiscoverCard[] DiscoverCards { get; private set; } = [];
+    public int[][] DiscoverCardTracks { get; private set; } = [];
+    public DiscoverBlindBox[] DiscoverBlindBoxes { get; private set; } = [];
+    public int[][][] DiscoverBlindTracks { get; private set; } = [];
+    public DiscoverNewSongs[] DiscoverNewSongs { get; private set; } = [];
+    public int[][] DiscoverNewSongTracks { get; private set; } = [];
+    public Album[] DiscoverAlbums { get; private set; } = [];
 
     
     private TasteArtist[]? _topArtists;
@@ -172,7 +184,7 @@ public sealed partial class PlayerState
         new DailyRecommend("", "", []));
 
     public PlayerState(Catalog catalog, DailyRecommend daily, LocalState? local = null,
-        DiscoverChannel[]? channels = null, PlaybackClock? clock = null)
+        PlaybackClock? clock = null)
     {
         _clock = clock;
         foreach (var song in catalog.Songs) AddSong(song);
@@ -196,17 +208,7 @@ public sealed partial class PlayerState
         _daily = new int[daily.Songs.Length];
         for (int i = 0; i < daily.Songs.Length; i++) _daily[i] = AddSong(daily.Songs[i]);
 
-        Channels = channels ?? [];
-        ChannelTracks = new int[Channels.Length][];
-        for (int c = 0; c < Channels.Length; c++)
-        {
-            var songs = Channels[c].Songs;
-            var tracks = new int[songs.Length];
-            for (int i = 0; i < songs.Length; i++) tracks[i] = AddSong(songs[i]);
-            ChannelTracks[c] = tracks;
-        }
 
-        
         
         for (int i = catalog.History.Length - 1; i >= 0; i--) InsertHistory(catalog.History[i].Song, catalog.History[i].PlayedAt);
         if (local is not null)
@@ -280,63 +282,72 @@ public sealed partial class PlayerState
         _topArtists = null;
     }
 
-    public void SetChannels(DiscoverChannel[] channels)
+    public void SetDiscoverFeed(DiscoverFeed feed)
     {
-        Channels = channels ?? [];
-        ChannelTracks = new int[Channels.Length][];
-        for (int c = 0; c < Channels.Length; c++)
-            ChannelTracks[c] = ChannelTracksOf(Channels[c]);
-    }
+        DiscoverCards = feed.Cards ?? [];
+        DiscoverCardTracks = new int[DiscoverCards.Length][];
+        for (int i = 0; i < DiscoverCards.Length; i++)
+            DiscoverCardTracks[i] = TracksOfSongs(DiscoverCards[i].Songs);
+        DiscoverCardIndex = 0;
 
-    
-    public void AppendChannels(DiscoverChannel[] more)
-    {
-        if (more.Length == 0) return;
-        int add = 0;
-        for (int i = 0; i < more.Length; i++)
-            if (!HasChannel(more[i].Id)) add++;
-        if (add == 0) return;
-
-        var next = new DiscoverChannel[Channels.Length + add];
-        Channels.CopyTo(next, 0);
-        var nextTracks = new int[next.Length][];
-        for (int i = 0; i < ChannelTracks.Length; i++) nextTracks[i] = ChannelTracks[i];
-        int at = Channels.Length;
-        for (int i = 0; i < more.Length; i++)
+        DiscoverBlindBoxes = feed.BlindBoxes ?? [];
+        DiscoverBlindTracks = new int[DiscoverBlindBoxes.Length][][];
+        for (int b = 0; b < DiscoverBlindBoxes.Length; b++)
         {
-            var ch = more[i];
-            if (HasChannel(ch.Id)) continue;
-            bool dup = false;
-            for (int j = Channels.Length; j < at; j++)
-                if (next[j].Id == ch.Id) { dup = true; break; }
-            if (dup) continue;
-            next[at] = ch;
-            nextTracks[at] = ChannelTracksOf(ch);
-            at++;
+            var tags = DiscoverBlindBoxes[b].Tags ?? [];
+            DiscoverBlindTracks[b] = new int[tags.Length][];
+            for (int t = 0; t < tags.Length; t++)
+                DiscoverBlindTracks[b][t] = TracksOfSongs(tags[t].Songs);
         }
-        if (at == Channels.Length) return;
-        if (at < next.Length)
-        {
-            Array.Resize(ref next, at);
-            Array.Resize(ref nextTracks, at);
-        }
-        Channels = next;
-        ChannelTracks = nextTracks;
+        DiscoverBlindBoxIndex = 0;
+        DiscoverBlindTagIndex = 0;
+
+        DiscoverNewSongs = feed.NewSongs ?? [];
+        DiscoverNewSongTracks = new int[DiscoverNewSongs.Length][];
+        for (int i = 0; i < DiscoverNewSongs.Length; i++)
+            DiscoverNewSongTracks[i] = TracksOfSongs(DiscoverNewSongs[i].Songs);
+        DiscoverNewSongTab = 0;
+
+        DiscoverAlbums = feed.Albums ?? [];
+        CloseDiscoverDetail();
     }
 
-    private bool HasChannel(int id)
+    private int[] TracksOfSongs(Song[]? songs)
     {
-        for (int i = 0; i < Channels.Length; i++)
-            if (Channels[i].Id == id) return true;
-        return false;
-    }
-
-    private int[] ChannelTracksOf(DiscoverChannel ch)
-    {
-        var songs = ch.Songs;
+        if (songs is null || songs.Length == 0) return [];
         var tracks = new int[songs.Length];
         for (int i = 0; i < songs.Length; i++) tracks[i] = AddSong(songs[i]);
         return tracks;
+    }
+
+    public int[] DiscoverCardTracksAt(int index)
+        => (uint)index < (uint)DiscoverCardTracks.Length ? DiscoverCardTracks[index] : [];
+
+    public DiscoverBlindTag[] DiscoverBlindTagsAt(int box)
+        => (uint)box < (uint)DiscoverBlindBoxes.Length ? DiscoverBlindBoxes[box].Tags ?? [] : [];
+
+    public int[] DiscoverBlindTracksAt(int box, int tag)
+    {
+        if ((uint)box >= (uint)DiscoverBlindTracks.Length) return [];
+        var tags = DiscoverBlindTracks[box];
+        return (uint)tag < (uint)tags.Length ? tags[tag] : [];
+    }
+
+    public int[] DiscoverNewSongTracksAt(int tab)
+        => (uint)tab < (uint)DiscoverNewSongTracks.Length ? DiscoverNewSongTracks[tab] : [];
+
+    public void OpenDiscoverDetail(string title, ReadOnlySpan<int> tracks)
+    {
+        DiscoverDetailOpen = true;
+        DiscoverDetailTitle = title;
+        DiscoverDetailTracks = tracks.ToArray();
+    }
+
+    public void CloseDiscoverDetail()
+    {
+        DiscoverDetailOpen = false;
+        DiscoverDetailTitle = "";
+        DiscoverDetailTracks = [];
     }
 
     public void SetRanks(RankData data)
