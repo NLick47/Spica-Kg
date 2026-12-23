@@ -130,7 +130,7 @@ internal static class Kit
     internal static WidgetState HeroButton(ref Ui ui, int id, in Rect r, string label, bool enabled = true,
         IconId? icon = null, float fontSize = 13f, in Color? inkOverride = null)
     {
-        var heroTok = ui.Theme.ResolvedTokens.Hero;
+        var heroTok = ui.Theme.App().Hero;
         Color ink = inkOverride ?? heroTok.ActionText;
         if (!enabled)
         {

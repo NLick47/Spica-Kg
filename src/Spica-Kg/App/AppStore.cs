@@ -90,6 +90,10 @@ public sealed partial class AppStore
     public int DesktopLyricsY => _prefs.DesktopLyricsY;
     public float DesktopLyricsFontSize => _prefs.DesktopLyricsFontSize;
     public bool DesktopLyricsTranslation => _prefs.DesktopLyricsTranslation;
+    public bool MiniAlwaysOnTop => _prefs.MiniAlwaysOnTop;
+    public bool MiniLyricsVisible => _prefs.MiniLyricsVisible;
+    public int MiniX => _prefs.MiniX;
+    public int MiniY => _prefs.MiniY;
     public string? ThemeId => _prefs.ThemeId;
     public bool CheckUpdates => _prefs.CheckUpdates;
     public int FrameRateLimit => _prefs.FrameRateLimit;

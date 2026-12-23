@@ -13,6 +13,10 @@ internal static class SpicaKgTheme
 {
     public static readonly TypeScale Type = TypeScale.Default;
 
+    public static SpicaKgTokens App(this Theme theme)
+        => theme.Extension as SpicaKgTokens
+           ?? throw new InvalidOperationException("Theme is missing SpicaKgTokens extension");
+
     public static float ScaleFor(float size) => Type.ScaleFor(size);
 
     public static ThemeCatalog CreateCatalog() => new ThemeCatalog()

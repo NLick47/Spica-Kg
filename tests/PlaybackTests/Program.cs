@@ -74,6 +74,7 @@ internal static partial class Program
         SearchHistoryRules();
         DesktopLyricsPrefs();
         TrayLyricsPreference();
+        MiniWindowPrefs();
         SettingsPreferences();
         LocalDataCacheMaintenance();
         QualityFallbackByAuth();

@@ -132,6 +132,7 @@ internal sealed partial class SpicaKgApp : IHostedApp
     public void Setup(HostServices services)
     {
         _services = services;
+        services.Context.ToastInset = SpicaKgView.BarH + SpicaKgView.BarMargin + 14f;
         string rendererName = services.Renderer.Backend.Name;
         if (rendererName.Equals("software", StringComparison.OrdinalIgnoreCase))
         {
@@ -142,7 +143,7 @@ internal sealed partial class SpicaKgApp : IHostedApp
         {
             Console.Error.WriteLine($"[render] renderer={rendererName} dpi={services.Window.DpiScale:F2}");
         }
-        if (!services.Headless) AppIcon.Apply();
+        if (!services.Headless) AppIcon.Apply(services);
 
         
         _assets = ViewAssets.Load(services.ImageStore);
@@ -170,7 +171,8 @@ internal sealed partial class SpicaKgApp : IHostedApp
         _store.Start();
         _updater = new AppUpdateChecker();
         _updater.Changed += services.RequestFrame;
-        _view = new SpicaKgView(_store, _assets, _themes, _headless, RequestThemeRift, _updater);
+        _view = new SpicaKgView(_store, _assets, _themes, _headless, RequestThemeRift, _updater,
+            () => PostTray(EnterMiniMode));
         EnsureUpdateCheck();
 
         
@@ -201,6 +203,7 @@ internal sealed partial class SpicaKgApp : IHostedApp
 
     public void Update(in HostFrame frame)
     {
+        _store.Pump();
         UpdateTray();
         DrainMediaCommands();
         EnsureUpdateCheck();
@@ -230,6 +233,7 @@ internal sealed partial class SpicaKgApp : IHostedApp
                 if (_startupSearch is { Length: > 0 }) _store.Search(_startupSearch);
                 if (_startupLogin) _view.OpenLogin();
                 if (_startupLyrics) _store.SetDesktopLyrics(true);
+                if (_startupMini) EnterMiniMode();
             }
             if (_startupSearch is null && _startupPlaylist >= 0
                 && player.Playlists.Length > _startupPlaylist
@@ -254,6 +258,7 @@ internal sealed partial class SpicaKgApp : IHostedApp
             }
         }
         EnsureDesktopLyricsWindow();
+        UpdateMiniWindow();
         UpdateHiddenReclaim();
         UpdateMediaSessionState();
 
@@ -299,9 +304,10 @@ internal sealed partial class SpicaKgApp : IHostedApp
     {
         ShutdownMediaSession();
         ShutdownTray();
-        _lyrics?.Detach();
         _lyricsWindow?.Dispose();
         _lyricsWindow = null;
+        _miniActive = false;
+        CloseMiniWindow();
         _store.Flush(force: true);
         (_musicBackend as IDisposable)?.Dispose();
         _musicBackend = null;

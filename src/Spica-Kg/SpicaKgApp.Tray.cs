@@ -21,6 +21,7 @@ internal sealed partial class SpicaKgApp
 
     private ITrayIcon? _tray;
     private TrayMenu? _trayMenu;
+    private SecondaryWindow? _trayMenuWindow;
     private bool _trayLyricsShown;
     private long _nextTrayRetryAt;
     private bool _traySetupFailureLogged;
@@ -126,21 +127,9 @@ internal sealed partial class SpicaKgApp
                 menu = new TrayMenu(_store, _assets, platform,
                     () => _services?.Window.Visible ?? false,
                     () => PostTray(ToggleMainWindow),
+                    () => _miniActive,
+                    () => PostTray(ToggleMiniMode),
                     () => PostTray(RequestExitFromTray));
-                menu.Attach(services.OpenSatellite(new SatelliteOptions
-                {
-                    Title = "Spica-Kg 托盘菜单",
-                    Width = TrayMenu.WindowWidth,
-                    Height = TrayMenu.WindowHeight,
-                    AtlasSize = 1024,
-                    Images = true,
-                    Transparent = true,
-                    AlwaysOnTop = true,
-                    Utility = true,
-                    Focusable = true,
-                    X = 0,
-                    Y = 0,
-                }, menu));
             }
             catch (Exception ex)
             {
@@ -165,6 +154,8 @@ internal sealed partial class SpicaKgApp
         _tray?.Dispose();
         _tray = null;
         _trayMenu = null;
+        _trayMenuWindow?.Dispose();
+        _trayMenuWindow = null;
         _trayLyricsShown = false;
         _trayStatusCached = false;
         _lastTrayToolTip = null;
@@ -199,6 +190,7 @@ internal sealed partial class SpicaKgApp
             TrayMenuEntry.Item(liked ? "取消喜欢" : "喜欢", () => PostTray(TrayToggleLike), hasTrack),
             TrayMenuEntry.Separator(),
             TrayMenuEntry.Item(visible ? "隐藏主窗口" : "显示主窗口", () => PostTray(ToggleMainWindow)),
+            TrayMenuEntry.Check("小窗口模式", _miniActive, () => PostTray(ToggleMiniMode)),
             TrayMenuEntry.Separator(),
             TrayMenuEntry.Check("桌面歌词", lyricsOn, () => PostTray(() => _store.SetDesktopLyrics(!_store.DesktopLyrics))),
             TrayMenuEntry.Check("菜单栏歌词", trayLyricsOn, () => PostTray(() => _store.SetTrayLyrics(!_store.TrayLyrics))),
@@ -209,8 +201,32 @@ internal sealed partial class SpicaKgApp
 
     private void OnTrayContextMenu(int x, int y)
     {
-        _trayMenu?.RequestOpen(x, y);
+        PostTray(() => OpenTrayMenu(x, y));
         PostTray(() => _tray?.HideNotification());
+    }
+
+    private void OpenTrayMenu(int x, int y)
+    {
+        if (_trayMenu is null) return;
+        if (_trayMenuWindow is null)
+        {
+            if (_services is null) return;
+            _trayMenuWindow = _services.OpenWindow(new SecondaryWindowOptions
+            {
+                Title = "Spica-Kg 托盘菜单",
+                Width = TrayMenu.WindowWidth,
+                Height = TrayMenu.WindowHeight,
+                AtlasSize = 1024,
+                Images = true,
+                Transparent = true,
+                AlwaysOnTop = true,
+                Utility = true,
+                Focusable = true,
+                X = 0,
+                Y = 0,
+            }, _trayMenu);
+        }
+        _trayMenu.RequestOpen(x, y);
     }
 
     private bool OnWindowCloseRequested()
@@ -263,7 +279,6 @@ internal sealed partial class SpicaKgApp
             HideMainWindowToTray();
         }
         if (_tray is null) return;
-        if (!_services.Window.Visible) _store.Pump();
         UpdateTrayStatusBar();
         if (_trayLyricsShown) return;
         var player = _store.Player;
@@ -623,6 +638,7 @@ internal sealed partial class SpicaKgApp
     private void ShowMainWindow()
     {
         if (_services is null) return;
+        ExitMiniModeToMainCore();
         OnMainWindowShown();
         _services.Window.Visible = true;
         _services.Window.Activate();
@@ -664,6 +680,8 @@ internal sealed partial class SpicaKgApp
         _tray?.Dispose();
         _tray = null;
         _trayMenu = null;
+        _trayMenuWindow?.Dispose();
+        _trayMenuWindow = null;
         _trayLyricsShown = false;
         if (_services is not null) _services.Window.OnCloseRequested = null;
     }

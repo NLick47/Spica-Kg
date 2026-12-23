@@ -11,9 +11,9 @@ internal static class HeroView
 
     internal readonly record struct SurfaceColors(Color BgA, Color BgB, Color GlowTop, Color GlowSide);
 
-    internal static WashState Wash(ViewAssets assets, string coverKey, in ThemeTokens tok)
+    internal static WashState Wash(ViewAssets assets, string coverKey, in ThemeTokens tok, in SpicaKgTokens app)
     {
-        var media = tok.Media;
+        var media = app.Media;
         var palette = assets.Palette(coverKey);
         var vivid = palette?.Top ?? tok.Accent.Primary;
         var second = palette?.Bottom ?? tok.Accent.GradientTo;
@@ -29,7 +29,7 @@ internal static class HeroView
 
     internal static SurfaceColors DrawSurface(ref Ui ui, in Rect hero, int animBase, in WashState wash, float radius)
     {
-        var media = ui.Theme.ResolvedTokens.Media;
+        var media = ui.Theme.App().Media;
         Color bgA = ui.AnimColor(animBase, wash.BgA, 0.20f);
         Color bgB = ui.AnimColor(animBase + 1, wash.BgB, 0.20f);
         Color glowTop = ui.AnimColor(animBase + 2, wash.GlowTop, 0.20f);
@@ -51,7 +51,7 @@ internal static class HeroView
     internal static void DrawCoverPlaceholder(ref Ui ui, in Rect coverRect, float radius,
         in Color bgA, in Color bgB, in Color ink, float iconSize)
     {
-        var media = ui.Theme.ResolvedTokens.Media;
+        var media = ui.Theme.App().Media;
         Color from = Color.Lerp(bgA, Color.White, media.PlaceholderHighlightMix);
         Color to = Color.Lerp(bgB, media.PlaceholderTarget, media.PlaceholderShadeMix);
         ui.Box(coverRect, new BoxStyle

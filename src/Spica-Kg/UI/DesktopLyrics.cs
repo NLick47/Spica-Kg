@@ -10,7 +10,7 @@ using SpicaKg.Backend;
 
 namespace SpicaKg.UI;
 
-internal sealed class DesktopLyrics : ISatelliteApp
+internal sealed class DesktopLyrics : IWindowApp
 {
     private const int IdBase = 0x7A00_0000;
     private const int IdScroll = IdBase + 1;
@@ -61,7 +61,7 @@ internal sealed class DesktopLyrics : ISatelliteApp
     private readonly AppStore _store;
     private readonly string? _shotPath;
     private readonly bool _forceHover;
-    private SatelliteWindow? _window;
+    private SecondaryWindow? _window;
 
     private int _song = -1;
     private int _active = -1;
@@ -91,7 +91,7 @@ internal sealed class DesktopLyrics : ISatelliteApp
         _forceHover = Environment.GetEnvironmentVariable("SPICA_KG_LYRIC_HOVER") is not null;
     }
 
-    public void Attach(SatelliteWindow window)
+    public void Attach(SecondaryWindow window)
     {
         ResetInteraction();
         _window = window;
@@ -163,37 +163,6 @@ internal sealed class DesktopLyrics : ISatelliteApp
         for (int i = 0; i < _lyricHitCount; i++)
             if (_lyricHits[i].Contains(x, y)) return true;
         return false;
-    }
-
-    public FontSession BuildFonts(in FontRecipeContext recipe)
-    {
-        var baker = recipe.CreateBaker(14f, 65536);
-        baker.EnableOnDemand();
-
-        var bakery = recipe.CreateBakery(recipe.FontPath, recipe.Text, 65536);
-        var body = bakery.Bake(14f, bakeCharset: false);
-        var fonts = new FontSet(body ?? baker.Table);
-        fonts.SetFactory(size => bakery.BakePhysical(size, bakeCharset: false));
-
-        FontBakery? boldBakery = null;
-        if (recipe.BoldFontPath is not null)
-        {
-            boldBakery = recipe.CreateBakery(recipe.BoldFontPath, recipe.Text, 65536, isBold: true);
-            if (boldBakery.Bake(14f, bakeCharset: false) is not null)
-            {
-                fonts.SetBoldFactory(size =>
-                {
-                    var boldTable = boldBakery.BakePhysical(size, bakeCharset: false);
-                    if (boldTable is null) return null;
-
-                    var normal = bakery.BakePhysical(size, bakeCharset: false);
-                    if (normal is not null) boldTable.AddFallback(normal);
-                    return boldTable;
-                });
-            }
-        }
-
-        return new FontSession(baker, bakery, boldBakery, fonts);
     }
 
     public void Update(in HostFrame frame)
@@ -282,7 +251,7 @@ internal sealed class DesktopLyrics : ISatelliteApp
         if (_shotPath is not null && window.Visible && _settled && ++_settledFrames == 3) window.Capture(_shotPath);
     }
 
-    private void ApplyFontSize(SatelliteWindow window, float fontSize)
+    private void ApplyFontSize(SecondaryWindow window, float fontSize)
     {
         var metrics = SpicaKgTheme.DesktopLyric.MetricsFor(fontSize);
         if (_appliedFontSize > 0f && MathF.Abs(metrics.FontSize - _appliedFontSize) < 0.01f) return;

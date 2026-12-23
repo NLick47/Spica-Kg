@@ -10,7 +10,7 @@ internal sealed partial class SpicaKgApp
     private const int HiddenDecodeCacheBudgetBytes = 8 * 1024 * 1024;
     private const int HiddenReclaimDelayMs = 2000;
 
-    private SatelliteWindow? _lyricsWindow;
+    private SecondaryWindow? _lyricsWindow;
     private long _hiddenReclaimAt;
 
     private void EnsureDesktopLyricsWindow()
@@ -20,7 +20,7 @@ internal sealed partial class SpicaKgApp
         if (want && _lyricsWindow is null)
         {
             var lyricMetrics = SpicaKgTheme.DesktopLyric.MetricsFor(_store.DesktopLyricsFontSize);
-            var window = _services.OpenSatellite(new SatelliteOptions
+            var window = _services.OpenWindow(new SecondaryWindowOptions
             {
                 Title = "Spica-Kg 桌面歌词",
                 Width = Math.Max(1, (int)MathF.Round(lyricMetrics.Width)),
@@ -33,12 +33,10 @@ internal sealed partial class SpicaKgApp
                 X = _store.DesktopLyricsX >= 0 ? _store.DesktopLyricsX : null,
                 Y = _store.DesktopLyricsY >= 0 ? _store.DesktopLyricsY : null,
             }, _lyrics);
-            _lyrics.Attach(window);
             _lyricsWindow = window;
         }
         else if (!want && _lyricsWindow is not null)
         {
-            _lyrics.Detach();
             _lyricsWindow.Dispose();
             _lyricsWindow = null;
         }
@@ -70,7 +68,7 @@ internal sealed partial class SpicaKgApp
     private void UpdateHiddenReclaim()
     {
         if (_services is null || _hiddenReclaimAt == 0) return;
-        if (_services.Window.Visible)
+        if (_services.Window.Visible || _miniActive)
         {
             _hiddenReclaimAt = 0;
             return;

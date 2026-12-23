@@ -29,6 +29,10 @@ public sealed record LocalState(HistoryEntry[] History, string[] LikedIds, PlayM
     public int DesktopLyricsY { get; init; } = -1;
     public float DesktopLyricsFontSize { get; init; } = DesktopLyricsFont.DefaultSize;
     public bool DesktopLyricsTranslation { get; init; } = true;
+    public bool MiniAlwaysOnTop { get; init; }
+    public bool MiniLyricsVisible { get; init; } = true;
+    public int MiniX { get; init; } = -1;
+    public int MiniY { get; init; } = -1;
     public string CheckInDay { get; init; } = "";
     public string CheckInUserId { get; init; } = "";
     public string CheckInResult { get; init; } = "";
@@ -309,6 +313,10 @@ public sealed class FileLocalStateStore : ILocalStateStore
                 DesktopLyricsY = state.DesktopLyricsY,
                 DesktopLyricsFontSize = state.DesktopLyricsFontSize,
                 DesktopLyricsTranslation = state.DesktopLyricsTranslation,
+                MiniAlwaysOnTop = state.MiniAlwaysOnTop,
+                MiniLyricsVisible = state.MiniLyricsVisible,
+                MiniX = state.MiniX,
+                MiniY = state.MiniY,
                 SearchHistory = state.SearchHistory,
                 CheckInDay = state.CheckInDay,
                 CheckInUserId = state.CheckInUserId,
@@ -492,6 +500,10 @@ public sealed class FileLocalStateStore : ILocalStateStore
             DesktopLyricsY = prefs.DesktopLyricsY,
             DesktopLyricsFontSize = prefs.DesktopLyricsFontSize,
             DesktopLyricsTranslation = prefs.DesktopLyricsTranslation,
+            MiniAlwaysOnTop = prefs.MiniAlwaysOnTop,
+            MiniLyricsVisible = prefs.MiniLyricsVisible,
+            MiniX = prefs.MiniX,
+            MiniY = prefs.MiniY,
             CheckInDay = prefs.CheckInDay ?? "",
             CheckInUserId = prefs.CheckInUserId ?? "",
             CheckInResult = prefs.CheckInResult ?? "",
@@ -553,6 +565,10 @@ internal sealed class StoredPrefs
     public int DesktopLyricsY { get; set; } = -1;
     public float DesktopLyricsFontSize { get; set; } = DesktopLyricsFont.DefaultSize;
     public bool DesktopLyricsTranslation { get; set; } = true;
+    public bool MiniAlwaysOnTop { get; set; }
+    public bool MiniLyricsVisible { get; set; } = true;
+    public int MiniX { get; set; } = -1;
+    public int MiniY { get; set; } = -1;
     public string[]? SearchHistory { get; set; }
     public string? CheckInDay { get; set; } = "";
     public string? CheckInUserId { get; set; } = "";

@@ -436,17 +436,22 @@ internal sealed partial class SpicaKgView
             }
             shownLimit = _store.CoverCacheLimitMB;
         }
-        else if (limitSt.Focused && (ui.Context.Input.LeftPressedKey || ui.Context.Input.RightPressedKey))
+        else if (limitSt.Focused)
         {
-            int delta = ui.Context.Input.RightPressedKey ? CoverCacheStepMB : -CoverCacheStepMB;
-            int next = Math.Clamp(currentLimit + delta, CoverCacheMinMB, CoverCacheMaxMB);
-            if (next != currentLimit)
+            ui.Context.CaptureKey(KeyCode.Left);
+            ui.Context.CaptureKey(KeyCode.Right);
+            if (ui.Context.Input.LeftPressedKey || ui.Context.Input.RightPressedKey)
             {
-                _store.SetCoverCacheLimitMB(next);
-                RefreshSettingsCacheUsage();
-                _settingsCacheRefreshUntil = ui.Context.Now + 1.5;
+                int delta = ui.Context.Input.RightPressedKey ? CoverCacheStepMB : -CoverCacheStepMB;
+                int next = Math.Clamp(currentLimit + delta, CoverCacheMinMB, CoverCacheMaxMB);
+                if (next != currentLimit)
+                {
+                    _store.SetCoverCacheLimitMB(next);
+                    RefreshSettingsCacheUsage();
+                    _settingsCacheRefreshUntil = ui.Context.Now + 1.5;
+                }
+                shownLimit = _store.CoverCacheLimitMB;
             }
-            shownLimit = _store.CoverCacheLimitMB;
         }
 
         float textW = wide
@@ -459,7 +464,7 @@ internal sealed partial class SpicaKgView
         float hoverT = MathF.Max(limitSt.HoverT, limitSt.PressT);
         float trackH = 4f + 2f * hoverT;
         var track = new Rect(trackX, controlCy - trackH * 0.5f, trackW, trackH);
-        ui.Box(track, Fill(tok.Player.ProgressTrack, trackH * 0.5f));
+        ui.Box(track, Fill(ui.Theme.App().Player.ProgressTrack, trackH * 0.5f));
         if (limitT > 0.001f)
             ui.Box(new Rect(trackX, track.Y, MathF.Max(trackH, trackW * limitT), trackH),
                 Grad(tok.Accent.Primary, tok.Accent.GradientTo, trackH * 0.5f));
@@ -471,7 +476,7 @@ internal sealed partial class SpicaKgView
                 tok.Nav.ActiveIndicator.WithAlpha(0.14f + 0.10f * limitSt.HoverT));
         ui.FillCircle(thumbX, controlCy + 0.5f, thumbR + 1f, tok.Line.Shadow.MultiplyAlpha(0.6f));
         ui.FillCircle(thumbX, controlCy, thumbR + 1.2f, tok.Nav.ActiveIndicator);
-        ui.FillCircle(thumbX, controlCy, MathF.Max(0.5f, thumbR - 0.8f), tok.Player.Thumb);
+        ui.FillCircle(thumbX, controlCy, MathF.Max(0.5f, thumbR - 0.8f), ui.Theme.App().Player.Thumb);
 
         Rect valueRect = new(trackX + trackW + LabelGap, controlCy - 10f, LabelW, 20f);
         ui.Text(FormatCacheLimit(shownLimit), valueRect,

@@ -278,12 +278,6 @@ internal static class SpicaKgThemeDefinitions
         PillShadow = new(0, 0, 0, 96),
     };
 
-    internal static Color SkeletonBlock(bool light, float pulse)
-    {
-        var scheme = light ? Light : Dark;
-        return Color.Lerp(scheme.SkeletonDim, scheme.SkeletonBright, pulse);
-    }
-
     internal static Theme Build(Scheme s)
     {
         var palette = new Palette
@@ -326,14 +320,71 @@ internal static class SpicaKgThemeDefinitions
             ShadowSize = 16f,
             ShadowOffsetY = 4f,
             DragThreshold = 4f,
-            ToastInset = SpicaKgView.BarH + SpicaKgView.BarMargin + 14f,
         };
 
         var tokens = BuildTokens(s);
-        return Theme.From(palette, metrics, Motion.Snappy, s.Appearance == ThemeAppearance.Light ? "Spica-Kg Light" : "Spica-Kg Dark",
+        return Theme.From(palette, metrics, Motion.Snappy,
+                s.Appearance == ThemeAppearance.Light ? "Spica-Kg Light" : "Spica-Kg Dark",
                 tokens, SpicaKgTheme.Type)
+            .WithExtension(BuildAppTokens(s))
             .WithStyles(BuildStyles);
     }
+
+    private static SpicaKgTokens BuildAppTokens(Scheme s) => new()
+    {
+        Player = new PlayerTokens
+        {
+            Background = s.Panel,
+            Border = s.Line,
+            PrimaryText = s.Text,
+            SecondaryText = s.TextDim,
+            Accent = s.Accent,
+            Track = s.Track,
+            TrackFill = s.Accent,
+            PrimaryButtonBackground = s.Accent,
+            OnPrimaryButton = Color.White,
+            GlassTop = s.Panel,
+            GlassBottom = s.Panel,
+            GlassRim = s.LineStrong,
+            ProgressTrack = s.Track,
+            ProgressFill = s.Accent,
+            Thumb = Color.White,
+            QualityBackground = s.CyanFill,
+            QualityText = s.Cyan,
+        },
+        SongRow = new SongRowTokens
+        {
+            Background = s.Surface,
+            SelectedBackground = s.Soft,
+            HoverBackground = s.RowHoverBackground,
+            PrimaryText = s.Text,
+            SecondaryText = s.TextDim,
+            Divider = s.Line,
+        },
+        Hero = new HeroTokens
+        {
+            Background = s.Surface,
+            GradientFrom = s.Accent,
+            GradientTo = s.GradTo,
+            TitleText = Color.White,
+            SubtitleText = s.WhiteText,
+            Scrim = s.Scrim,
+            Shadow = s.Shadow,
+            ActionBackground = s.HeroActionBackground,
+            ActionHoverBackground = s.HeroActionHover,
+            ActionText = s.HeroActionText,
+            ControlFill = s.HeroControlFill,
+            ControlFillHover = s.HeroControlFillHover,
+            ControlBorder = s.HeroControlBorder,
+            RowActive = s.HeroRowActive,
+            RowHover = s.HeroRowHover,
+            RowActionBorder = s.HeroRowActionBorder,
+            PillHoverAlpha = s.HeroPillHoverAlpha,
+        },
+        Media = BuildMedia(s),
+        SkeletonDim = s.SkeletonDim,
+        SkeletonBright = s.SkeletonBright,
+    };
 
     private static ThemeTokens BuildTokens(Scheme s)
     {
@@ -360,26 +411,6 @@ internal static class SpicaKgThemeDefinitions
                 SelectedRow = s.Surface3,
                 HoverRow = s.HoverBackground,
             },
-            Player = new PlayerTokens
-            {
-                Background = s.Panel,
-                Border = s.Line,
-                PrimaryText = s.Text,
-                SecondaryText = s.TextDim,
-                Accent = s.Accent,
-                Track = s.Track,
-                TrackFill = s.Accent,
-                PrimaryButtonBackground = s.Accent,
-                OnPrimaryButton = Color.White,
-                GlassTop = s.Panel,
-                GlassBottom = s.Panel,
-                GlassRim = s.LineStrong,
-                ProgressTrack = s.Track,
-                ProgressFill = s.Accent,
-                Thumb = Color.White,
-                QualityBackground = s.CyanFill,
-                QualityText = s.Cyan,
-            },
             Nav = new NavTokens
             {
                 NormalText = s.TextDim,
@@ -391,35 +422,6 @@ internal static class SpicaKgThemeDefinitions
                 SectionText = s.TextMuted,
                 ItemText = s.TextDim,
                 ActiveIndicator = s.Accent,
-            },
-            SongRow = new SongRowTokens
-            {
-                Background = s.Surface,
-                SelectedBackground = s.Soft,
-                HoverBackground = s.RowHoverBackground,
-                PrimaryText = s.Text,
-                SecondaryText = s.TextDim,
-                Divider = s.Line,
-            },
-            Hero = new HeroTokens
-            {
-                Background = s.Surface,
-                GradientFrom = s.Accent,
-                GradientTo = s.GradTo,
-                TitleText = Color.White,
-                SubtitleText = s.WhiteText,
-                Scrim = s.Scrim,
-                Shadow = s.Shadow,
-                ActionBackground = s.HeroActionBackground,
-                ActionHoverBackground = s.HeroActionHover,
-                ActionText = s.HeroActionText,
-                ControlFill = s.HeroControlFill,
-                ControlFillHover = s.HeroControlFillHover,
-                ControlBorder = s.HeroControlBorder,
-                RowActive = s.HeroRowActive,
-                RowHover = s.HeroRowHover,
-                RowActionBorder = s.HeroRowActionBorder,
-                PillHoverAlpha = s.HeroPillHoverAlpha,
             },
             Chip = new ChipTokens
             {
@@ -531,7 +533,6 @@ internal static class SpicaKgThemeDefinitions
                 CardShadow = s.CardShadow,
                 CardShadowHover = s.CardShadowHover,
             },
-            Media = BuildMedia(s),
             Caption = new TextStyle { Color = s.TextMuted, Scale = SpicaKgTheme.ScaleFor(11f), AlignY = 0.5f },
             Body = new TextStyle { Color = s.Text, Scale = SpicaKgTheme.ScaleFor(13f), AlignY = 0.5f },
             BodyStrong = new TextStyle { Color = s.Text, Scale = SpicaKgTheme.ScaleFor(13f), AlignY = 0.5f, Bold = true },
@@ -655,6 +656,7 @@ internal static class SpicaKgThemeDefinitions
     private static ThemeStyles BuildStyles(Theme t)
     {
         var tok = t.ResolvedTokens;
+        var app = t.App();
         var p = t.Palette;
         var scale = t.TypeScale;
         var s = ThemeStyles.Create(t);
@@ -759,7 +761,7 @@ internal static class SpicaKgThemeDefinitions
         {
             Body = Look.Of(
                 Box(Color.Transparent, Color.Transparent, 0f, 16f),
-                hover: Box(tok.SongRow.HoverBackground, Color.Transparent, 0f, 16f),
+                hover: Box(app.SongRow.HoverBackground, Color.Transparent, 0f, 16f),
                 selected: Box(Color.Transparent, line.HairlineStrong, 1f, 16f)),
             Title = Look.Of(Text(text.Primary, 13f), selected: Text(text.Primary, 13f, bold: true)),
             Secondary = Look.Of(Text(text.Secondary, 12f)),

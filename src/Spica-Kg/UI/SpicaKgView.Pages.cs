@@ -299,7 +299,7 @@ internal sealed partial class SpicaKgView
         bool wide = ui.Context.SizeClass == SizeClass.Wide;
         string coverKey = card.Songs.Length > 0 ? card.Songs[0].Cover : "";
         var cover = coverKey.Length > 0 ? _ctx.Cover(coverKey, CoverRole.Hero) : null;
-        var wash = HeroView.Wash(_assets, coverKey, tok);
+        var wash = HeroView.Wash(_assets, coverKey, tok, ui.Theme.App());
         var surface = HeroView.DrawSurface(ref ui, hero, DiscoverWashBase, wash, SpicaKgTheme.Radius.Hero);
         var tone = ColorTone.OnMedia(surface.BgB);
         Color ink = tone.Ink;
@@ -372,7 +372,7 @@ internal sealed partial class SpicaKgView
         float coverSize = MathF.Min(bodyH, wide ? 196f : 180f);
         var coverRect = new Rect(innerX, bodyTop + (bodyH - coverSize) * 0.5f, coverSize, coverSize);
         var coverSt = ui.Action(DiscoverHeroCoverId, coverRect, focusRadius: 14f);
-        ui.Shadow(coverRect, 14f, tok.Media.CoverShadow);
+        ui.Shadow(coverRect, 14f, ui.Theme.App().Media.CoverShadow);
         bool coverFading = ui.CrossFadeImage(DiscoverHeroCoverFadeId, coverRect, cover, WidgetId.Hash(coverKey), 0.32f);
         if (!coverFading && cover is null)
             HeroView.DrawCoverPlaceholder(ref ui, coverRect, 14f, surface.BgA, surface.BgB, dim, 44f);
@@ -382,7 +382,7 @@ internal sealed partial class SpicaKgView
                 ui.Box(coverRect, Fill(Color.Black.WithAlpha(0.46f * coverSt.HoverT), 14f));
             ui.Icon(IconId.Play, coverRect.Center(28f, 28f), Color.White.WithAlpha(coverSt.HoverT));
         }
-        ui.Box(coverRect, Outline(Color.Transparent, tok.Media.CoverBorder, 14f));
+        ui.Box(coverRect, Outline(Color.Transparent, ui.Theme.App().Media.CoverBorder, 14f));
         if (Pressed(coverSt))
         {
             if (tracks.Length > 0) _store.PlayAll(tracks, card.Title);
@@ -411,7 +411,7 @@ internal sealed partial class SpicaKgView
     private static int DrawDiscoverHeroPills(ref Ui ui, DiscoverCard[] cards, float innerX, float top,
         float pillsW, int active, in Color ink, in Color dim, float scale12)
     {
-        var hero = ui.Theme.ResolvedTokens.Hero;
+        var hero = ui.Theme.App().Hero;
         float px = innerX;
         for (int i = 0; i < cards.Length; i++)
         {
@@ -434,7 +434,7 @@ internal sealed partial class SpicaKgView
 
     private static bool DrawDiscoverHeroStep(ref Ui ui, int id, in Rect r, IconId icon, in Color ink)
     {
-        var hero = ui.Theme.ResolvedTokens.Hero;
+        var hero = ui.Theme.App().Hero;
         var st = ui.Action(id, r, focusRadius: 13f);
         using (ui.PushTransform(r, 1f - 0.06f * st.PressT))
         {
@@ -448,7 +448,7 @@ internal sealed partial class SpicaKgView
     private static bool DrawDiscoverHeroGhost(ref Ui ui, int id, in Rect r, string label, in Color ink,
         in Color dim)
     {
-        var hero = ui.Theme.ResolvedTokens.Hero;
+        var hero = ui.Theme.App().Hero;
         var st = ui.Action(id, r, focusRadius: 15f);
         if (st.HoverT > 0.01f)
         {
@@ -470,7 +470,7 @@ internal sealed partial class SpicaKgView
     {
         var s = _state;
         var tok = ui.Theme.ResolvedTokens;
-        var hero = tok.Hero;
+        var hero = ui.Theme.App().Hero;
         int rowId = DiscoverIdBase + 10 + index;
         var rowSt = ui.Action(rowId, row, focusRadius: 10f);
         bool active = track == s.Playing;
@@ -2334,7 +2334,7 @@ internal sealed partial class SpicaKgView
         bool inFm = activeIndex >= 0;
         string coverKey = song is not null ? song.Cover : "";
         var cover = hasSong && coverKey.Length > 0 ? _ctx.Cover(coverKey, CoverRole.Hero) : null;
-        var wash = HeroView.Wash(_assets, coverKey, tok);
+        var wash = HeroView.Wash(_assets, coverKey, tok, ui.Theme.App());
         var surface = HeroView.DrawSurface(ref ui, hero, FmWashBase, wash, SpicaKgTheme.Radius.Hero);
         var tone = ColorTone.OnMedia(wash.BgB);
         float swap = ui.KeyFade(FmSwapFadeId, hasSong ? featuredTrack : -1, 0.28f);
@@ -2356,7 +2356,7 @@ internal sealed partial class SpicaKgView
         bool hasSong, bool busy, bool inFm, bool compact, bool wide,
         in Color bgA, in Color bgB, in Color dim, string primaryLabel)
     {
-        var media = ui.Theme.ResolvedTokens.Media;
+        var media = ui.Theme.App().Media;
         float coverSize = compact ? 148f : wide ? 184f : 168f;
         float coverPad = compact ? 14f : 16f;
         var coverRect = new Rect(hero.X + coverPad, hero.Y + coverPad, coverSize, coverSize);
@@ -2655,7 +2655,7 @@ internal sealed partial class SpicaKgView
         in Color ink)
     {
         var tok = ui.Theme.ResolvedTokens;
-        var hero = tok.Hero;
+        var hero = ui.Theme.App().Hero;
         Color bg = hero.ControlFill;
         Color bgHot = hero.ControlFillHover;
         Color rim = tok.Line.HairlineStrong;
@@ -2752,9 +2752,9 @@ internal sealed partial class SpicaKgView
     private void DrawArtistHero(ref Ui ui, in Rect hero, Artist? a, PlayerState s, bool compact, bool wide)
     {
         var tok = ui.Theme.ResolvedTokens;
-        var media = tok.Media;
+        var media = ui.Theme.App().Media;
         string avatarKey = a?.Avatar ?? "";
-        var wash = HeroView.Wash(_assets, avatarKey, tok);
+        var wash = HeroView.Wash(_assets, avatarKey, tok, ui.Theme.App());
         var surface = HeroView.DrawSurface(ref ui, hero, ArtistWashBase, wash, SpicaKgTheme.Radius.Xl);
         var tone = ColorTone.OnMedia(wash.BgB);
         var ink = tone.Ink;
@@ -2847,7 +2847,7 @@ internal sealed partial class SpicaKgView
                 var coverRect = new Rect(r.X, r.Y, cover, cover);
                 if (st.HoverT > 0.01f)
                     ui.Shadow(coverRect, SpicaKgTheme.Radius.Md,
-                        tok.Media.CoverShadowHover.MultiplyAlpha(st.HoverT));
+                        ui.Theme.App().Media.CoverShadowHover.MultiplyAlpha(st.HoverT));
                 var art = album.Cover.Length > 0 ? _ctx.Cover(album.Cover, CoverRole.Card) : null;
                 if (art is { } img)
                 {

@@ -13,7 +13,8 @@ internal static class Skeleton
     {
         bool animating = ui.Context.AnimationsEnabled;
         float pulse = animating ? 0.55f + 0.45f * MathF.Sin((float)(ui.Context.Now * 2.4)) : 0.75f;
-        Color block = SpicaKgThemeDefinitions.SkeletonBlock(ui.Theme.IsLight, pulse);
+        var app = ui.Theme.App();
+        Color block = Color.Lerp(app.SkeletonDim, app.SkeletonBright, pulse);
         
         if (animating) ui.Context.RequestWakeAt(ui.Context.Now);
         var col = content.Inset(24f, 18f, 24f, 12f);

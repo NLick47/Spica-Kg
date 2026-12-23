@@ -10,10 +10,10 @@ using SpicaKg.App;
 
 namespace SpicaKg.UI;
 
-internal sealed class TrayMenu : ISatelliteApp
+internal sealed class TrayMenu : IWindowApp
 {
     public const int WindowWidth = 372;
-    public const int WindowHeight = 376;
+    public const int WindowHeight = 416;
 
     private const float Margin = 14f;
     private const float CardRadius = 18f;
@@ -38,6 +38,7 @@ internal sealed class TrayMenu : ISatelliteApp
     private const int IdRowWindow = IdBase + 10;
     private const int IdRowLyrics = IdBase + 11;
     private const int IdRowExit = IdBase + 12;
+    private const int IdRowMini = IdBase + 13;
 
     private static readonly Rect CardBounds = new(Margin, Margin, WindowWidth - Margin * 2f, WindowHeight - Margin * 2f);
 
@@ -46,8 +47,10 @@ internal sealed class TrayMenu : ISatelliteApp
     private readonly PlatformServices _platform;
     private readonly Func<bool> _isMainWindowVisible;
     private readonly Action _onToggleWindow;
+    private readonly Func<bool> _isMiniActive;
+    private readonly Action _onMiniMode;
     private readonly Action _onExit;
-    private SatelliteWindow? _window;
+    private SecondaryWindow? _window;
     private ImageStore? _imageStore;
     private ImageHandle _coverHandle;
     private string _coverKey = "";
@@ -62,20 +65,30 @@ internal sealed class TrayMenu : ISatelliteApp
     private float _scrubProgress;
 
     public TrayMenu(AppStore store, ViewAssets assets, PlatformServices platform,
-        Func<bool> isMainWindowVisible, Action onToggleWindow, Action onExit)
+        Func<bool> isMainWindowVisible, Action onToggleWindow,
+        Func<bool> isMiniActive, Action onMiniMode, Action onExit)
     {
         _store = store;
         _assets = assets;
         _platform = platform;
         _isMainWindowVisible = isMainWindowVisible;
         _onToggleWindow = onToggleWindow;
+        _isMiniActive = isMiniActive;
+        _onMiniMode = onMiniMode;
         _onExit = onExit;
     }
 
-    public void Attach(SatelliteWindow window)
+    public void Attach(SecondaryWindow window)
     {
         _window = window;
         _imageStore = window.ImageStore;
+    }
+
+    public void Detach()
+    {
+        ReleaseCover();
+        _window = null;
+        _imageStore = null;
     }
 
     public void RequestOpen(int screenX, int screenY)
@@ -104,35 +117,6 @@ internal sealed class TrayMenu : ISatelliteApp
         if (duration > 0f) _store.Seek(progress * duration);
     }
 
-    public FontSession BuildFonts(in FontRecipeContext recipe)
-    {
-        var baker = recipe.CreateBaker(14f, 65536);
-        baker.EnableOnDemand();
-
-        var bakery = recipe.CreateBakery(recipe.FontPath, recipe.Text, 65536);
-        var body = bakery.Bake(14f, bakeCharset: false);
-        var fonts = new FontSet(body ?? baker.Table);
-        fonts.SetFactory(size => bakery.BakePhysical(size, bakeCharset: false));
-
-        FontBakery? boldBakery = null;
-        if (recipe.BoldFontPath is not null)
-        {
-            boldBakery = recipe.CreateBakery(recipe.BoldFontPath, recipe.Text, 65536, isBold: true);
-            if (boldBakery.Bake(14f, bakeCharset: false) is not null)
-            {
-                fonts.SetBoldFactory(size =>
-                {
-                    var boldTable = boldBakery.BakePhysical(size, bakeCharset: false);
-                    if (boldTable is null) return null;
-                    var normal = bakery.BakePhysical(size, bakeCharset: false);
-                    if (normal is not null) boldTable.AddFallback(normal);
-                    return boldTable;
-                });
-            }
-        }
-        return new FontSession(baker, bakery, boldBakery, fonts);
-    }
-
     public void Update(in HostFrame frame)
     {
         if (_window is not { } window) return;
@@ -158,7 +142,7 @@ internal sealed class TrayMenu : ISatelliteApp
             Close();
     }
 
-    private void Open(in HostFrame frame, SatelliteWindow window)
+    private void Open(in HostFrame frame, SecondaryWindow window)
     {
         _pendingOpen = false;
         _scrubActive = false;
@@ -251,7 +235,7 @@ internal sealed class TrayMenu : ISatelliteApp
         bool lyricsOn, bool windowVisible, AtlasRect? cover)
     {
         var tok = ui.Theme.ResolvedTokens;
-        var accent = tok.Player.Accent;
+        var accent = ui.Theme.App().Player.Accent;
         var accentTo = tok.Accent.GradientTo;
         var like = tok.Effect.Like;
         var primaryText = tok.Table.RowText;
@@ -259,7 +243,7 @@ internal sealed class TrayMenu : ISatelliteApp
         var line = tok.Divider;
         var border = tok.Card.Border;
         var hoverFill = tok.Nav.HoverBackground;
-        var track = tok.Player.ProgressTrack;
+        var track = ui.Theme.App().Player.ProgressTrack;
         var danger = ui.Theme.Palette.Danger;
 
         var card = CardBounds;
@@ -303,7 +287,8 @@ internal sealed class TrayMenu : ISatelliteApp
             y += 1f + 8f;
 
             var windowRow = new Rect(x, y, w, RowH);
-            var lyricsRow = new Rect(x, windowRow.Bottom + RowGap, w, RowH);
+            var miniRow = new Rect(x, windowRow.Bottom + RowGap, w, RowH);
+            var lyricsRow = new Rect(x, miniRow.Bottom + RowGap, w, RowH);
             var exitRow = new Rect(x, lyricsRow.Bottom + ExitGap, w, RowH);
 
             var windowSt = DrawActionRow(ref ui, IdRowWindow, windowRow,
@@ -314,6 +299,16 @@ internal sealed class TrayMenu : ISatelliteApp
             {
                 Close();
                 _onToggleWindow();
+                return;
+            }
+
+            var miniSt = DrawActionRow(ref ui, IdRowMini, miniRow, IconId.DockBottom,
+                _isMiniActive() ? "关闭小窗口" : "小窗口模式",
+                primaryText, secondaryText, hoverFill, danger, dangerStyle: false);
+            if (miniSt.Clicked || miniSt.Activated)
+            {
+                Close();
+                _onMiniMode();
                 return;
             }
 
@@ -644,7 +639,7 @@ internal sealed class TrayMenu : ISatelliteApp
 
         float onT = ui.AnimValue(IdRowLyrics ^ 0x5EED, on ? 1f : 0f, 0.08f);
         var tok = ui.Theme.ResolvedTokens;
-        Color offTrack = tok.Player.ProgressTrack;
+        Color offTrack = ui.Theme.App().Player.ProgressTrack;
         ui.Box(sw, Kit.Fill(Color.Lerp(offTrack, accent, onT), switchH * 0.5f));
         float knobR = 7f;
         float travel = switchW - knobR * 2f - 4f;

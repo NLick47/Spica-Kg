@@ -666,7 +666,13 @@ public sealed partial class AppStore
         _localDirty = true;
     }
 
-    
+    public void SetPlayMode(PlayMode mode)
+    {
+        if (Player is not { } player || !Enum.IsDefined(mode) || player.Mode == mode) return;
+        player.SetMode(mode);
+        _localDirty = true;
+    }
+
     
     public void ToggleLike(int track)
     {
@@ -771,6 +777,27 @@ public sealed partial class AppStore
     {
         if (_prefs.DesktopLyricsTranslation == on) return;
         _prefs = _prefs with { DesktopLyricsTranslation = on };
+        _localDirty = true;
+    }
+
+    public void SetMiniAlwaysOnTop(bool on)
+    {
+        if (_prefs.MiniAlwaysOnTop == on) return;
+        _prefs = _prefs with { MiniAlwaysOnTop = on };
+        _localDirty = true;
+    }
+
+    public void SetMiniLyricsVisible(bool visible)
+    {
+        if (_prefs.MiniLyricsVisible == visible) return;
+        _prefs = _prefs with { MiniLyricsVisible = visible };
+        _localDirty = true;
+    }
+
+    public void SetMiniPosition(int x, int y)
+    {
+        if (_prefs.MiniX == x && _prefs.MiniY == y) return;
+        _prefs = _prefs with { MiniX = x, MiniY = y };
         _localDirty = true;
     }
 

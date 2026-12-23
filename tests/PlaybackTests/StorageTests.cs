@@ -348,6 +348,67 @@ internal static partial class Program
         }
     }
 
+    private static void MiniWindowPrefs()
+    {
+        Check(!LocalState.Empty.MiniAlwaysOnTop && LocalState.Empty.MiniLyricsVisible
+            && LocalState.Empty.MiniX < 0 && LocalState.Empty.MiniY < 0,
+            "小窗口默认不置顶、显示歌词且未记录位置");
+
+        var local = new MemoryLocalStateStore();
+        var store = new AppStore(new FakeBackend(), new NullSessions(), local, new ScriptedAudioPlayer());
+        store.Start();
+        WaitFor(store, () => store.Content == LoadState.Ready, "content ready");
+        store.SetPlayMode(PlayMode.Sequential);
+        Check(store.Player!.Mode == PlayMode.Sequential, "小窗口快捷控制可直接切换播放模式");
+        store.SetPlayMode((PlayMode)99);
+        Check(store.Player!.Mode == PlayMode.Sequential, "非法播放模式被忽略");
+        store.SetMiniAlwaysOnTop(true);
+        store.SetMiniLyricsVisible(false);
+        store.SetMiniLyricsVisible(false);
+        store.SetMiniPosition(120, 240);
+        store.SetMiniPosition(120, 240);
+        Check(store.MiniAlwaysOnTop && !store.MiniLyricsVisible && store.MiniX == 120 && store.MiniY == 240,
+            "小窗口置顶、歌词显隐与位置立即生效");
+        store.Flush(force: true);
+
+        var restored = new AppStore(new FakeBackend(), new NullSessions(), local, new ScriptedAudioPlayer());
+        restored.Start();
+        WaitFor(restored, () => restored.Content == LoadState.Ready, "restored content ready");
+        Check(restored.MiniAlwaysOnTop && !restored.MiniLyricsVisible && restored.MiniX == 120 && restored.MiniY == 240,
+            "小窗口偏好随本机状态恢复");
+        Check(restored.Player!.Mode == PlayMode.Sequential, "小窗口选择的播放模式随本机状态恢复");
+
+        string path = Path.Combine(Path.GetTempPath(), $"spica-mini-{Environment.ProcessId}.json");
+        string songsPath = Path.ChangeExtension(path, ".songs.json");
+        try
+        {
+            var file = new FileLocalStateStore(path);
+            file.Save(new LocalState([], [], PlayMode.Loop, 0.72f)
+            {
+                MiniAlwaysOnTop = true,
+                MiniLyricsVisible = false,
+                MiniX = 900,
+                MiniY = 600,
+            });
+            file.Flush();
+            var loaded = new FileLocalStateStore(path).Load();
+            Check(loaded.MiniAlwaysOnTop && !loaded.MiniLyricsVisible
+                && loaded.MiniX == 900 && loaded.MiniY == 600,
+                "状态文件保存并恢复小窗口偏好");
+
+            File.WriteAllText(path, """{"Version":6,"Prefs":{}}""");
+            var legacy = new FileLocalStateStore(path).Load();
+            Check(!legacy.MiniAlwaysOnTop && legacy.MiniLyricsVisible
+                && legacy.MiniX < 0 && legacy.MiniY < 0,
+                "旧状态文件缺少小窗口字段时使用默认值");
+        }
+        finally
+        {
+            try { File.Delete(path); } catch { }
+            try { File.Delete(songsPath); } catch { }
+        }
+    }
+
     private static void SettingsPreferences()
     {
         Check(LocalState.Empty.CheckUpdates, "启动时检查更新默认开启");
