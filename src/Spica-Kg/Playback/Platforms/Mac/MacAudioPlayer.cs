@@ -176,6 +176,7 @@ public sealed unsafe class MacAudioPlayer : IAudioPlayer
     public void Pump()
     {
         if (_player == IntPtr.Zero) return;
+        using var pool = AutoreleasePoolScope.Enter();
         ObjC.Pump(0.004);
 
         

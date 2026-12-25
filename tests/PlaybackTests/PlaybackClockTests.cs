@@ -338,6 +338,28 @@ internal static partial class Program
             "无法定位到目标进度的音源显式失败而不是停在旧位置冒充播放");
     }
 
+    private static void AudioLoadTimeoutFailsExplicitly()
+    {
+        long now = 100;
+        var audio = new ScriptedAudioPlayer { ReadyFrames = 1000 };
+        var clock = new PlaybackClock(audio, () => now);
+        clock.Begin(0, true);
+        now += 60_000;
+        clock.Tick();
+        Check(clock.IsPreparing && !clock.Failed, "取流阶段不套用音频加载超时");
+
+        clock.Attach("url", 240);
+        for (int i = 0; i < 5; i++) clock.Tick();
+        now += PlaybackClock.AudioLoadTimeoutMs - 1;
+        clock.Tick();
+        Check(clock.IsPreparing && !clock.Failed, "音频加载超时前保持准备状态");
+        now += 1;
+        clock.Tick();
+        Check(clock.Failed && clock.Error == "加载超时" && !clock.IsPlaying
+            && MathF.Abs(clock.Position) < 0.001f,
+            "音频加载超时后明确失败而不是无限等待", $"state={clock.Failed} err={clock.Error}");
+    }
+
     private static void QualitySwitchDuringPrepareAppliesSeekAndPause()
     {
         var session = new AuthSession("42", "tok", "", DateTimeOffset.MaxValue,

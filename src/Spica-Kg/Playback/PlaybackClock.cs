@@ -10,8 +10,10 @@ public sealed class PlaybackClock
     private const double SeekSettleTolerance = 0.05;
     private const int PlaybackGraceTicks = 4;
     private const int ReconcileRetryTicks = 12;
+    internal const long AudioLoadTimeoutMs = 15_000;
 
     private readonly IAudioPlayer _audio;
+    private readonly Func<long> _nowMs;
     private Phase _phase = Phase.Idle;
     private double _anchor;
     private double _sourceOffset;
@@ -20,9 +22,18 @@ public sealed class PlaybackClock
     private bool _seeking;
     private int _mismatchTicks;
     private int _reconcileAttempts;
+    private long _loadStartedAtMs;
     private string? _failureError;
 
-    public PlaybackClock(IAudioPlayer audio) => _audio = audio;
+    public PlaybackClock(IAudioPlayer audio) : this(audio, static () => Environment.TickCount64)
+    {
+    }
+
+    internal PlaybackClock(IAudioPlayer audio, Func<long> nowMs)
+    {
+        _audio = audio;
+        _nowMs = nowMs;
+    }
 
     public string? Error => _failureError ?? _audio.Error;
 
@@ -100,6 +111,7 @@ public sealed class PlaybackClock
 
         _anchor = seconds;
         _lastLivePosition = seconds;
+        _loadStartedAtMs = _nowMs();
         ResetReconcile();
         if (attached)
             _audio.Seek(SourceFromCanonical(seconds, _sourceOffset));
@@ -116,6 +128,12 @@ public sealed class PlaybackClock
                 {
                     _anchor = clamped;
                     _lastLivePosition = clamped;
+                }
+                if (_audio.State is PlaybackState.Loading or PlaybackState.Idle
+                    && _nowMs() - _loadStartedAtMs >= AudioLoadTimeoutMs)
+                {
+                    Fail("加载超时");
+                    break;
                 }
                 switch (_audio.State)
                 {
@@ -165,6 +183,7 @@ public sealed class PlaybackClock
         _sourceOffset = sourceOffset;
         _wantPlaying = wantPlaying;
         _lastLivePosition = _anchor;
+        _loadStartedAtMs = _nowMs();
         _failureError = null;
         ResetSeek();
         ResetReconcile();

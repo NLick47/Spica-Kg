@@ -347,6 +347,72 @@ internal static partial class Program
         }
     }
 
+    private static void MacPlayerPlaysLocalFile()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"spica-mac-play-{Environment.ProcessId}.wav");
+        try
+        {
+            WriteSilentWav(path, seconds: 3, sampleRate: 44100);
+            using var player = new MacAudioPlayer { Volume = 0f };
+            string uri = new Uri(path).AbsoluteUri;
+            var sw = Stopwatch.StartNew();
+            player.Load(uri, 3.0, 0, autoPlay: true);
+            bool started = false;
+            while (sw.ElapsedMilliseconds < 3000)
+            {
+                player.Pump();
+                if (player.State == PlaybackState.Playing) { started = true; break; }
+                if (player.State == PlaybackState.Failed) break;
+                Thread.Sleep(8);
+            }
+            Check(started, "mac 播放器能从本地音频开始播放",
+                $"state={player.State} err={player.Error}");
+
+            player.Seek(1.5);
+            sw.Restart();
+            bool seeked = false;
+            while (sw.ElapsedMilliseconds < 2000)
+            {
+                player.Pump();
+                if (player.State == PlaybackState.Playing && player.Position >= 1.5)
+                {
+                    seeked = true;
+                    break;
+                }
+                if (player.State == PlaybackState.Failed) break;
+                Thread.Sleep(8);
+            }
+            Check(seeked, "mac 播放器定位后继续播放",
+                $"state={player.State} pos={player.Position:F3} err={player.Error}");
+
+            player.Load(uri, 3.0, 0.5, autoPlay: true);
+            sw.Restart();
+            bool reloaded = false;
+            while (sw.ElapsedMilliseconds < 2000)
+            {
+                player.Pump();
+                if (player.State == PlaybackState.Playing && player.Position >= 0.5)
+                {
+                    reloaded = true;
+                    break;
+                }
+                if (player.State == PlaybackState.Failed) break;
+                Thread.Sleep(8);
+            }
+            Check(reloaded, "mac 播放器切歌后从目标位置开始播放",
+                $"state={player.State} pos={player.Position:F3} err={player.Error}");
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine("FAIL mac player test: " + ex.Message);
+            _failures++;
+        }
+        finally
+        {
+            try { File.Delete(path); } catch { }
+        }
+    }
+
     private static void MacTrayTextEncoding()
     {
         NativeLibrary.Load("/System/Library/Frameworks/Foundation.framework/Foundation");

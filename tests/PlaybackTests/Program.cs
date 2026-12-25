@@ -56,6 +56,7 @@ internal static partial class Program
         SourceOffsetMapsCanonicalTimeline();
         SourceMisalignmentIsReconciled();
         UnpositionableSourceFailsExplicitly();
+        AudioLoadTimeoutFailsExplicitly();
         QualitySwitchDuringPrepareAppliesSeekAndPause();
         QualityLoadFailureRollsBackSource();
         InitialSourceSwitchCancelsStaleRequest();
@@ -84,6 +85,7 @@ internal static partial class Program
         AudioPlayerSelection();
         AppUpdateCheckerTests();
         if (OperatingSystem.IsMacOS()) MacNowPlayingUpdates();
+        if (OperatingSystem.IsMacOS()) MacPlayerPlaysLocalFile();
         if (OperatingSystem.IsMacOS()) MacTrayTextEncoding();
         if (OperatingSystem.IsWindows()) WindowsPlayerSeeksBeforePlaying();
         if (OperatingSystem.IsWindows()) WindowsClockSeeksStaySynced();

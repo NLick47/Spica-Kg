@@ -227,6 +227,21 @@ internal static partial class ObjC
     private static partial int CFRunLoopRunInMode(IntPtr mode, double seconds, int returnAfterSourceHandled);
 }
 
+internal readonly struct AutoreleasePoolScope : IDisposable
+{
+    private readonly IntPtr _pool;
+
+    private AutoreleasePoolScope(IntPtr pool) => _pool = pool;
+
+    public static AutoreleasePoolScope Enter()
+        => new(OperatingSystem.IsMacOS() ? ObjC.Send(ObjC.NsAutoreleasePool, ObjC.New) : IntPtr.Zero);
+
+    public void Dispose()
+    {
+        if (_pool != IntPtr.Zero) ObjC.Send(_pool, ObjC.Drain);
+    }
+}
+
 [StructLayout(LayoutKind.Sequential)]
 internal unsafe struct BlockDescriptor
 {
