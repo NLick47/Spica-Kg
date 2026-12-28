@@ -15,7 +15,7 @@ namespace SpicaKg.UI;
 
 internal sealed partial class SpicaKgView
 {
-    public const float SidebarMinW = 68f;
+    public const float SidebarMinW = 80f;
     public const float TopBarH = 72f;
 
 
