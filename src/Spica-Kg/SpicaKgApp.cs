@@ -277,7 +277,7 @@ internal sealed partial class SpicaKgApp : IHostedApp
 
     public void Draw(ref Ui ui) => _view.Draw(ref ui);
 
-    internal void RequestShowFromSecondInstance() => PostTray(ShowMainWindow);
+    internal void RequestShowFromSecondInstance() => PostTray(ReopenPrimaryWindow);
 
     public IFrameTransition? TakeTransitionRequest()
     {

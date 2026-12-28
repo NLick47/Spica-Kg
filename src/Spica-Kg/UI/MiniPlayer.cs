@@ -20,20 +20,23 @@ internal sealed class MiniPlayer : IWindowApp
 
     private static readonly string[] BilingualLabels = ["原文", "双语"];
 
-    private const float Margin = 20f;
-    private const float CardWidth = 360f;
-    private const float CardHeightLyrics = 146f;
-    private const float CardHeightPure = 116f;
-    private const float CardRadius = 20f;
-    private const float CardPadX = 14f;
-    private const float CardPadY = 12f;
-    private const float CoverLyrics = 104f;
-    private const float CoverPure = 84f;
-    private const float CoverGap = 14f;
+    private const float Margin = 14f;
+    private const float CardWidth = 432f;
+    private const float CardHeightPure = 68f;
+    private const float CardHeightLyrics = 84f;
+    private const float CardHeightQueue = 140f;
+    private const float CardRadius = 12f;
+    private const float QueuePadX = 12f;
+    private const float QueuePadY = 10f;
+    private const float CoverLyrics = 54f;
+    private const float CoverPure = 48f;
+    private const float CoverGap = 10f;
+    private const float ToolSize = 18f;
+    private const float ToolGap = 1f;
+    private const float ActionSize = 26f;
     private const float PanelWidth = 300f;
     private const float PanelHeight = 194f;
     private const float PanelGap = 8f;
-    private const float ToolsWidth = 64f;
 
     private const int IdBase = 0x7C00_0000;
     private const int IdCover = IdBase + 1;
@@ -51,6 +54,8 @@ internal sealed class MiniPlayer : IWindowApp
     private const int IdLike = IdBase + 13;
     private const int IdVolume = IdBase + 14;
     private const int IdQueueEntry = IdBase + 15;
+    private const int IdQueueButton = IdBase + 16;
+    private const int IdModeButton = IdBase + 17;
     private const int IdModeBase = IdBase + 20;
     private const int IdBilingualBase = IdBase + 30;
     private const int IdQualityBase = IdBase + 40;
@@ -92,7 +97,6 @@ internal sealed class MiniPlayer : IWindowApp
     private float _seekProgress;
     private int _lyricTrack = -1;
     private int _lyricIndex = -1;
-    private bool _pointerInCard;
     private int _frames;
     private bool _shotCaptured;
     private bool _coverSeen;
@@ -147,7 +151,6 @@ internal sealed class MiniPlayer : IWindowApp
         _seekProgress = 0f;
         _lyricTrack = -1;
         _lyricIndex = -1;
-        _pointerInCard = false;
         _frames = 0;
         _shotCaptured = false;
         _coverSeen = false;
@@ -178,7 +181,7 @@ internal sealed class MiniPlayer : IWindowApp
     }
 
     private float CardHeightNow()
-        => (_queueOpen || _store.MiniLyricsVisible) ? CardHeightLyrics : CardHeightPure;
+        => _queueOpen ? CardHeightQueue : _store.MiniLyricsVisible ? CardHeightLyrics : CardHeightPure;
 
     private static float ScaleOf(SecondaryWindow window)
         => window.CoordinateScale > 0f ? window.CoordinateScale : 1f;
@@ -240,7 +243,7 @@ internal sealed class MiniPlayer : IWindowApp
     {
         bool queue = _queueOpen;
         bool panel = _optionsOpen && !queue;
-        float cardH = (queue || _store.MiniLyricsVisible) ? CardHeightLyrics : CardHeightPure;
+        float cardH = CardHeightNow();
         float cardY = Margin + (panel && !_panelBelow ? PanelHeight + PanelGap : 0f);
         var layout = new Layout
         {
@@ -248,48 +251,66 @@ internal sealed class MiniPlayer : IWindowApp
             WindowH = Margin * 2f + cardH + (panel ? PanelHeight + PanelGap : 0f),
             Card = new Rect(Margin, cardY, CardWidth, cardH)
         };
+        var card = layout.Card;
         if (panel)
         {
-            layout.Panel = new Rect(Margin + CardWidth - PanelWidth,
-                _panelBelow ? layout.Card.Bottom + PanelGap : Margin, PanelWidth, PanelHeight);
+            layout.Panel = new Rect(card.X + card.W - PanelWidth,
+                _panelBelow ? card.Bottom + PanelGap : Margin, PanelWidth, PanelHeight);
         }
 
-        float coverSize = cardH > CardHeightPure + 1f ? CoverLyrics : CoverPure;
-        float innerH = cardH - CardPadY * 2f;
-        float mainX = Margin + CardPadX + coverSize + CoverGap;
-        float mainY = cardY + CardPadY;
-        float mainW = CardWidth - CardPadX * 2f - coverSize - CoverGap;
-        float mainH = innerH;
-        float coverY = mainY + (mainH - coverSize) * 0.5f;
-        layout.Cover = new Rect(Margin + CardPadX, coverY, coverSize, coverSize);
-        layout.MainX = mainX;
-        layout.MainY = mainY;
-        layout.MainW = mainW;
-        layout.MainH = mainH;
-        layout.Main = new Rect(mainX, mainY, mainW, mainH);
+        float toolsH = ToolSize * 3f + ToolGap * 2f;
+        float toolsX = card.X + 7f;
+        float toolsY = card.Y + (cardH - toolsH) * 0.5f;
+        layout.CloseRect = new Rect(toolsX, toolsY, ToolSize, ToolSize);
+        layout.RestoreRect = new Rect(toolsX, toolsY + ToolSize + ToolGap, ToolSize, ToolSize);
+        layout.PinRect = new Rect(toolsX, toolsY + (ToolSize + ToolGap) * 2f, ToolSize, ToolSize);
 
-        float toolsX = mainX + mainW - ToolsWidth;
-        layout.PinRect = new Rect(toolsX, mainY, 20f, 20f);
-        layout.RestoreRect = new Rect(toolsX + 22f, mainY, 20f, 20f);
-        layout.CloseRect = new Rect(toolsX + 44f, mainY, 20f, 20f);
-        layout.TitleRect = new Rect(mainX + 15f, mainY, mainW - 15f, 18f);
-        layout.MetaRect = new Rect(mainX, mainY + 18f, mainW, 14f);
-        layout.LyricRect = new Rect(mainX, mainY + 35f, mainW, 29f);
+        bool lyrics = !queue && _store.MiniLyricsVisible;
+        float coverSize = cardH > CardHeightPure + 0.5f && !queue ? CoverLyrics : CoverPure;
+        float coverX = toolsX + ToolSize + 6f;
+        float coverY = card.Y + (cardH - coverSize) * 0.5f;
+        layout.Cover = new Rect(coverX, coverY, coverSize, coverSize);
 
-        float controlsY = mainY + mainH - 34f;
-        layout.ControlsY = controlsY;
-        layout.PrevRect = new Rect(mainX, controlsY + 3f, 28f, 28f);
-        layout.PlayRect = new Rect(mainX + 32f, controlsY, 32f, 32f);
-        layout.NextRect = new Rect(mainX + 68f, controlsY + 3f, 28f, 28f);
-        layout.MoreRect = new Rect(mainX + mainW - 26f, controlsY + 4f, 26f, 26f);
-        layout.LyricBtnRect = new Rect(layout.MoreRect.X - 28f, controlsY + 4f, 26f, 26f);
-        float seekCenterY = controlsY - 12f;
-        layout.TimeNowRect = new Rect(mainX, seekCenterY - 7f, 26f, 14f);
-        layout.TimeTotalRect = new Rect(mainX + mainW - 26f, seekCenterY - 7f, 26f, 14f);
-        layout.SeekTrackX = mainX + 32f;
-        layout.SeekW = mainW - 64f;
-        layout.SeekTrackRect = new Rect(layout.SeekTrackX, seekCenterY - 7f, layout.SeekW, 14f);
-        layout.SeekHit = new Rect(layout.SeekTrackX, seekCenterY - 8f, layout.SeekW, 16f);
+        float actionY = card.Y + (cardH - ActionSize) * 0.5f;
+        float actionX = card.Right - 6f - ActionSize * 5f;
+        layout.LikeRect = new Rect(actionX, actionY, ActionSize, ActionSize);
+        layout.LyricBtnRect = new Rect(actionX + ActionSize, actionY, ActionSize, ActionSize);
+        layout.ModeRect = new Rect(actionX + ActionSize * 2f, actionY, ActionSize, ActionSize);
+        layout.QueueRect = new Rect(actionX + ActionSize * 3f, actionY, ActionSize, ActionSize);
+        layout.MoreRect = new Rect(actionX + ActionSize * 4f, actionY, ActionSize, ActionSize);
+
+        float textX = layout.Cover.Right + CoverGap;
+        float textW = MathF.Max(80f, actionX - 8f - textX);
+        float middleH = MathF.Max(30f, cardH - 22f);
+        layout.MiddleRect = new Rect(textX - 4f, card.Y + (cardH - middleH) * 0.5f,
+            actionX - 4f - textX, middleH);
+        const float TransportSide = 28f;
+        const float TransportPlay = 36f;
+        const float TransportGap = 10f;
+        float transportX = layout.MiddleRect.X + 12f;
+        float transportCy = layout.MiddleRect.CenterY;
+        layout.PrevRect = new Rect(transportX, transportCy - TransportSide * 0.5f, TransportSide, TransportSide);
+        layout.PlayRect = new Rect(layout.PrevRect.Right + TransportGap,
+            transportCy - TransportPlay * 0.5f, TransportPlay, TransportPlay);
+        layout.NextRect = new Rect(layout.PlayRect.Right + TransportGap,
+            transportCy - TransportSide * 0.5f, TransportSide, TransportSide);
+        const float TitleH = 17f;
+        const float MetaH = 14f;
+        const float LyricH = 16f;
+        const float TransH = 12f;
+        float contentH = TitleH + 1f + MetaH;
+        if (lyrics) contentH += 3f + LyricH + (_store.LyricsTranslation ? 1f + TransH : 0f);
+        float top = card.Y + (cardH - contentH) * 0.5f;
+        layout.TitleRect = new Rect(textX, top, textW, TitleH);
+        layout.MetaRect = new Rect(textX, top + TitleH + 1f, textW, MetaH);
+        if (lyrics)
+        {
+            float lyricY = top + TitleH + 1f + MetaH + 3f;
+            layout.LyricRect = new Rect(textX, lyricY, textW, LyricH);
+            layout.TransRect = new Rect(textX, lyricY + LyricH + 1f, textW, TransH);
+        }
+        layout.SeekTrackRect = new Rect(card.X + 10f, card.Bottom - 4f, card.W - 20f, 2f);
+        layout.SeekHit = new Rect(card.X + 6f, card.Bottom - 11f, card.W - 12f, 12f);
         return layout;
     }
 
@@ -346,7 +367,21 @@ internal sealed class MiniPlayer : IWindowApp
         }
         if (_queueOpen && (input.FocusLost || input.EscapePressed)) _queueOpen = false;
 
-        if (!_optionsOpen && !_queueOpen && input.ConsumeShortcut(KeyCode.Space)) _store.TogglePlay();
+        if (!_optionsOpen && !_queueOpen)
+        {
+            bool hasTrack = _store.Player.Playing >= 0;
+            if (input.ConsumeShortcut(KeyCode.Space)) _store.TogglePlay();
+            if (hasTrack && input.ConsumeShortcut(KeyCode.Left)) _store.Prev();
+            if (hasTrack && input.ConsumeShortcut(KeyCode.Right)) _store.Next();
+            if (input.RightPressed && _geometryInit
+                && window.TryGetPointer(out float rx, out float ry)
+                && ComputeLayout().Card.Contains(rx, ry))
+            {
+                _optionsOpen = true;
+                _panelBelow = CanPlacePanelBelow(window, CardHeightNow());
+                _panelShownAt = frame.Now;
+            }
+        }
 
         if (_store.TakeNotice() is { Length: > 0 } notice)
             _toastText = Kit.SingleLine(notice);
@@ -421,11 +456,14 @@ internal sealed class MiniPlayer : IWindowApp
         AddHit(_layout.PrevRect);
         AddHit(_layout.PlayRect);
         AddHit(_layout.NextRect);
-        AddHit(_layout.LyricBtnRect);
-        AddHit(_layout.MoreRect);
-        AddHit(_layout.PinRect);
-        AddHit(_layout.RestoreRect);
         AddHit(_layout.CloseRect);
+        AddHit(_layout.RestoreRect);
+        AddHit(_layout.PinRect);
+        AddHit(_layout.LikeRect);
+        AddHit(_layout.LyricBtnRect);
+        AddHit(_layout.ModeRect);
+        AddHit(_layout.QueueRect);
+        AddHit(_layout.MoreRect);
     }
 
     private void AddHit(in Rect r)
@@ -441,8 +479,6 @@ internal sealed class MiniPlayer : IWindowApp
         var player = _store.Player;
         bool hasTrack = player.Playing >= 0;
         Song? song = hasTrack ? player.Current : null;
-        _pointerInCard = _window.TryGetPointer(out float pointerX, out float pointerY)
-            && layout.Card.Contains(pointerX, pointerY);
 
         ResolveImages(song?.Cover ?? "", song != null);
         var pal = BuildPalette(ui.Theme, ui.Theme.ResolvedTokens);
@@ -456,7 +492,7 @@ internal sealed class MiniPlayer : IWindowApp
             0.985f + 0.015f * appear, 0f, (1f - appear) * 4f))
         {
             DrawFrameShadowAndCard(ref ui, layout, pal, coverSrc);
-            if (showOptions) DrawOptions(ref ui, layout, pal, player, hasTrack);
+            if (showOptions) DrawOptions(ref ui, layout, pal, player);
             if (_toastText.Length > 0)
             {
                 ui.Toast(_toastText);
@@ -468,27 +504,19 @@ internal sealed class MiniPlayer : IWindowApp
     private void DrawFrameShadowAndCard(ref Ui ui, in Layout layout, in Palette pal, AtlasRect? cover)
     {
         var card = layout.Card;
-        ui.Shadow(card, CardRadius, pal.Shadow, 12f, 5f);
-        ui.Shadow(card, CardRadius, pal.ShadowTight, 4f, 1f);
+        ui.Shadow(card, CardRadius, pal.Shadow, 10f, 4f);
         using (ui.ClipRounded(card, CardRadius))
         {
             DrawCardSurface(ref ui, card, pal);
             if (_queueOpen) DrawQueueView(ref ui, layout, pal);
             else DrawMainView(ref ui, layout, pal, cover);
         }
-        ui.Box(card, new BoxStyle
-        {
-            Fill = Color.Transparent,
-            Border = pal.CardBorder,
-            BorderWidth = 1f,
-            Radius = CardRadius,
-            Padding = 0f,
-        });
+        ui.Box(card, Kit.Outline(Color.Transparent, pal.CardBorder, CardRadius));
     }
 
     private static void DrawCardSurface(ref Ui ui, in Rect card, in Palette pal)
     {
-        ui.GradientRect(card, Gradient.Vertical(pal.CardTop, pal.CardBottom));
+        ui.Fill(card, pal.CardFill);
     }
 
     private void DrawMainView(ref Ui ui, in Layout layout, in Palette pal, AtlasRect? cover)
@@ -498,56 +526,128 @@ internal sealed class MiniPlayer : IWindowApp
         bool playing = hasTrack && player.IsPlaying;
         bool canPlay = hasTrack || (_store.Content == LoadState.Ready
             && (player.Daily.Count > 0 || player.QueueCount > 0));
-        bool lyricsMode = layout.Card.H > CardHeightPure + 1f;
         string title = hasTrack ? player.Current.Title : "Spica-Kg";
         if (title.Length == 0) title = hasTrack ? "未知歌曲" : "Spica-Kg";
         string artist = hasTrack ? player.Current.Artist : "选一首歌开始播放";
         if (hasTrack && artist.Length == 0) artist = "未知歌手";
 
-        DrawCover(ref ui, layout, pal, cover);
+        DrawCover(ref ui, layout, pal, cover, canPlay);
+        DrawWindowTools(ref ui, layout, pal);
 
-        if (hasTrack)
-            Kit.PlayingBars(ref ui, layout.MainX + 6f, layout.MainY + 9f, pal.Accent, playing,
-                width: 2f, step: 3.5f, minH: 2.5f, maxH: 9f);
-        bool showTools = _pointerInCard && !_optionsOpen;
-        var titleRect = hasTrack
-            ? layout.TitleRect
-            : new Rect(layout.MainX, layout.TitleRect.Y, layout.MainW, layout.TitleRect.H);
-        if (showTools)
+        bool middleHovered = false;
+        if (!_optionsOpen && !_seekDragging)
         {
-            float titleW = MathF.Max(16f, layout.PinRect.X - 4f - titleRect.X);
-            titleRect = new Rect(titleRect.X, titleRect.Y, titleW, titleRect.H);
+            middleHovered = _platform is not null
+                ? _window!.TryGetPointer(out float pointerX, out float pointerY)
+                  && layout.MiddleRect.Contains(pointerX, pointerY)
+                : ui.Hit(layout.MiddleRect);
         }
-        ui.TextFit(title, titleRect, Kit.Txt(pal.Text, 13.5f, bold: true));
-        if (showTools) DrawWindowTools(ref ui, layout, pal);
-        ui.TextFit(artist, layout.MetaRect, Kit.Txt(pal.TextDim, 11.5f));
-
-        if (lyricsMode && _store.MiniLyricsVisible)
-            DrawLyrics(ref ui, layout, pal, player, hasTrack);
+        if (middleHovered)
+        {
+            DrawTransport(ref ui, layout, pal, hasTrack, playing, canPlay);
+        }
+        else
+        {
+            ui.TextFit(title, layout.TitleRect, Kit.Txt(pal.Text, 13.5f, bold: true));
+            ui.TextFit(artist, layout.MetaRect, Kit.Txt(pal.TextDim, 11f));
+            if (_store.MiniLyricsVisible)
+                DrawLyrics(ref ui, layout, pal, player, hasTrack);
+        }
 
         DrawSeek(ref ui, layout, pal, player, hasTrack);
+        DrawActions(ref ui, layout, pal, player, hasTrack);
+    }
 
-        var prevSt = DrawPrevNext(ref ui, IdPrev, layout.PrevRect, IconId.Previous, hasTrack, pal);
-        if (prevSt.Hovered) ui.TooltipFor(IdPrev, "上一首", layout.PrevRect, true, OverlayWidgets.TooltipPlacement.Auto);
+    private void DrawTransport(ref Ui ui, in Layout layout, in Palette pal,
+        bool hasTrack, bool playing, bool canPlay)
+    {
+        var prevRect = layout.PrevRect;
+        var playRect = layout.PlayRect;
+        var nextRect = layout.NextRect;
+        var prevSt = ui.Action(IdPrev, prevRect, focusable: false, focusRadius: prevRect.W * 0.5f);
+        DrawTransportButton(ref ui, prevRect, prevSt, IconId.Previous, hasTrack, 13f, 1.6f, pal);
+        var playSt = ui.Action(IdPlay, playRect, focusable: false, focusRadius: playRect.W * 0.5f);
+        DrawTransportButton(ref ui, playRect, playSt, playing ? IconId.Pause : IconId.Play,
+            canPlay, 16f, 1.8f, pal, playing ? 0f : 0.5f);
+        var nextSt = ui.Action(IdNext, nextRect, focusable: false, focusRadius: nextRect.W * 0.5f);
+        DrawTransportButton(ref ui, nextRect, nextSt, IconId.Next, hasTrack, 13f, 1.6f, pal);
+
         if (hasTrack && (prevSt.Clicked || prevSt.Activated)) _store.Prev();
-
-        var playSt = DrawPlayButton(ref ui, layout.PlayRect, pal, playing, canPlay);
-        if (playSt.Hovered) ui.TooltipFor(IdPlay, playing ? "暂停" : "播放", layout.PlayRect, true, OverlayWidgets.TooltipPlacement.Auto);
         if (canPlay && (playSt.Clicked || playSt.Activated)) _store.TogglePlay();
-
-        var nextSt = DrawPrevNext(ref ui, IdNext, layout.NextRect, IconId.Next, hasTrack, pal);
-        if (nextSt.Hovered) ui.TooltipFor(IdNext, "下一首", layout.NextRect, true, OverlayWidgets.TooltipPlacement.Auto);
         if (hasTrack && (nextSt.Clicked || nextSt.Activated)) _store.Next();
+    }
+
+    private static void DrawTransportButton(ref Ui ui, in Rect r, in WidgetState st, IconId icon,
+        bool enabled, float iconSize, float stroke, in Palette pal, float offsetX = 0f)
+    {
+        Color ring = enabled
+            ? Color.Lerp(pal.Accent.WithAlpha(0.78f), pal.Accent, st.HoverT)
+            : pal.TextMuted.WithAlpha(0.35f);
+        Color ink = enabled
+            ? Color.Lerp(pal.Accent.WithAlpha(0.85f), pal.Accent, st.HoverT)
+            : pal.TextMuted.WithAlpha(0.35f);
+        if (enabled && st.HoverT > 0.01f)
+            ui.Box(r, Kit.Fill(pal.AccentSoft.MultiplyAlpha(st.HoverT), r.W * 0.5f));
+        ui.Box(r, new BoxStyle
+        {
+            Fill = Color.Transparent,
+            Border = ring,
+            BorderWidth = stroke,
+            Radius = r.W * 0.5f,
+            Padding = 0f,
+        });
+        ui.Icon(icon, r.Center(iconSize, iconSize).Offset(offsetX, st.PressT * 0.6f), ink);
+    }
+
+    private void DrawActions(ref Ui ui, in Layout layout, in Palette pal, PlayerState player, bool hasTrack)
+    {
+        var likeRect = layout.LikeRect;
+        var likeSt = DrawActionBase(ref ui, IdLike, likeRect, pal);
+        bool liked = hasTrack && player.IsLiked(player.Playing);
+        Color likeInk = liked ? pal.Like
+            : hasTrack ? Color.Lerp(pal.TextMuted, pal.Text, likeSt.HoverT)
+            : pal.TextMuted.WithAlpha(0.4f);
+        float pop = ui.Anim(_likePopAt, 0.28f);
+        float bump = pop < 1f ? MathF.Max(0f, MathF.Sin(MathF.PI * pop)) : 0f;
+        var likeIcon = likeRect.Center(17f, 17f).Offset(0f, likeSt.PressT * 0.6f);
+        if (bump > 0.01f)
+        {
+            using (ui.PushTransform(likeIcon, 1f + 0.16f * bump))
+                ui.Icon(liked ? IconId.LikeFilled : IconId.Like, likeIcon, likeInk);
+        }
+        else ui.Icon(liked ? IconId.LikeFilled : IconId.Like, likeIcon, likeInk);
+        if (hasTrack && (likeSt.Clicked || likeSt.Activated))
+        {
+            _store.ToggleLike(player.Playing);
+            _likePopAt = ui.Now;
+        }
 
         bool lyricsOn = _store.MiniLyricsVisible;
-        DrawTextToggle(ref ui, IdLyricButton, layout.LyricBtnRect, "词", lyricsOn, pal, out var lyricSt);
-        if (lyricSt.Hovered)
-            ui.TooltipFor(IdLyricButton, lyricsOn ? "隐藏歌词" : "显示歌词",
-                layout.LyricBtnRect, true, OverlayWidgets.TooltipPlacement.Auto);
+        var lyricSt = DrawActionBase(ref ui, IdLyricButton, layout.LyricBtnRect, pal);
+        Color lyricInk = lyricsOn ? pal.Text : Color.Lerp(pal.TextMuted, pal.Text, lyricSt.HoverT);
+        ui.Text("词", layout.LyricBtnRect.Offset(0f, lyricSt.PressT * 0.5f),
+            Kit.Txt(lyricInk, 12f, bold: true, alignX: 0.5f));
         if (lyricSt.Clicked || lyricSt.Activated) _store.SetMiniLyricsVisible(!lyricsOn);
 
-        DrawIconToggle(ref ui, IdMore, layout.MoreRect, IconId.More, _optionsOpen, 16f, pal, out var moreSt);
-        if (moreSt.Hovered) ui.TooltipFor(IdMore, _optionsOpen ? "收起设置" : "更多设置", layout.MoreRect, true, OverlayWidgets.TooltipPlacement.Auto);
+        var modeSt = DrawActionBase(ref ui, IdModeButton, layout.ModeRect, pal);
+        bool modeActive = player.Mode != PlayMode.Loop;
+        Color modeInk = Color.Lerp(modeActive ? pal.Text : pal.TextMuted, pal.Text, modeSt.HoverT);
+        ui.Icon(Kit.ModeIcon(player.Mode), layout.ModeRect.Center(16f, 16f).Offset(0f, modeSt.PressT * 0.5f), modeInk);
+        if (modeSt.Clicked || modeSt.Activated) _store.CycleMode();
+
+        var queueSt = DrawActionBase(ref ui, IdQueueButton, layout.QueueRect, pal);
+        ui.Icon(IconId.Queue, layout.QueueRect.Center(17f, 17f).Offset(0f, queueSt.PressT * 0.5f),
+            Color.Lerp(pal.TextMuted, pal.Text, queueSt.HoverT));
+        if (queueSt.Clicked || queueSt.Activated)
+        {
+            _optionsOpen = false;
+            _queueOpen = true;
+            _queueShownAt = ui.Now;
+        }
+
+        var moreSt = DrawActionBase(ref ui, IdMore, layout.MoreRect, pal);
+        Color moreInk = _optionsOpen ? pal.Accent : Color.Lerp(pal.TextMuted, pal.Text, moreSt.HoverT);
+        ui.Icon(IconId.More, layout.MoreRect.Center(15f, 15f).Offset(0f, moreSt.PressT * 0.5f), moreInk);
         if (moreSt.Clicked || moreSt.Activated)
         {
             _optionsOpen = !_optionsOpen;
@@ -559,16 +659,22 @@ internal sealed class MiniPlayer : IWindowApp
         }
     }
 
-    private void DrawCover(ref Ui ui, in Layout layout, in Palette pal, AtlasRect? cover)
+    private static WidgetState DrawActionBase(ref Ui ui, int id, in Rect r, in Palette pal)
+    {
+        var st = ui.Action(id, r, focusable: false, focusRadius: 7f);
+        if (st.HoverT > 0.01f)
+            ui.Box(r, Kit.Fill(pal.Hover.WithAlpha(0.65f * st.HoverT), 7f));
+        return st;
+    }
+
+    private void DrawCover(ref Ui ui, in Layout layout, in Palette pal, AtlasRect? cover, bool canPlay)
     {
         var r = layout.Cover;
-        float radius = r.W >= CoverLyrics - 0.5f ? 18f : 16f;
-        var st = ui.Action(IdCover, r, focusable: false, focusRadius: radius);
+        const float Radius = 8f;
+        var st = ui.Action(IdCover, r, focusable: false, focusRadius: Radius);
         if (cover is { } src)
         {
-            ui.Shadow(r, radius, pal.CoverShadow, 8f, 4f);
-            using (ui.PushTransform(r, 1f + 0.015f * st.HoverT))
-            using (ui.ClipRounded(r, radius))
+            using (ui.ClipRounded(r, Radius))
                 ui.ImageCover(src, r);
         }
         else
@@ -578,61 +684,50 @@ internal sealed class MiniPlayer : IWindowApp
                 Gradient = Gradient.Diagonal(pal.PlaceholderA, pal.PlaceholderB),
                 Border = Color.Transparent,
                 BorderWidth = 0f,
-                Radius = radius,
+                Radius = Radius,
                 Padding = 0f,
             });
-            ui.Icon(IconId.Music, r.Center(22f, 22f), pal.TextMuted.WithAlpha(0.85f));
+            ui.Icon(IconId.Music, r.Center(18f, 18f), pal.TextMuted.WithAlpha(0.85f));
         }
-        ui.Box(r, Kit.Outline(Color.Transparent, pal.CoverBorder, radius));
+        ui.Box(r, Kit.Outline(Color.Transparent, pal.CoverBorder, Radius));
 
-        if (st.HoverT > 0.01f)
-        {
-            float chip = 22f * (0.88f + 0.12f * st.HoverT);
-            var chipRect = new Rect(r.Right - 5f - chip, r.Bottom - 5f - chip, chip, chip);
-            ui.FillCircle(chipRect.CenterX, chipRect.CenterY, chip * 0.5f, pal.CoverChip.MultiplyAlpha(0.68f * st.HoverT));
-            ui.Icon(IconId.Restore, chipRect.Center(11f, 11f), Color.White.WithAlpha(0.92f * st.HoverT));
-        }
-        if (st.Hovered) ui.TooltipFor(IdCover, "回到主界面", r, true, OverlayWidgets.TooltipPlacement.Auto);
-        if (st.Clicked || st.Activated) _returnToMain();
+        if (canPlay && (st.Clicked || st.Activated)) _store.TogglePlay();
     }
 
     private void DrawWindowTools(ref Ui ui, in Layout layout, in Palette pal)
     {
+        var closeSt = ui.Action(IdClose, layout.CloseRect, focusable: false, focusRadius: 5f);
+        if (closeSt.HoverT > 0.01f)
+            ui.Box(layout.CloseRect, Kit.Fill(pal.Danger.WithAlpha(0.9f * closeSt.HoverT), 5f));
+        ui.Icon(IconId.Close, layout.CloseRect.Center(11.5f, 11.5f),
+            Color.Lerp(pal.TextMuted, Color.White, closeSt.HoverT));
+        if (closeSt.Clicked || closeSt.Activated) _closeMini();
+
+        var restoreSt = ui.Action(IdRestore, layout.RestoreRect, focusable: false, focusRadius: 5f);
+        DrawToolButtonBg(ref ui, layout.RestoreRect, restoreSt, false, pal);
+        ui.Icon(IconId.Restore, layout.RestoreRect.Center(11.5f, 11.5f),
+            Color.Lerp(pal.TextMuted, pal.Text, restoreSt.HoverT));
+        if (restoreSt.Clicked || restoreSt.Activated) _returnToMain();
+
         bool pinned = _store.MiniAlwaysOnTop;
-        var pinSt = ui.Action(IdPin, layout.PinRect, focusable: false, focusRadius: 6f);
+        var pinSt = ui.Action(IdPin, layout.PinRect, focusable: false, focusRadius: 5f);
         DrawToolButtonBg(ref ui, layout.PinRect, pinSt, pinned, pal);
         Color pinInk = pinned ? pal.Accent : Color.Lerp(pal.TextMuted, pal.Text, pinSt.HoverT);
         DrawPin(ref ui, layout.PinRect.CenterX, layout.PinRect.CenterY, pinInk);
-        if (pinSt.Hovered) ui.TooltipFor(IdPin, pinned ? "取消置顶" : "置顶窗口", layout.PinRect, true, OverlayWidgets.TooltipPlacement.Auto);
         if (pinSt.Clicked || pinSt.Activated) _store.SetMiniAlwaysOnTop(!pinned);
-
-        var restoreSt = ui.Action(IdRestore, layout.RestoreRect, focusable: false, focusRadius: 6f);
-        DrawToolButtonBg(ref ui, layout.RestoreRect, restoreSt, false, pal);
-        ui.Icon(IconId.Restore, layout.RestoreRect.Center(12.5f, 12.5f),
-            Color.Lerp(pal.TextMuted, pal.Text, restoreSt.HoverT));
-        if (restoreSt.Hovered) ui.TooltipFor(IdRestore, "回到主界面", layout.RestoreRect, true, OverlayWidgets.TooltipPlacement.Auto);
-        if (restoreSt.Clicked || restoreSt.Activated) _returnToMain();
-
-        var closeSt = ui.Action(IdClose, layout.CloseRect, focusable: false, focusRadius: 6f);
-        if (closeSt.HoverT > 0.01f)
-            ui.Box(layout.CloseRect, Kit.Fill(pal.Danger.WithAlpha(closeSt.HoverT), 6f));
-        ui.Icon(IconId.Close, layout.CloseRect.Center(12.5f, 12.5f),
-            Color.Lerp(pal.TextMuted, Color.White, closeSt.HoverT));
-        if (closeSt.Hovered) ui.TooltipFor(IdClose, "关闭小窗口", layout.CloseRect, true, OverlayWidgets.TooltipPlacement.Auto);
-        if (closeSt.Clicked || closeSt.Activated) _closeMini();
     }
 
     private static void DrawToolButtonBg(ref Ui ui, in Rect r, in WidgetState st, bool active, in Palette pal)
     {
         if (active)
         {
-            ui.Box(r, Kit.Fill(pal.AccentSoft, 6f));
+            ui.Box(r, Kit.Fill(pal.AccentSoft, 5f));
             if (st.HoverT > 0.01f)
-                ui.Box(r, Kit.Fill(pal.Accent.WithAlpha(0.07f * st.HoverT), 6f));
+                ui.Box(r, Kit.Fill(pal.Accent.WithAlpha(0.07f * st.HoverT), 5f));
         }
         else if (st.HoverT > 0.01f)
         {
-            ui.Box(r, Kit.Fill(pal.Hover.WithAlpha(st.HoverT), 6f));
+            ui.Box(r, Kit.Fill(pal.Hover.WithAlpha(st.HoverT), 5f));
         }
     }
 
@@ -681,21 +776,22 @@ internal sealed class MiniPlayer : IWindowApp
         bool translated = _store.LyricsTranslation && line.Translation is { Length: > 0 };
         float enter = ui.Anim(_lyricChangedAt, 0.30f, EaseKind.OutCubic);
         float alpha = 0.35f + 0.65f * enter;
-        float dy = (1f - enter) * 3f;
-        var origRect = new Rect(block.X, block.Y + (translated ? 0f : 4f) + dy, block.W, 18f);
-        float scale = SpicaKgTheme.ScaleFor(13f);
+        float dy = (1f - enter) * 2f;
+        var origRect = new Rect(block.X, block.Y + dy, block.W, block.H);
+        float scale = SpicaKgTheme.ScaleFor(12f);
         int fit = ui.FitLength(raw, block.W, scale, 0f, bold: true);
         if (fit <= 0) return;
         string text = raw.Length > fit ? raw[..Math.Max(1, fit - 1)] + "…" : raw;
         float cursor = Math.Clamp(player.LyricCursor(idx), 0f, text.Length);
         using (ui.PushOpacity(alpha))
         {
-            ui.Text(text, origRect, Kit.Txt(pal.LyricBase, 13f, bold: true) with { NoWrap = true },
+            ui.Text(text, origRect, Kit.Txt(pal.LyricBase, 12f, bold: true) with { NoWrap = true },
                 cursor, pal.LyricLit, soft: 1f);
             if (translated)
             {
-                var transRect = new Rect(block.X, block.Y + 17f + dy, block.W, 12f);
-                ui.TextFit(line.Translation, transRect, Kit.Txt(pal.Trans, 10.5f));
+                var trans = layout.TransRect;
+                ui.TextFit(line.Translation, new Rect(trans.X, trans.Y + dy, trans.W, trans.H),
+                    Kit.Txt(pal.Trans, 10f));
             }
         }
     }
@@ -708,7 +804,6 @@ internal sealed class MiniPlayer : IWindowApp
     {
         float duration = hasTrack ? Math.Max(0f, player.Current.Duration) : 0f;
         bool ready = hasTrack && duration > 0f;
-        float shown = hasTrack ? Math.Max(0f, player.Position) : 0f;
         float progress = 0f;
         var st = default(WidgetState);
         if (ready)
@@ -739,124 +834,30 @@ internal sealed class MiniPlayer : IWindowApp
                 progress = _seekProgress;
             }
             progress = Math.Clamp(progress, 0f, 1f);
-            shown = progress * duration;
         }
         else
         {
             CommitOpenSeek();
         }
 
-        ui.TextTime(shown, layout.TimeNowRect, Kit.Txt(pal.TextMuted, 10.5f));
-        ui.TextTime(duration, layout.TimeTotalRect, Kit.Txt(pal.TextMuted, 10.5f, alignX: 1f));
-
         var track = layout.SeekTrackRect;
         float cy = track.CenterY;
         float t = MathF.Max(st.HoverT, st.PressT);
-        float trackH = 2.5f + 1.5f * t;
+        float trackH = 2f + 1f * t;
         var trackRect = new Rect(track.X, cy - trackH * 0.5f, track.W, trackH);
         ui.Box(trackRect, Kit.Fill(pal.Track, trackH * 0.5f));
         if (hasTrack && progress > 0.001f)
         {
             float fillW = MathF.Max(trackH, track.W * progress);
             ui.Box(trackRect.Take(MathF.Min(track.W, fillW), trackH),
-                new BoxStyle
-                {
-                    Gradient = Gradient.Horizontal(pal.Accent, pal.AccentTo),
-                    Border = Color.Transparent,
-                    BorderWidth = 0f,
-                    Radius = trackH * 0.5f,
-                    Padding = 0f,
-                });
+                Kit.Grad(pal.Accent, pal.AccentTo, trackH * 0.5f));
         }
-        if (ready)
+        if (ready && (t > 0.01f || _seekDragging))
         {
             float kx = track.X + track.W * progress;
-            float kr = 3f + 1.5f * st.HoverT + 1.5f * st.PressT;
-            if (st.PressT > 0.01f)
-                ui.FillCircle(kx, cy, kr + 8f, pal.Accent.WithAlpha(0.22f * st.PressT));
-            ui.FillCircle(kx, cy, kr + 2f * t, pal.Accent);
-            ui.FillCircle(kx, cy, (kr - 1f) * t, pal.Thumb);
-        }
-        if (!_optionsOpen && !_queueOpen && st.Hovered)
-            ui.TooltipFor(IdSeek, "拖动调整进度", track, true, OverlayWidgets.TooltipPlacement.Auto);
-    }
-
-    private WidgetState DrawPrevNext(ref Ui ui, int id, in Rect r, IconId icon, bool enabled, in Palette pal)
-    {
-        var st = ui.Action(id, r, focusable: false, focusRadius: r.H * 0.5f);
-        if (enabled)
-        {
-            if (st.HoverT > 0.01f) ui.Box(r, Kit.Fill(pal.Hover.WithAlpha(st.HoverT), r.H * 0.5f));
-            ui.Icon(icon, r.Center(18f, 18f).Offset(0f, st.PressT * 0.6f),
-                Color.Lerp(pal.TextDim, pal.Text, st.HoverT));
-        }
-        else
-        {
-            ui.Icon(icon, r.Center(18f, 18f), pal.TextMuted.WithAlpha(0.4f));
-        }
-        return st;
-    }
-
-    private WidgetState DrawPlayButton(ref Ui ui, in Rect r, in Palette pal, bool playing, bool enabled)
-    {
-        var st = ui.Action(IdPlay, r, focusable: false, focusRadius: r.W * 0.5f);
-        if (!enabled)
-        {
-            var offCore = r.Center(28f, 28f);
-            ui.Box(offCore, Kit.Fill(pal.SurfaceAlt, 14f));
-            ui.Icon(IconId.Play, offCore.Center(13f, 13f).Offset(0.8f, 0f), pal.TextMuted.WithAlpha(0.5f));
-            return st;
-        }
-        float scale = 1f + 0.04f * st.HoverT - 0.06f * st.PressT;
-        float coreR = 16f * scale;
-        var core = r.Center(coreR * 2f, coreR * 2f);
-        ui.Shadow(core, coreR, pal.PlayShadow, 6f, 3f);
-        ui.Box(core, new BoxStyle
-        {
-            Gradient = Gradient.Horizontal(pal.Accent, pal.AccentTo),
-            Border = Color.Transparent,
-            BorderWidth = 0f,
-            Radius = coreR,
-            Padding = 0f,
-        });
-        if (st.HoverT > 0.01f)
-            ui.Box(core, Kit.Fill(Color.White.WithAlpha(0.10f * st.HoverT), coreR));
-        if (st.PressT > 0.01f)
-            ui.Box(core, Kit.Fill(Color.Black.WithAlpha(0.10f * st.PressT), coreR));
-        var iconRect = core.Center(14.5f, 14.5f).Offset(playing ? 0f : 0.8f, 0f);
-        ui.Icon(playing ? IconId.Pause : IconId.Play, iconRect, pal.OnAccent);
-        return st;
-    }
-
-    private void DrawTextToggle(ref Ui ui, int id, in Rect r, string label, bool active, in Palette pal,
-        out WidgetState st)
-    {
-        st = ui.Action(id, r, focusable: false, focusRadius: 8f);
-        DrawToggleBg(ref ui, r, st, active, pal, 8f);
-        Color ink = active ? pal.Accent : Color.Lerp(pal.TextDim, pal.Text, st.HoverT);
-        ui.Text(label, r.Offset(0f, st.PressT * 0.5f), Kit.Txt(ink, 11.5f, bold: true, alignX: 0.5f) with { AlignY = 0.5f });
-    }
-
-    private static void DrawIconToggle(ref Ui ui, int id, in Rect r, IconId icon, bool active, float iconSize,
-        in Palette pal, out WidgetState st)
-    {
-        st = ui.Action(id, r, focusable: false, focusRadius: 8f);
-        DrawToggleBg(ref ui, r, st, active, pal, 8f);
-        Color ink = active ? pal.Accent : Color.Lerp(pal.TextDim, pal.Text, st.HoverT);
-        ui.Icon(icon, r.Center(iconSize, iconSize).Offset(0f, st.PressT * 0.5f), ink);
-    }
-
-    private static void DrawToggleBg(ref Ui ui, in Rect r, in WidgetState st, bool active, in Palette pal, float radius)
-    {
-        if (active)
-        {
-            ui.Box(r, Kit.Fill(pal.AccentSoft, radius));
-            if (st.HoverT > 0.01f)
-                ui.Box(r, Kit.Fill(pal.Accent.WithAlpha(0.07f * st.HoverT), radius));
-        }
-        else if (st.HoverT > 0.01f)
-        {
-            ui.Box(r, Kit.Fill(pal.Hover.WithAlpha(st.HoverT), radius));
+            float kr = 2.5f + 1.5f * st.HoverT;
+            ui.FillCircle(kx, cy, kr + 1.5f, pal.Accent);
+            ui.FillCircle(kx, cy, kr, pal.Thumb);
         }
     }
 
@@ -868,9 +869,9 @@ internal sealed class MiniPlayer : IWindowApp
         {
             var player = _store.Player;
             bool hasTrack = player.Playing >= 0;
-            float x = card.X + CardPadX;
-            float right = card.Right - CardPadX;
-            float headY = card.Y + CardPadY;
+            float x = card.X + QueuePadX;
+            float right = card.Right - QueuePadX;
+            float headY = card.Y + QueuePadY;
             const float HeadH = 24f;
             ui.Text(QueueTitle, new Rect(x, headY, 80f, HeadH),
                 Kit.Txt(pal.Text, 12f, bold: true, letterSpacing: .3f));
@@ -993,7 +994,7 @@ internal sealed class MiniPlayer : IWindowApp
         }
     }
 
-    private void DrawOptions(ref Ui ui, in Layout layout, in Palette pal, PlayerState player, bool hasTrack)
+    private void DrawOptions(ref Ui ui, in Layout layout, in Palette pal, PlayerState player)
     {
         var panel = layout.Panel;
         float t = ui.Anim(_panelShownAt, 0.16f, EaseKind.OutCubic);
@@ -1022,34 +1023,6 @@ internal sealed class MiniPlayer : IWindowApp
             ui.Icon(IconId.Close, closeRect.Center(12f, 12f),
                 Color.Lerp(pal.TextMuted, pal.Text, closeSt.HoverT));
             if (closeSt.Clicked || closeSt.Activated) _optionsOpen = false;
-
-            bool liked = hasTrack && player.IsLiked(player.Playing);
-            string likeLabel = liked ? "已喜欢" : "喜欢";
-            float likeTextW = ui.MeasureText(likeLabel, SpicaKgTheme.ScaleFor(10.5f), 0f, bold: true);
-            float likeW = 6f + 13f + 4f + likeTextW + 8f;
-            var likeRect = new Rect(closeRect.X - 4f - likeW, headY, likeW, 22f);
-            var likeSt = hasTrack ? ui.Action(IdLike, likeRect, focusable: false, focusRadius: 11f) : ui.Hover(IdLike, likeRect);
-            if (liked) ui.Box(likeRect, Kit.Fill(pal.Like.WithAlpha(0.14f), 11f));
-            else if (likeSt.HoverT > 0.01f) ui.Box(likeRect, Kit.Fill(pal.Hover.WithAlpha(likeSt.HoverT), 11f));
-            Color likeInk = liked ? pal.Like
-                : hasTrack ? Color.Lerp(pal.TextMuted, pal.Text, likeSt.HoverT)
-                : pal.TextMuted.WithAlpha(0.4f);
-            float pop = ui.Anim(_likePopAt, 0.28f);
-            float bump = pop < 1f ? MathF.Max(0f, MathF.Sin(MathF.PI * pop)) : 0f;
-            var heartRect = new Rect(likeRect.X + 6f, likeRect.CenterY - 6.5f, 13f, 13f);
-            if (bump > 0.01f)
-            {
-                using (ui.PushTransform(heartRect, 1f + 0.16f * bump))
-                    ui.Icon(liked ? IconId.LikeFilled : IconId.Like, heartRect, likeInk);
-            }
-            else ui.Icon(liked ? IconId.LikeFilled : IconId.Like, heartRect, likeInk);
-            ui.Text(likeLabel, new Rect(likeRect.X + 23f, likeRect.Y, likeTextW + 2f, likeRect.H),
-                Kit.Txt(likeInk, 10.5f, bold: true));
-            if (hasTrack && (likeSt.Clicked || likeSt.Activated))
-            {
-                _store.ToggleLike(player.Playing);
-                _likePopAt = ui.Now;
-            }
 
             float rowW = right - left;
             float row0Y = panel.Y + 38f;
@@ -1282,21 +1255,16 @@ internal sealed class MiniPlayer : IWindowApp
         public Color Track { get; init; }
         public Color Accent { get; init; }
         public Color AccentTo { get; init; }
-        public Color OnAccent { get; init; }
         public Color AccentSoft { get; init; }
-        public Color PlayShadow { get; init; }
         public Color Like { get; init; }
         public Color Danger { get; init; }
         public Color Thumb { get; init; }
         public Color LyricBase { get; init; }
         public Color LyricLit { get; init; }
         public Color Trans { get; init; }
-        public Color CardTop { get; init; }
-        public Color CardBottom { get; init; }
+        public Color CardFill { get; init; }
         public Color CardBorder { get; init; }
         public Color Shadow { get; init; }
-        public Color ShadowTight { get; init; }
-        public Color CoverShadow { get; init; }
         public Color CoverBorder { get; init; }
         public Color CoverChip { get; init; }
         public Color PlaceholderA { get; init; }
@@ -1320,8 +1288,7 @@ internal sealed class MiniPlayer : IWindowApp
     {
         bool light = ColorTone.IsLight(theme.Palette.Background);
         Color accent = tok.Accent.Primary;
-        Color shadow = tok.Line.Shadow;
-        if (light) shadow = shadow.WithAlpha(0.24f);
+        Color shadow = tok.Line.Shadow.WithAlpha(light ? 0.18f : 0.30f);
         return new Palette
         {
             Text = tok.Text.Primary,
@@ -1331,24 +1298,19 @@ internal sealed class MiniPlayer : IWindowApp
             Track = theme.App().Player.ProgressTrack,
             Accent = accent,
             AccentTo = tok.Accent.GradientTo,
-            OnAccent = tok.Accent.OnPrimary,
             AccentSoft = accent.WithAlpha(0.14f),
-            PlayShadow = accent.WithAlpha(light ? 0.26f : 0.34f),
             Like = tok.Effect.Like,
             Danger = theme.Palette.Danger,
             Thumb = theme.App().Player.Thumb,
             LyricBase = tok.Text.Primary.WithAlpha(0.42f),
             LyricLit = tok.Text.Primary,
             Trans = tok.Text.Secondary.WithAlpha(0.86f),
-            CardTop = light ? tok.Surface.Base : Color.Lerp(tok.Surface.Base, tok.Surface.Alt, 0.35f),
-            CardBottom = light
-                ? tok.Surface.Canvas
-                : Color.Lerp(tok.Surface.Canvas, tok.Surface.Base, 0.18f),
+            CardFill = light
+                ? tok.Surface.Base
+                : Color.Lerp(tok.Surface.CanvasBottom, Color.Black, 0.22f),
             CardBorder = tok.Effect.GlassRim,
             Shadow = shadow,
-            ShadowTight = tok.Line.Shadow.WithAlpha(light ? 0.10f : 0.28f),
-            CoverShadow = theme.App().Media.CoverShadow,
-            CoverBorder = theme.App().Media.CoverBorder,
+            CoverBorder = tok.Effect.GlassRim,
             CoverChip = tok.Effect.Scrim,
             PlaceholderA = tok.Surface.Alt,
             PlaceholderB = tok.Surface.Active,
@@ -1371,13 +1333,11 @@ internal sealed class MiniPlayer : IWindowApp
     private struct Layout
     {
         public float WindowW, WindowH;
-        public Rect Card, Panel, Cover, Main;
-        public float MainX, MainY, MainW, MainH, ControlsY;
-        public float SeekTrackX, SeekW;
-        public Rect TitleRect, MetaRect, LyricRect;
-        public Rect PinRect, RestoreRect, CloseRect;
-        public Rect PrevRect, PlayRect, NextRect, LyricBtnRect, MoreRect;
-        public Rect TimeNowRect, TimeTotalRect, SeekTrackRect, SeekHit;
+        public Rect Card, Panel, Cover, MiddleRect;
+        public Rect TitleRect, MetaRect, LyricRect, TransRect;
+        public Rect PinRect, RestoreRect, CloseRect, PrevRect, PlayRect, NextRect;
+        public Rect LikeRect, LyricBtnRect, ModeRect, QueueRect, MoreRect;
+        public Rect SeekTrackRect, SeekHit;
     }
 
     private sealed class ImageSlot

@@ -42,6 +42,23 @@ internal sealed partial class SpicaKgApp
         CloseMiniWindow();
     }
 
+    private void ReopenPrimaryWindow()
+    {
+        if (_services is null) return;
+        if (_miniActive)
+        {
+            UpdateMiniWindow();
+            if (_miniWindow is not null)
+            {
+                _miniWindow.Visible = true;
+                _miniWindow.Activate();
+            }
+            _services.RequestFrame();
+            return;
+        }
+        ShowMainWindow();
+    }
+
     private void CloseMiniWindowFromUser()
     {
         if (_tray is null)

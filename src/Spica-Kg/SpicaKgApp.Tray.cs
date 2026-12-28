@@ -82,7 +82,7 @@ internal sealed partial class SpicaKgApp
                     StatusBar = new TrayStatusBarOptions
                     {
                         IconPainter = TrayIconArt.RenderLogo,
-                        Activated = () => PostTray(ShowMainWindow),
+                        Activated = () => PostTray(ReopenPrimaryWindow),
                     },
                 });
             }
@@ -93,7 +93,7 @@ internal sealed partial class SpicaKgApp
                     ToolTip = "Spica-Kg",
                     IconPainter = TrayIconArt.RenderLogo,
                     MenuProvider = BuildMacTrayMenu,
-                    Activated = () => PostTray(ShowMainWindow),
+                    Activated = () => PostTray(ReopenPrimaryWindow),
                 });
             }
             else
@@ -104,7 +104,7 @@ internal sealed partial class SpicaKgApp
                     IconPainter = TrayIconArt.Render,
                     NotificationIconPainter = TrayIconArt.RenderAppIcon,
                     ContextMenuRequested = OnTrayContextMenu,
-                    Activated = () => PostTray(ShowMainWindow),
+                    Activated = () => PostTray(ReopenPrimaryWindow),
                 });
             }
         }
@@ -143,7 +143,7 @@ internal sealed partial class SpicaKgApp
         _trayMenu = menu;
         _trayLyricsShown = showTrayLyrics;
         _traySetupFailureLogged = false;
-        platform.SetReopenHandler(() => PostTray(ShowMainWindow));
+        platform.SetReopenHandler(() => PostTray(ReopenPrimaryWindow));
         UpdateTrayStatusBar();
         return true;
     }

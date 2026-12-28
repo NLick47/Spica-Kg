@@ -30,6 +30,7 @@ internal sealed partial class SpicaKgView
     private const int TopBarIdBase = 0x2000_0000;
     private const int ThemeToggleId = TopBarIdBase + 23;
     private const int UpdateIconId = TopBarIdBase + 24;
+    private const int MiniModeToggleId = TopBarIdBase + 25;
     private const int PageIdBase = 0x3800_0000;
     private const int DiscoverIdBase = 0x3900_0000;
     private const int ArtistIdBase = 0x3A00_0000;
@@ -967,11 +968,12 @@ internal sealed partial class SpicaKgView
 
         const float SearchX = 98f;
         const float SearchW = 260f;
-        const float ThemeToggleSize = 32f;
-        const float ThemeToggleInset = 14f;
-        const float ThemeToggleGap = 8f;
+        const float TopToggleSize = 32f;
+        const float TopToggleInset = 14f;
+        const float TopToggleGap = 8f;
         float searchW = MathF.Min(SearchW,
-            MathF.Max(160f, bar.W - SearchX - captionReserve - ThemeToggleInset - ThemeToggleSize - ThemeToggleGap));
+            MathF.Max(160f, bar.W - SearchX - captionReserve - TopToggleInset
+                - TopToggleSize * 2f - TopToggleGap * 2f));
         var search = bar.Inset(SearchX, 22f, 0f, 0f).Take(searchW, 36f);
         ui.Anchor("search", search);
         bool focused = ui.Context.FocusedId == WidgetId.Hash("search");
@@ -1061,17 +1063,41 @@ internal sealed partial class SpicaKgView
         _searchHadFocus = focused;
 
         var themeBtn = DrawThemeToggle(ref ui, bar, captionReserve);
-        DrawUpdateIcon(ref ui, bar, themeBtn);
+        var miniBtn = DrawMiniModeToggle(ref ui, bar, themeBtn);
+        DrawUpdateIcon(ref ui, bar, miniBtn);
     }
 
 
-    private void DrawUpdateIcon(ref Ui ui, in Rect bar, in Rect themeBtn)
+    private Rect DrawMiniModeToggle(ref Ui ui, in Rect bar, in Rect themeBtn)
+    {
+        var tok = ui.Theme.ResolvedTokens;
+        const float Size = 32f, Gap = 8f;
+        var btn = new Rect(themeBtn.X - Gap - Size, themeBtn.Y, Size, Size);
+        var st = ui.Action(MiniModeToggleId, btn, focusRadius: Size * 0.5f);
+        if (st.HoverT > 0.01f)
+            ui.Box(btn, Fill(Color.Lerp(Color.Transparent, tok.Nav.HoverBackground.WithAlpha(0.9f), st.HoverT), Size * 0.5f));
+
+        var ink = Color.Lerp(tok.Nav.SectionText.WithAlpha(0.72f), tok.Table.RowText, st.HoverT);
+        float press = st.PressT * 0.8f;
+        ui.Icon(IconId.DockBottom, btn.Center(17f, 17f).Offset(press, press), ink);
+        ui.TooltipFor(MiniModeToggleId, "小窗口模式", btn, st.Hovered, OverlayWidgets.TooltipPlacement.Left);
+
+        if (st.Clicked || st.Activated)
+        {
+            if (_overlay is Overlay.Queue or Overlay.Volume or Overlay.Quality) CloseOverlay();
+            _enterMiniMode?.Invoke();
+        }
+        return btn;
+    }
+
+
+    private void DrawUpdateIcon(ref Ui ui, in Rect bar, in Rect rightBtn)
     {
         if (_updater?.Version is not { Length: > 0 } version) return;
 
         var tok = ui.Theme.ResolvedTokens;
         const float Size = 32f, Gap = 8f;
-        var btn = new Rect(themeBtn.X - Gap - Size, themeBtn.Y, Size, Size);
+        var btn = new Rect(rightBtn.X - Gap - Size, rightBtn.Y, Size, Size);
         var st = ui.Action(UpdateIconId, btn, focusRadius: Size * 0.5f);
         if (st.HoverT > 0.01f)
             ui.Box(btn, Fill(Color.Lerp(Color.Transparent, tok.Nav.HoverBackground.WithAlpha(0.9f), st.HoverT), Size * 0.5f));
@@ -1621,17 +1647,7 @@ internal sealed partial class SpicaKgView
             else _store.SetLyricsPanel(!_store.LyricsPanel);
         }
 
-        var mini = new Rect(lyr.X - UtilGap - UtilSize, cy - UtilSize * 0.5f, UtilSize, UtilSize);
-        ui.Anchor("player-mini", mini);
-        var miniSt = BarButtons.IconButton(ref ui, PlayerIdBase + 35, mini, IconId.DockBottom, false, 20f);
-        ui.TooltipFor(PlayerIdBase + 35, "小窗口模式", mini, miniSt.Hovered, OverlayWidgets.TooltipPlacement.Auto);
-        if (Pressed(miniSt))
-        {
-            if (_overlay is Overlay.Queue or Overlay.Volume or Overlay.Quality) CloseOverlay();
-            _enterMiniMode?.Invoke();
-        }
-
-        var desk = new Rect(mini.X - UtilGap - UtilSize, cy - UtilSize * 0.5f, UtilSize, UtilSize);
+        var desk = new Rect(lyr.X - UtilGap - UtilSize, cy - UtilSize * 0.5f, UtilSize, UtilSize);
         ui.Anchor("player-desktop-lyrics", desk);
         bool deskLocked = _store.DesktopLyricsLocked;
         bool deskOn = _store.DesktopLyrics;
