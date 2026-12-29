@@ -350,9 +350,9 @@ internal static partial class Program
 
     private static void MiniWindowPrefs()
     {
-        Check(!LocalState.Empty.MiniAlwaysOnTop && LocalState.Empty.MiniLyricsVisible
+        Check(LocalState.Empty.MiniAlwaysOnTop && LocalState.Empty.MiniLyricsVisible
             && LocalState.Empty.MiniX < 0 && LocalState.Empty.MiniY < 0,
-            "小窗口默认不置顶、显示歌词且未记录位置");
+            "小窗口默认置顶、显示歌词且未记录位置");
 
         var local = new MemoryLocalStateStore();
         var store = new AppStore(new FakeBackend(), new NullSessions(), local, new ScriptedAudioPlayer());
@@ -396,11 +396,16 @@ internal static partial class Program
                 && loaded.MiniX == 900 && loaded.MiniY == 600,
                 "状态文件保存并恢复小窗口偏好");
 
+            file.Save(new LocalState([], [], PlayMode.Loop, 0.72f) { MiniAlwaysOnTop = false });
+            file.Flush();
+            Check(!new FileLocalStateStore(path).Load().MiniAlwaysOnTop,
+                "用户手动取消置顶后仍可持久化");
+
             File.WriteAllText(path, """{"Version":6,"Prefs":{}}""");
             var legacy = new FileLocalStateStore(path).Load();
-            Check(!legacy.MiniAlwaysOnTop && legacy.MiniLyricsVisible
+            Check(legacy.MiniAlwaysOnTop && legacy.MiniLyricsVisible
                 && legacy.MiniX < 0 && legacy.MiniY < 0,
-                "旧状态文件缺少小窗口字段时使用默认值");
+                "旧状态文件缺少小窗口字段时默认置顶");
         }
         finally
         {

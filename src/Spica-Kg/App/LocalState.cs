@@ -29,7 +29,7 @@ public sealed record LocalState(HistoryEntry[] History, string[] LikedIds, PlayM
     public int DesktopLyricsY { get; init; } = -1;
     public float DesktopLyricsFontSize { get; init; } = DesktopLyricsFont.DefaultSize;
     public bool DesktopLyricsTranslation { get; init; } = true;
-    public bool MiniAlwaysOnTop { get; init; }
+    public bool MiniAlwaysOnTop { get; init; } = true;
     public bool MiniLyricsVisible { get; init; } = true;
     public int MiniX { get; init; } = -1;
     public int MiniY { get; init; } = -1;
@@ -565,7 +565,7 @@ internal sealed class StoredPrefs
     public int DesktopLyricsY { get; set; } = -1;
     public float DesktopLyricsFontSize { get; set; } = DesktopLyricsFont.DefaultSize;
     public bool DesktopLyricsTranslation { get; set; } = true;
-    public bool MiniAlwaysOnTop { get; set; }
+    public bool MiniAlwaysOnTop { get; set; } = true;
     public bool MiniLyricsVisible { get; set; } = true;
     public int MiniX { get; set; } = -1;
     public int MiniY { get; set; } = -1;

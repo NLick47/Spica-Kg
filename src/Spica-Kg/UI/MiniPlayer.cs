@@ -34,6 +34,16 @@ internal sealed class MiniPlayer : IWindowApp
     private const float ToolSize = 18f;
     private const float ToolGap = 1f;
     private const float ActionSize = 26f;
+    private const int ActionCount = 5;
+    private const float TransportSide = 26f;
+    private const float TransportPlay = 32f;
+    private const float TransportGap = 8f;
+    private const float TransportLeft = 18f;
+    private const float SeekZoneHeight = 12f;
+    private const float SeekHitInset = 6f;
+    private const float SeekTrackInset = 10f;
+    private const float SeekTrackInsetTop = 7f;
+    private const float SeekTrackInsetBottom = 3f;
     private const float PanelWidth = 300f;
     private const float PanelHeight = 194f;
     private const float PanelGap = 8f;
@@ -243,74 +253,102 @@ internal sealed class MiniPlayer : IWindowApp
     {
         bool queue = _queueOpen;
         bool panel = _optionsOpen && !queue;
+        bool panelAbove = panel && !_panelBelow;
         float cardH = CardHeightNow();
-        float cardY = Margin + (panel && !_panelBelow ? PanelHeight + PanelGap : 0f);
+
+        var card = new Rect(Margin, Margin, CardWidth, cardH);
+        var panelRect = default(Rect);
+        if (panelAbove)
+        {
+            var topSlot = new Rect(Margin, Margin, CardWidth, PanelHeight);
+            card = topSlot.Below(cardH, PanelGap);
+            panelRect = topSlot.Align(PanelWidth, PanelHeight, 1f, 0f);
+        }
+        else if (panel)
+        {
+            panelRect = card.Below(PanelHeight, PanelGap).Align(PanelWidth, PanelHeight, 1f, 0f);
+        }
+        var window = (panel ? RectLayout.Union(card, panelRect) : card)
+            .Inset(-Margin, -Margin, -Margin, -Margin);
         var layout = new Layout
         {
-            WindowW = WindowWidth,
-            WindowH = Margin * 2f + cardH + (panel ? PanelHeight + PanelGap : 0f),
-            Card = new Rect(Margin, cardY, CardWidth, cardH)
+            WindowW = window.W,
+            WindowH = window.H,
+            Card = card,
+            Panel = panelRect
         };
-        var card = layout.Card;
-        if (panel)
-        {
-            layout.Panel = new Rect(card.X + card.W - PanelWidth,
-                _panelBelow ? card.Bottom + PanelGap : Margin, PanelWidth, PanelHeight);
-        }
 
-        float toolsH = ToolSize * 3f + ToolGap * 2f;
-        float toolsX = card.X + 7f;
-        float toolsY = card.Y + (cardH - toolsH) * 0.5f;
-        layout.CloseRect = new Rect(toolsX, toolsY, ToolSize, ToolSize);
-        layout.RestoreRect = new Rect(toolsX, toolsY + ToolSize + ToolGap, ToolSize, ToolSize);
-        layout.PinRect = new Rect(toolsX, toolsY + (ToolSize + ToolGap) * 2f, ToolSize, ToolSize);
+        var content = card.Inset(7f, 0f, 6f, 0f);
+        var toolsSlot = content.CutLeft(ToolSize, out content, gap: 6f);
+        Span<Rect> tools = stackalloc Rect[3];
+        toolsSlot.StackColumn(3, ToolSize, ToolGap, tools, alignY: 0.5f);
+        layout.CloseRect = tools[0];
+        layout.RestoreRect = tools[1];
+        layout.PinRect = tools[2];
 
         bool lyrics = !queue && _store.MiniLyricsVisible;
-        float coverSize = cardH > CardHeightPure + 0.5f && !queue ? CoverLyrics : CoverPure;
-        float coverX = toolsX + ToolSize + 6f;
-        float coverY = card.Y + (cardH - coverSize) * 0.5f;
-        layout.Cover = new Rect(coverX, coverY, coverSize, coverSize);
+        float coverSize = lyrics ? CoverLyrics : CoverPure;
+        var coverSlot = content.CutLeft(coverSize, out content, gap: CoverGap);
+        layout.Cover = coverSlot.Align(coverSize, coverSize, 0f, 0.5f);
 
-        float actionY = card.Y + (cardH - ActionSize) * 0.5f;
-        float actionX = card.Right - 6f - ActionSize * 5f;
-        layout.LikeRect = new Rect(actionX, actionY, ActionSize, ActionSize);
-        layout.LyricBtnRect = new Rect(actionX + ActionSize, actionY, ActionSize, ActionSize);
-        layout.ModeRect = new Rect(actionX + ActionSize * 2f, actionY, ActionSize, ActionSize);
-        layout.QueueRect = new Rect(actionX + ActionSize * 3f, actionY, ActionSize, ActionSize);
-        layout.MoreRect = new Rect(actionX + ActionSize * 4f, actionY, ActionSize, ActionSize);
+        float actionW = RectLayout.StackExtent(ActionCount, ActionSize);
+        var actionSlot = content.CutRight(actionW, out content, gap: 8f);
+        Span<Rect> actions = stackalloc Rect[ActionCount];
+        actionSlot.StackRow(ActionCount, ActionSize, 0f, actions, itemHeight: ActionSize, alignY: 0.5f);
+        layout.LikeRect = actions[0];
+        layout.LyricBtnRect = actions[1];
+        layout.ModeRect = actions[2];
+        layout.QueueRect = actions[3];
+        layout.MoreRect = actions[4];
 
-        float textX = layout.Cover.Right + CoverGap;
-        float textW = MathF.Max(80f, actionX - 8f - textX);
-        float middleH = MathF.Max(30f, cardH - 22f);
-        layout.MiddleRect = new Rect(textX - 4f, card.Y + (cardH - middleH) * 0.5f,
-            actionX - 4f - textX, middleH);
-        const float TransportSide = 28f;
-        const float TransportPlay = 36f;
-        const float TransportGap = 10f;
-        float transportX = layout.MiddleRect.X + 12f;
-        float transportCy = layout.MiddleRect.CenterY;
-        layout.PrevRect = new Rect(transportX, transportCy - TransportSide * 0.5f, TransportSide, TransportSide);
-        layout.PlayRect = new Rect(layout.PrevRect.Right + TransportGap,
-            transportCy - TransportPlay * 0.5f, TransportPlay, TransportPlay);
-        layout.NextRect = new Rect(layout.PlayRect.Right + TransportGap,
-            transportCy - TransportSide * 0.5f, TransportSide, TransportSide);
+        var textArea = content;
+        layout.MiddleRect = textArea.Inset(-4f, 11f, 0f, 11f);
+
+        ReadOnlySpan<float> transportWidths = [TransportSide, TransportPlay, TransportSide];
+        float transportW = RectLayout.StackExtent(transportWidths, TransportGap);
+        var transportSlot = layout.MiddleRect.Inset(TransportLeft, 0f, 0f, 0f)
+            .Align(transportW, TransportPlay, 0f, 0.5f);
+        Span<Rect> transport = stackalloc Rect[3];
+        transportSlot.StackRow(transportWidths, TransportGap, transport);
+        layout.PrevRect = transport[0].Align(TransportSide, TransportSide, 0f, 0.5f);
+        layout.PlayRect = transport[1];
+        layout.NextRect = transport[2].Align(TransportSide, TransportSide, 0f, 0.5f);
+
         const float TitleH = 17f;
         const float MetaH = 14f;
         const float LyricH = 16f;
         const float TransH = 12f;
-        float contentH = TitleH + 1f + MetaH;
-        if (lyrics) contentH += 3f + LyricH + (_store.LyricsTranslation ? 1f + TransH : 0f);
-        float top = card.Y + (cardH - contentH) * 0.5f;
-        layout.TitleRect = new Rect(textX, top, textW, TitleH);
-        layout.MetaRect = new Rect(textX, top + TitleH + 1f, textW, MetaH);
+        Span<Rect> rows = stackalloc Rect[4];
+        ReadOnlySpan<float> rowHeights;
+        ReadOnlySpan<float> rowGaps;
+        if (!lyrics)
+        {
+            rowHeights = [TitleH, MetaH];
+            rowGaps = [1f];
+        }
+        else if (_store.LyricsTranslation)
+        {
+            rowHeights = [TitleH, MetaH, LyricH, TransH];
+            rowGaps = [1f, 3f, 1f];
+        }
+        else
+        {
+            rowHeights = [TitleH, MetaH, LyricH];
+            rowGaps = [1f, 3f];
+        }
+        textArea.StackColumn(rowHeights, rowGaps, rows, alignY: 0.5f);
+        layout.TitleRect = rows[0];
+        layout.MetaRect = rows[1];
         if (lyrics)
         {
-            float lyricY = top + TitleH + 1f + MetaH + 3f;
-            layout.LyricRect = new Rect(textX, lyricY, textW, LyricH);
-            layout.TransRect = new Rect(textX, lyricY + LyricH + 1f, textW, TransH);
+            layout.LyricRect = rows[2];
+            if (_store.LyricsTranslation) layout.TransRect = rows[3];
         }
-        layout.SeekTrackRect = new Rect(card.X + 10f, card.Bottom - 4f, card.W - 20f, 2f);
-        layout.SeekHit = new Rect(card.X + 6f, card.Bottom - 11f, card.W - 12f, 12f);
+
+        var seekZone = card.CutBottom(SeekZoneHeight, out _);
+        layout.SeekHit = seekZone.Inset(SeekHitInset, 0f, SeekHitInset, 0f);
+        layout.SeekTrackRect = seekZone.Inset(SeekTrackInset, SeekTrackInsetTop,
+            SeekTrackInset, SeekTrackInsetBottom);
         return layout;
     }
 
@@ -504,7 +542,8 @@ internal sealed class MiniPlayer : IWindowApp
     private void DrawFrameShadowAndCard(ref Ui ui, in Layout layout, in Palette pal, AtlasRect? cover)
     {
         var card = layout.Card;
-        ui.Shadow(card, CardRadius, pal.Shadow, 10f, 4f);
+        ui.Shadow(card, CardRadius, pal.Shadow, 12f, 4f);
+        ui.Shadow(card, CardRadius, pal.ShadowTight, 4f, 1f);
         using (ui.ClipRounded(card, CardRadius))
         {
             DrawCardSurface(ref ui, card, pal);
@@ -516,7 +555,10 @@ internal sealed class MiniPlayer : IWindowApp
 
     private static void DrawCardSurface(ref Ui ui, in Rect card, in Palette pal)
     {
-        ui.Fill(card, pal.CardFill);
+        ui.GradientRect(card, Gradient.Diagonal(pal.CardTop, pal.CardBottom));
+        ui.GlowEllipse(card.X + card.W * 0.16f, card.Y - card.H * 0.18f,
+            card.W * 0.42f, card.H * 1.35f, pal.CardGlow);
+        ui.Fill(new Rect(card.X + CardRadius, card.Y + 0.75f, card.W - CardRadius * 2f, 1f), pal.CardRim);
     }
 
     private void DrawMainView(ref Ui ui, in Layout layout, in Palette pal, AtlasRect? cover)
@@ -549,7 +591,7 @@ internal sealed class MiniPlayer : IWindowApp
         else
         {
             ui.TextFit(title, layout.TitleRect, Kit.Txt(pal.Text, 13.5f, bold: true));
-            ui.TextFit(artist, layout.MetaRect, Kit.Txt(pal.TextDim, 11f));
+            ui.TextFit(artist, layout.MetaRect, Kit.Txt(pal.TextDim, 11.5f));
             if (_store.MiniLyricsVisible)
                 DrawLyrics(ref ui, layout, pal, player, hasTrack);
         }
@@ -565,57 +607,117 @@ internal sealed class MiniPlayer : IWindowApp
         var playRect = layout.PlayRect;
         var nextRect = layout.NextRect;
         var prevSt = ui.Action(IdPrev, prevRect, focusable: false, focusRadius: prevRect.W * 0.5f);
-        DrawTransportButton(ref ui, prevRect, prevSt, IconId.Previous, hasTrack, 13f, 1.6f, pal);
-        var playSt = ui.Action(IdPlay, playRect, focusable: false, focusRadius: playRect.W * 0.5f);
-        DrawTransportButton(ref ui, playRect, playSt, playing ? IconId.Pause : IconId.Play,
-            canPlay, 16f, 1.8f, pal, playing ? 0f : 0.5f);
+        DrawSideTransport(ref ui, prevRect, prevSt, IconId.Previous, hasTrack, pal);
         var nextSt = ui.Action(IdNext, nextRect, focusable: false, focusRadius: nextRect.W * 0.5f);
-        DrawTransportButton(ref ui, nextRect, nextSt, IconId.Next, hasTrack, 13f, 1.6f, pal);
+        DrawSideTransport(ref ui, nextRect, nextSt, IconId.Next, hasTrack, pal);
+
+        var playSt = ui.Action(IdPlay, playRect, focusable: false, focusRadius: playRect.W * 0.5f);
+        float radius = playRect.W * 0.5f;
+        if (canPlay)
+        {
+            float hot = playSt.HoverT;
+            float grow = 1.4f * hot - 1.0f * playSt.PressT;
+            var circle = new Rect(playRect.X - grow, playRect.Y - grow,
+                playRect.W + grow * 2f, playRect.H + grow * 2f);
+            ui.Box(circle, new BoxStyle
+            {
+                Fill = pal.Accent.WithAlpha(0.05f + 0.09f * hot),
+                Border = pal.Accent.WithAlpha(0.86f + 0.14f * hot),
+                BorderWidth = 1.7f,
+                Radius = circle.W * 0.5f,
+                Padding = 0f,
+            });
+            Color ink = Color.Lerp(pal.Accent, pal.AccentTo, 0.20f + 0.20f * hot);
+            float iconSize = 15.5f + 0.8f * hot;
+            ui.Icon(playing ? IconId.Pause : IconId.Play,
+                circle.Center(iconSize, iconSize).Offset(playing ? 0f : 0.7f, 0f), ink);
+        }
+        else
+        {
+            ui.Box(playRect, new BoxStyle
+            {
+                Fill = pal.TextMuted.WithAlpha(0.04f),
+                Border = pal.TextMuted.WithAlpha(0.24f),
+                BorderWidth = 1.7f,
+                Radius = radius,
+                Padding = 0f,
+            });
+            ui.Icon(IconId.Play, playRect.Center(14.5f, 14.5f).Offset(0.6f, 0f), pal.TextMuted.WithAlpha(0.42f));
+        }
 
         if (hasTrack && (prevSt.Clicked || prevSt.Activated)) _store.Prev();
         if (canPlay && (playSt.Clicked || playSt.Activated)) _store.TogglePlay();
         if (hasTrack && (nextSt.Clicked || nextSt.Activated)) _store.Next();
     }
 
-    private static void DrawTransportButton(ref Ui ui, in Rect r, in WidgetState st, IconId icon,
-        bool enabled, float iconSize, float stroke, in Palette pal, float offsetX = 0f)
+    private static void DrawSideTransport(ref Ui ui, in Rect r, in WidgetState st, IconId icon,
+        bool enabled, in Palette pal)
     {
-        Color ring = enabled
-            ? Color.Lerp(pal.Accent.WithAlpha(0.78f), pal.Accent, st.HoverT)
-            : pal.TextMuted.WithAlpha(0.35f);
-        Color ink = enabled
-            ? Color.Lerp(pal.Accent.WithAlpha(0.85f), pal.Accent, st.HoverT)
-            : pal.TextMuted.WithAlpha(0.35f);
-        if (enabled && st.HoverT > 0.01f)
-            ui.Box(r, Kit.Fill(pal.AccentSoft.MultiplyAlpha(st.HoverT), r.W * 0.5f));
-        ui.Box(r, new BoxStyle
+        float radius = r.W * 0.5f;
+        if (enabled)
         {
-            Fill = Color.Transparent,
-            Border = ring,
-            BorderWidth = stroke,
-            Radius = r.W * 0.5f,
-            Padding = 0f,
-        });
-        ui.Icon(icon, r.Center(iconSize, iconSize).Offset(offsetX, st.PressT * 0.6f), ink);
+            float hover = st.HoverT;
+            ui.Box(r, new BoxStyle
+            {
+                Fill = pal.Accent.WithAlpha(0.04f + 0.08f * hover),
+                Border = pal.Accent.WithAlpha(0.82f + 0.18f * hover),
+                BorderWidth = 1.25f,
+                Radius = radius,
+                Padding = 0f,
+            });
+            ui.Icon(icon, r.Center(12.5f, 12.5f).Offset(0f, st.PressT * 0.5f),
+                Color.Lerp(pal.Accent, pal.AccentTo, 0.16f + 0.24f * hover));
+        }
+        else
+        {
+            ui.Box(r, new BoxStyle
+            {
+                Fill = pal.TextMuted.WithAlpha(0.04f),
+                Border = pal.TextMuted.WithAlpha(0.22f),
+                BorderWidth = 1.25f,
+                Radius = radius,
+                Padding = 0f,
+            });
+            ui.Icon(icon, r.Center(12f, 12f), pal.TextMuted.WithAlpha(0.4f));
+        }
     }
 
     private void DrawActions(ref Ui ui, in Layout layout, in Palette pal, PlayerState player, bool hasTrack)
     {
         var likeRect = layout.LikeRect;
-        var likeSt = DrawActionBase(ref ui, IdLike, likeRect, pal);
+        var likeSt = ui.Action(IdLike, likeRect, focusable: false, focusRadius: 8f);
         bool liked = hasTrack && player.IsLiked(player.Playing);
+        if (liked)
+        {
+            ui.Box(likeRect, new BoxStyle
+            {
+                Fill = pal.Like.WithAlpha(0.12f + 0.06f * likeSt.HoverT),
+                Border = pal.Like.WithAlpha(0.30f + 0.20f * likeSt.HoverT),
+                BorderWidth = 1f,
+                Radius = 8f,
+                Padding = 0f,
+            });
+        }
+        else if (hasTrack && likeSt.HoverT > 0.01f)
+        {
+            ui.Box(likeRect, Kit.Fill(pal.Hover.WithAlpha(0.8f * likeSt.HoverT), 8f));
+        }
         Color likeInk = liked ? pal.Like
-            : hasTrack ? Color.Lerp(pal.TextMuted, pal.Text, likeSt.HoverT)
+            : hasTrack ? Color.Lerp(pal.TextDim, pal.Text, likeSt.HoverT)
             : pal.TextMuted.WithAlpha(0.4f);
         float pop = ui.Anim(_likePopAt, 0.28f);
         float bump = pop < 1f ? MathF.Max(0f, MathF.Sin(MathF.PI * pop)) : 0f;
-        var likeIcon = likeRect.Center(17f, 17f).Offset(0f, likeSt.PressT * 0.6f);
-        if (bump > 0.01f)
+        var likeIcon = likeRect.Center(17f, 17f).Offset(0f, likeSt.PressT * 0.5f);
+        if (hasTrack)
         {
-            using (ui.PushTransform(likeIcon, 1f + 0.16f * bump))
-                ui.Icon(liked ? IconId.LikeFilled : IconId.Like, likeIcon, likeInk);
+            if (bump > 0.01f)
+            {
+                using (ui.PushTransform(likeIcon, 1f + 0.16f * bump))
+                    ui.Icon(liked ? IconId.LikeFilled : IconId.Like, likeIcon, likeInk);
+            }
+            else ui.Icon(liked ? IconId.LikeFilled : IconId.Like, likeIcon, likeInk);
         }
-        else ui.Icon(liked ? IconId.LikeFilled : IconId.Like, likeIcon, likeInk);
+        else ui.Icon(IconId.Like, likeIcon, likeInk);
         if (hasTrack && (likeSt.Clicked || likeSt.Activated))
         {
             _store.ToggleLike(player.Playing);
@@ -623,21 +725,19 @@ internal sealed class MiniPlayer : IWindowApp
         }
 
         bool lyricsOn = _store.MiniLyricsVisible;
-        var lyricSt = DrawActionBase(ref ui, IdLyricButton, layout.LyricBtnRect, pal);
-        Color lyricInk = lyricsOn ? pal.Text : Color.Lerp(pal.TextMuted, pal.Text, lyricSt.HoverT);
+        var lyricSt = DrawToggleAction(ref ui, IdLyricButton, layout.LyricBtnRect, lyricsOn, pal, out Color lyricInk);
         ui.Text("词", layout.LyricBtnRect.Offset(0f, lyricSt.PressT * 0.5f),
-            Kit.Txt(lyricInk, 12f, bold: true, alignX: 0.5f));
+            Kit.Txt(lyricInk, 11.5f, bold: true, alignX: 0.5f));
         if (lyricSt.Clicked || lyricSt.Activated) _store.SetMiniLyricsVisible(!lyricsOn);
 
-        var modeSt = DrawActionBase(ref ui, IdModeButton, layout.ModeRect, pal);
         bool modeActive = player.Mode != PlayMode.Loop;
-        Color modeInk = Color.Lerp(modeActive ? pal.Text : pal.TextMuted, pal.Text, modeSt.HoverT);
-        ui.Icon(Kit.ModeIcon(player.Mode), layout.ModeRect.Center(16f, 16f).Offset(0f, modeSt.PressT * 0.5f), modeInk);
+        var modeSt = DrawToggleAction(ref ui, IdModeButton, layout.ModeRect, modeActive, pal, out Color modeInk);
+        ui.Icon(Kit.ModeIcon(player.Mode), layout.ModeRect.Center(16.5f, 16.5f).Offset(0f, modeSt.PressT * 0.5f), modeInk);
         if (modeSt.Clicked || modeSt.Activated) _store.CycleMode();
 
         var queueSt = DrawActionBase(ref ui, IdQueueButton, layout.QueueRect, pal);
-        ui.Icon(IconId.Queue, layout.QueueRect.Center(17f, 17f).Offset(0f, queueSt.PressT * 0.5f),
-            Color.Lerp(pal.TextMuted, pal.Text, queueSt.HoverT));
+        ui.Icon(IconId.Queue, layout.QueueRect.Center(16.5f, 16.5f).Offset(0f, queueSt.PressT * 0.5f),
+            Color.Lerp(pal.TextDim, pal.Text, queueSt.HoverT));
         if (queueSt.Clicked || queueSt.Activated)
         {
             _optionsOpen = false;
@@ -645,8 +745,7 @@ internal sealed class MiniPlayer : IWindowApp
             _queueShownAt = ui.Now;
         }
 
-        var moreSt = DrawActionBase(ref ui, IdMore, layout.MoreRect, pal);
-        Color moreInk = _optionsOpen ? pal.Accent : Color.Lerp(pal.TextMuted, pal.Text, moreSt.HoverT);
+        var moreSt = DrawToggleAction(ref ui, IdMore, layout.MoreRect, _optionsOpen, pal, out Color moreInk);
         ui.Icon(IconId.More, layout.MoreRect.Center(15f, 15f).Offset(0f, moreSt.PressT * 0.5f), moreInk);
         if (moreSt.Clicked || moreSt.Activated)
         {
@@ -661,9 +760,35 @@ internal sealed class MiniPlayer : IWindowApp
 
     private static WidgetState DrawActionBase(ref Ui ui, int id, in Rect r, in Palette pal)
     {
-        var st = ui.Action(id, r, focusable: false, focusRadius: 7f);
+        var st = ui.Action(id, r, focusable: false, focusRadius: 8f);
         if (st.HoverT > 0.01f)
-            ui.Box(r, Kit.Fill(pal.Hover.WithAlpha(0.65f * st.HoverT), 7f));
+            ui.Box(r, Kit.Fill(pal.Hover.WithAlpha(0.8f * st.HoverT), 8f));
+        return st;
+    }
+
+    private static WidgetState DrawToggleAction(ref Ui ui, int id, in Rect r, bool active, in Palette pal,
+        out Color ink)
+    {
+        var st = ui.Action(id, r, focusable: false, focusRadius: 8f);
+        if (active)
+        {
+            Color accent = pal.Accent;
+            ui.Box(r, new BoxStyle
+            {
+                Fill = accent.WithAlpha(0.12f + 0.07f * st.HoverT),
+                Border = accent.WithAlpha(0.42f + 0.22f * st.HoverT),
+                BorderWidth = 1f,
+                Radius = 8f,
+                Padding = 0f,
+            });
+            ink = Color.Lerp(accent, pal.AccentTo, 0.22f);
+        }
+        else
+        {
+            if (st.HoverT > 0.01f)
+                ui.Box(r, Kit.Fill(pal.Hover.WithAlpha(0.8f * st.HoverT), 8f));
+            ink = Color.Lerp(pal.TextDim, pal.Text, st.HoverT);
+        }
         return st;
     }
 
@@ -696,23 +821,23 @@ internal sealed class MiniPlayer : IWindowApp
 
     private void DrawWindowTools(ref Ui ui, in Layout layout, in Palette pal)
     {
-        var closeSt = ui.Action(IdClose, layout.CloseRect, focusable: false, focusRadius: 5f);
+        var closeSt = ui.Action(IdClose, layout.CloseRect, focusable: false, focusRadius: 6f);
         if (closeSt.HoverT > 0.01f)
-            ui.Box(layout.CloseRect, Kit.Fill(pal.Danger.WithAlpha(0.9f * closeSt.HoverT), 5f));
-        ui.Icon(IconId.Close, layout.CloseRect.Center(11.5f, 11.5f),
-            Color.Lerp(pal.TextMuted, Color.White, closeSt.HoverT));
+            ui.Box(layout.CloseRect, Kit.Fill(pal.Danger.WithAlpha(0.9f * closeSt.HoverT), 6f));
+        ui.Icon(IconId.Close, layout.CloseRect.Center(12f, 12f),
+            Color.Lerp(pal.TextDim, Color.White, closeSt.HoverT));
         if (closeSt.Clicked || closeSt.Activated) _closeMini();
 
-        var restoreSt = ui.Action(IdRestore, layout.RestoreRect, focusable: false, focusRadius: 5f);
+        var restoreSt = ui.Action(IdRestore, layout.RestoreRect, focusable: false, focusRadius: 6f);
         DrawToolButtonBg(ref ui, layout.RestoreRect, restoreSt, false, pal);
-        ui.Icon(IconId.Restore, layout.RestoreRect.Center(11.5f, 11.5f),
-            Color.Lerp(pal.TextMuted, pal.Text, restoreSt.HoverT));
+        ui.Icon(IconId.Restore, layout.RestoreRect.Center(12f, 12f),
+            Color.Lerp(pal.TextDim, pal.Text, restoreSt.HoverT));
         if (restoreSt.Clicked || restoreSt.Activated) _returnToMain();
 
         bool pinned = _store.MiniAlwaysOnTop;
-        var pinSt = ui.Action(IdPin, layout.PinRect, focusable: false, focusRadius: 5f);
+        var pinSt = ui.Action(IdPin, layout.PinRect, focusable: false, focusRadius: 6f);
         DrawToolButtonBg(ref ui, layout.PinRect, pinSt, pinned, pal);
-        Color pinInk = pinned ? pal.Accent : Color.Lerp(pal.TextMuted, pal.Text, pinSt.HoverT);
+        Color pinInk = pinned ? pal.Accent : Color.Lerp(pal.TextDim, pal.Text, pinSt.HoverT);
         DrawPin(ref ui, layout.PinRect.CenterX, layout.PinRect.CenterY, pinInk);
         if (pinSt.Clicked || pinSt.Activated) _store.SetMiniAlwaysOnTop(!pinned);
     }
@@ -721,13 +846,13 @@ internal sealed class MiniPlayer : IWindowApp
     {
         if (active)
         {
-            ui.Box(r, Kit.Fill(pal.AccentSoft, 5f));
+            ui.Box(r, Kit.Fill(pal.AccentSoft, 6f));
             if (st.HoverT > 0.01f)
-                ui.Box(r, Kit.Fill(pal.Accent.WithAlpha(0.07f * st.HoverT), 5f));
+                ui.Box(r, Kit.Fill(pal.Accent.WithAlpha(0.07f * st.HoverT), 6f));
         }
         else if (st.HoverT > 0.01f)
         {
-            ui.Box(r, Kit.Fill(pal.Hover.WithAlpha(st.HoverT), 5f));
+            ui.Box(r, Kit.Fill(pal.Hover.WithAlpha(st.HoverT), 6f));
         }
     }
 
@@ -778,20 +903,20 @@ internal sealed class MiniPlayer : IWindowApp
         float alpha = 0.35f + 0.65f * enter;
         float dy = (1f - enter) * 2f;
         var origRect = new Rect(block.X, block.Y + dy, block.W, block.H);
-        float scale = SpicaKgTheme.ScaleFor(12f);
-        int fit = ui.FitLength(raw, block.W, scale, 0f, bold: true);
+        float scale = SpicaKgTheme.ScaleFor(12.5f);
+        int fit = ui.FitLength(raw, block.W, scale, 0f, bold: false);
         if (fit <= 0) return;
         string text = raw.Length > fit ? raw[..Math.Max(1, fit - 1)] + "…" : raw;
         float cursor = Math.Clamp(player.LyricCursor(idx), 0f, text.Length);
         using (ui.PushOpacity(alpha))
         {
-            ui.Text(text, origRect, Kit.Txt(pal.LyricBase, 12f, bold: true) with { NoWrap = true },
-                cursor, pal.LyricLit, soft: 1f);
+            ui.Text(text, origRect, Kit.Txt(pal.LyricBase, 12.5f) with { NoWrap = true },
+                cursor, pal.LyricLit, soft: 0.75f);
             if (translated)
             {
                 var trans = layout.TransRect;
                 ui.TextFit(line.Translation, new Rect(trans.X, trans.Y + dy, trans.W, trans.H),
-                    Kit.Txt(pal.Trans, 10f));
+                    Kit.Txt(pal.Trans, 10.5f));
             }
         }
     }
@@ -855,8 +980,8 @@ internal sealed class MiniPlayer : IWindowApp
         if (ready && (t > 0.01f || _seekDragging))
         {
             float kx = track.X + track.W * progress;
-            float kr = 2.5f + 1.5f * st.HoverT;
-            ui.FillCircle(kx, cy, kr + 1.5f, pal.Accent);
+            float kr = 2.4f + 0.8f * st.HoverT + 0.2f * st.PressT;
+            ui.FillCircle(kx, cy, kr + 0.9f, pal.Accent);
             ui.FillCircle(kx, cy, kr, pal.Thumb);
         }
     }
@@ -1014,19 +1139,19 @@ internal sealed class MiniPlayer : IWindowApp
             float right = panel.Right - 14f;
             float headY = panel.Y + 10f;
             ui.Text(OptionsTitle, new Rect(left, headY, 100f, 22f),
-                Kit.Txt(pal.TextDim, 11f, bold: true, letterSpacing: .4f));
+                Kit.Txt(pal.Text, 12.5f, bold: true, letterSpacing: .2f));
 
             var closeRect = new Rect(right - 22f, headY, 22f, 22f);
             var closeSt = ui.Action(IdOptionsClose, closeRect, focusable: false, focusRadius: 6f);
             if (closeSt.HoverT > 0.01f)
                 ui.Box(closeRect, Kit.Fill(pal.Hover.WithAlpha(closeSt.HoverT), 6f));
-            ui.Icon(IconId.Close, closeRect.Center(12f, 12f),
-                Color.Lerp(pal.TextMuted, pal.Text, closeSt.HoverT));
+            ui.Icon(IconId.Close, closeRect.Center(13f, 13f),
+                Color.Lerp(pal.TextDim, pal.Text, closeSt.HoverT));
             if (closeSt.Clicked || closeSt.Activated) _optionsOpen = false;
 
             float rowW = right - left;
             float row0Y = panel.Y + 38f;
-            const float LabelW = 44f;
+            const float LabelW = 48f;
             const float LabelGap = 8f;
             float controlX = left + LabelW + LabelGap;
             float controlW = rowW - LabelW - LabelGap;
@@ -1057,14 +1182,14 @@ internal sealed class MiniPlayer : IWindowApp
                 ui.Box(queueRect, Kit.Fill(pal.Hover.WithAlpha(queueSt.HoverT), 8f));
             float qx = queueRect.X + 6f;
             float qcy = queueRect.CenterY;
-            ui.Icon(IconId.Queue, new Rect(qx, qcy - 7f, 14f, 14f),
+            ui.Icon(IconId.Queue, new Rect(qx, qcy - 7.5f, 15f, 15f),
                 Color.Lerp(pal.TextDim, pal.Text, queueSt.HoverT));
-            ui.Text("播放队列", new Rect(qx + 22f, queueRect.Y, 72f, queueRect.H),
-                Kit.Txt(pal.Text, 11f, bold: true));
+            ui.Text("播放队列", new Rect(qx + 23f, queueRect.Y, 72f, queueRect.H),
+                Kit.Txt(pal.Text, 12f, bold: true));
             string countText = player.QueueCount + " 首";
             ui.Text(countText, new Rect(queueRect.Right - 26f - 56f, queueRect.Y, 56f, queueRect.H),
-                Kit.Txt(pal.TextMuted, 10f, alignX: 1f));
-            ui.Icon(IconId.ChevronRight, new Rect(queueRect.Right - 18f, qcy - 6f, 12f, 12f), pal.TextMuted);
+                Kit.Txt(pal.TextDim, 11f, alignX: 1f));
+            ui.Icon(IconId.ChevronRight, new Rect(queueRect.Right - 17f, qcy - 6f, 12f, 12f), pal.TextMuted);
             if (queueSt.Clicked || queueSt.Activated)
             {
                 _optionsOpen = false;
@@ -1076,7 +1201,7 @@ internal sealed class MiniPlayer : IWindowApp
 
     private static void DrawOptionLabel(ref Ui ui, string label, in Rect r, in Palette pal)
     {
-        ui.Text(label, r, Kit.Txt(pal.TextMuted, 10.5f));
+        ui.Text(label, r, Kit.Txt(pal.TextDim, 11.5f));
     }
 
     private static void DrawSegTrack(ref Ui ui, in Rect seg, in Palette pal)
@@ -1125,7 +1250,7 @@ internal sealed class MiniPlayer : IWindowApp
             bool on = mode == playMode;
             DrawSegThumb(ref ui, btn, st, on, pal);
             Color ink = on ? pal.SegSelectedText : Color.Lerp(pal.TextDim, pal.Text, st.HoverT);
-            ui.Icon(Kit.ModeIcon(playMode), btn.Center(13f, 13f), ink);
+            ui.Icon(Kit.ModeIcon(playMode), btn.Center(15f, 15f), ink);
             if (st.Clicked || st.Activated) _store.SetPlayMode(playMode);
         }
     }
@@ -1133,8 +1258,8 @@ internal sealed class MiniPlayer : IWindowApp
     private void DrawBilingualRow(ref Ui ui, in Rect area, in Palette pal)
     {
         var labels = BilingualLabels;
-        float w0 = ui.MeasureText(labels[0], SpicaKgTheme.ScaleFor(10.5f), 0f, bold: true) + 16f;
-        float w1 = ui.MeasureText(labels[1], SpicaKgTheme.ScaleFor(10.5f), 0f, bold: true) + 16f;
+        float w0 = ui.MeasureText(labels[0], SpicaKgTheme.ScaleFor(11.5f), 0f, bold: true) + 16f;
+        float w1 = ui.MeasureText(labels[1], SpicaKgTheme.ScaleFor(11.5f), 0f, bold: true) + 16f;
         var seg = new Rect(area.X, area.Y, 4f + w0 + w1 + 2f, 26f);
         DrawSegTrack(ref ui, seg, pal);
         float x = seg.X + 2f;
@@ -1146,7 +1271,7 @@ internal sealed class MiniPlayer : IWindowApp
             bool on = _store.LyricsTranslation == (i == 1);
             DrawSegThumb(ref ui, btn, st, on, pal);
             Color ink = on ? pal.SegSelectedText : Color.Lerp(pal.TextDim, pal.Text, st.HoverT);
-            ui.Text(labels[i], btn, Kit.Txt(ink, 10.5f, bold: true, alignX: 0.5f));
+            ui.Text(labels[i], btn, Kit.Txt(ink, 11.5f, bold: true, alignX: 0.5f));
             if (st.Clicked || st.Activated) _store.SetLyricsTranslation(i == 1);
             x += w + 2f;
         }
@@ -1160,7 +1285,7 @@ internal sealed class MiniPlayer : IWindowApp
         for (int i = 0; i < 4; i++)
         {
             widths[i] = ui.MeasureText(QualityTier.Label(QualityTier.Ordered[i]),
-                SpicaKgTheme.ScaleFor(10.5f), 0f, bold: true) + 16f;
+                SpicaKgTheme.ScaleFor(11.5f), 0f, bold: true) + 16f;
             total += widths[i] + (i > 0 ? 2f : 0f);
         }
         var seg = new Rect(area.X, area.Y, total, 26f);
@@ -1177,8 +1302,8 @@ internal sealed class MiniPlayer : IWindowApp
             bool locked = !signedIn && tier != QualityTier.Standard;
             DrawSegThumb(ref ui, btn, locked ? default : st, on, pal);
             Color ink = on ? pal.SegSelectedText : Color.Lerp(pal.TextDim, pal.Text, locked ? 0f : st.HoverT);
-            if (locked) ink = ink.WithAlpha(0.42f);
-            ui.Text(QualityTier.Label(tier), btn, Kit.Txt(ink, 10.5f, bold: true, alignX: 0.5f));
+            if (locked) ink = ink.WithAlpha(0.62f);
+            ui.Text(QualityTier.Label(tier), btn, Kit.Txt(ink, 11.5f, bold: true, alignX: 0.5f));
             if (st.Clicked || st.Activated) _store.SetQuality(tier);
             x += w + 2f;
         }
@@ -1188,9 +1313,9 @@ internal sealed class MiniPlayer : IWindowApp
     {
         float cy = area.CenterY;
         ui.Icon(currentVolume <= 0.001f ? IconId.VolumeOff : IconId.Volume,
-            new Rect(area.X, cy - 6.5f, 13f, 13f), pal.TextMuted);
-        float trackX = area.X + 20f;
-        float trackW = MathF.Max(40f, area.W - 20f - 6f - 22f);
+            new Rect(area.X, cy - 7f, 14f, 14f), pal.TextDim);
+        float trackX = area.X + 22f;
+        float trackW = MathF.Max(40f, area.W - 22f - 6f - 26f);
         var hit = new Rect(trackX, cy - 7f, trackW, 14f);
         float value = Math.Clamp(currentVolume, 0f, 1f);
         var st = ui.SliderInput(IdVolume, ref value, hit, focusable: false, step: 0.01f);
@@ -1221,8 +1346,8 @@ internal sealed class MiniPlayer : IWindowApp
             ui.FillCircle(kx, cy, kr, pal.Thumb);
         }
         ui.Text(MathF.Round(value * 100f).ToString("0"),
-            new Rect(area.Right - 20f, area.Y, 20f, area.H),
-            Kit.Txt(pal.TextMuted, 10f, alignX: 1f));
+            new Rect(area.Right - 26f, area.Y, 26f, area.H),
+            Kit.Txt(pal.TextDim, 11f, alignX: 1f));
     }
 
     private void ResolveImages(string coverKey, bool requestLarge)
@@ -1262,9 +1387,13 @@ internal sealed class MiniPlayer : IWindowApp
         public Color LyricBase { get; init; }
         public Color LyricLit { get; init; }
         public Color Trans { get; init; }
-        public Color CardFill { get; init; }
+        public Color CardTop { get; init; }
+        public Color CardBottom { get; init; }
         public Color CardBorder { get; init; }
+        public Color CardRim { get; init; }
+        public Color CardGlow { get; init; }
         public Color Shadow { get; init; }
+        public Color ShadowTight { get; init; }
         public Color CoverBorder { get; init; }
         public Color CoverChip { get; init; }
         public Color PlaceholderA { get; init; }
@@ -1288,7 +1417,10 @@ internal sealed class MiniPlayer : IWindowApp
     {
         bool light = ColorTone.IsLight(theme.Palette.Background);
         Color accent = tok.Accent.Primary;
-        Color shadow = tok.Line.Shadow.WithAlpha(light ? 0.18f : 0.30f);
+        Color accentTo = tok.Accent.GradientTo;
+        Color surfaceAlt = tok.Surface.Alt;
+        Color shadow = light ? new Color(23, 35, 66).WithAlpha(0.22f) : Color.Black.WithAlpha(0.40f);
+        Color shadowTight = light ? new Color(23, 35, 66).WithAlpha(0.11f) : Color.Black.WithAlpha(0.26f);
         return new Palette
         {
             Text = tok.Text.Primary,
@@ -1297,19 +1429,25 @@ internal sealed class MiniPlayer : IWindowApp
             Hover = tok.Nav.HoverBackground,
             Track = theme.App().Player.ProgressTrack,
             Accent = accent,
-            AccentTo = tok.Accent.GradientTo,
+            AccentTo = accentTo,
             AccentSoft = accent.WithAlpha(0.14f),
             Like = tok.Effect.Like,
             Danger = theme.Palette.Danger,
             Thumb = theme.App().Player.Thumb,
-            LyricBase = tok.Text.Primary.WithAlpha(0.42f),
+            LyricBase = tok.Text.Primary.WithAlpha(0.58f),
             LyricLit = tok.Text.Primary,
-            Trans = tok.Text.Secondary.WithAlpha(0.86f),
-            CardFill = light
-                ? tok.Surface.Base
-                : Color.Lerp(tok.Surface.CanvasBottom, Color.Black, 0.22f),
+            Trans = tok.Text.Secondary.WithAlpha(0.92f),
+            CardTop = light
+                ? Color.Lerp(Color.White, surfaceAlt, 0.14f)
+                : Color.Lerp(tok.Surface.Base, Color.Black, 0.34f),
+            CardBottom = light
+                ? Color.Lerp(Color.White, surfaceAlt, 0.58f)
+                : Color.Lerp(tok.Surface.CanvasBottom, Color.Black, 0.26f),
             CardBorder = tok.Effect.GlassRim,
+            CardRim = light ? Color.White.WithAlpha(0.85f) : Color.White.WithAlpha(0.07f),
+            CardGlow = accent.WithAlpha(light ? 0.045f : 0.075f),
             Shadow = shadow,
+            ShadowTight = shadowTight,
             CoverBorder = tok.Effect.GlassRim,
             CoverChip = tok.Effect.Scrim,
             PlaceholderA = tok.Surface.Alt,
