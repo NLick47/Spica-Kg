@@ -1,7 +1,6 @@
 using System;
 using Spica.Abstractions;
 using Spica.Hosting;
-using Spica.Platform;
 using Spica.Runtime;
 using Spica.Text;
 using Spica.Widgets;
@@ -95,7 +94,6 @@ internal sealed class DesktopLyrics : IWindowApp
     {
         ResetInteraction();
         _window = window;
-        window.SetHitTest(Hit);
 
         var bounds = window.UsableBounds;
         var metrics = SpicaKgTheme.DesktopLyric.MetricsFor(_store.DesktopLyricsFontSize);
@@ -149,13 +147,6 @@ internal sealed class DesktopLyrics : IWindowApp
         _controls = default;
         _unlockPill = default;
         _unlockHit = default;
-    }
-
-    private WindowHit Hit(int x, int y)
-    {
-        if (_locked) return WindowHit.Normal;
-        if (_controls.W > 0f && _controls.Contains(x, y)) return WindowHit.Normal;
-        return OverLyrics(x, y) ? WindowHit.Draggable : WindowHit.Normal;
     }
 
     private bool OverLyrics(float x, float y)
@@ -385,6 +376,44 @@ internal sealed class DesktopLyrics : IWindowApp
         }
 
         DrawControls(ref ui, s, w, h);
+        if (!_locked)
+        {
+            for (int i = 0; i < _lyricHitCount; i++)
+                AddDragRegion(ref ui, _lyricHits[i]);
+        }
+    }
+
+    private void AddDragRegion(ref Ui ui, in Rect hit)
+    {
+        var cut = _controls;
+        if (cut.IsEmpty || Rect.Intersect(hit, cut).IsEmpty)
+        {
+            ui.DragRegion(hit);
+            return;
+        }
+        if (hit.Y < cut.Y)
+        {
+            float bottom = MathF.Min(hit.Bottom, cut.Y);
+            if (bottom > hit.Y) ui.DragRegion(new Rect(hit.X, hit.Y, hit.W, bottom - hit.Y));
+        }
+        if (hit.Bottom > cut.Bottom)
+        {
+            float top = MathF.Max(hit.Y, cut.Bottom);
+            if (hit.Bottom > top) ui.DragRegion(new Rect(hit.X, top, hit.W, hit.Bottom - top));
+        }
+        float midTop = MathF.Max(hit.Y, cut.Y);
+        float midBottom = MathF.Min(hit.Bottom, cut.Bottom);
+        if (midBottom <= midTop) return;
+        if (hit.X < cut.X)
+        {
+            float right = MathF.Min(hit.Right, cut.X);
+            if (right > hit.X) ui.DragRegion(new Rect(hit.X, midTop, right - hit.X, midBottom - midTop));
+        }
+        if (hit.Right > cut.Right)
+        {
+            float left = MathF.Max(hit.X, cut.Right);
+            if (hit.Right > left) ui.DragRegion(new Rect(left, midTop, hit.Right - left, midBottom - midTop));
+        }
     }
 
     private void AddLyricHit(in Rect r, float textWidth, float zoom)

@@ -82,8 +82,6 @@ internal sealed class MiniPlayer : IWindowApp
     private readonly string? _shotPath;
     private readonly ImageSlot _coverSlot = new();
     private readonly ImageSlot[] _thumbSlots = [new(), new()];
-    private readonly Rect[] _hits = new Rect[16];
-    private int _hitCount;
 
     private SecondaryWindow? _window;
     private ImageStore? _imageStore;
@@ -128,7 +126,6 @@ internal sealed class MiniPlayer : IWindowApp
         _window = window;
         _imageStore = window.ImageStore;
         ResetUiState();
-        window.SetHitTest(Hit);
         PlaceInitial(window);
     }
 
@@ -163,7 +160,6 @@ internal sealed class MiniPlayer : IWindowApp
 
     private void ResetUiState()
     {
-        _hitCount = 0;
         _layout = default;
         _geometryInit = false;
         _lastCardH = 0f;
@@ -498,43 +494,10 @@ internal sealed class MiniPlayer : IWindowApp
         if (duration > 0f) _store.Seek(progress * duration);
     }
 
-    private WindowHit Hit(int x, int y)
-    {
-        if (_window is null || !_geometryInit || _optionsOpen || _queueOpen) return WindowHit.Normal;
-        if (!_layout.Card.Contains(x, y)) return WindowHit.Normal;
-        for (int i = 0; i < _hitCount; i++)
-            if (_hits[i].Contains(x, y)) return WindowHit.Normal;
-        return WindowHit.Draggable;
-    }
-
-    private void ResetHits()
-    {
-        _hitCount = 0;
-        AddHit(_layout.Cover);
-        AddHit(_layout.SeekHit);
-        AddHit(_layout.PrevRect);
-        AddHit(_layout.PlayRect);
-        AddHit(_layout.NextRect);
-        AddHit(_layout.CloseRect);
-        AddHit(_layout.RestoreRect);
-        AddHit(_layout.PinRect);
-        AddHit(_layout.LikeRect);
-        AddHit(_layout.LyricBtnRect);
-        AddHit(_layout.ModeRect);
-        AddHit(_layout.QueueRect);
-        AddHit(_layout.MoreRect);
-    }
-
-    private void AddHit(in Rect r)
-    {
-        if (_hitCount < _hits.Length) _hits[_hitCount++] = r;
-    }
-
     public void Draw(ref Ui ui)
     {
         if (_window is null || _layout.WindowW <= 0f) return;
         var layout = _layout;
-        ResetHits();
         var player = _store.Player;
         bool hasTrack = player.Playing >= 0;
         Song? song = hasTrack ? player.Current : null;
@@ -552,6 +515,7 @@ internal sealed class MiniPlayer : IWindowApp
         {
             DrawFrameShadowAndCard(ref ui, layout, pal, coverSrc);
             if (showOptions) DrawOptions(ref ui, layout, pal, player);
+            if (!_optionsOpen && !_queueOpen) ui.DragRegion(layout.Card);
             if (_toastText.Length > 0)
             {
                 ui.Toast(_toastText);
@@ -611,6 +575,9 @@ internal sealed class MiniPlayer : IWindowApp
         }
         else
         {
+            ui.InteractiveRegion(layout.PrevRect);
+            ui.InteractiveRegion(layout.PlayRect);
+            ui.InteractiveRegion(layout.NextRect);
             ui.TextFit(title, layout.TitleRect, Kit.Txt(pal.Text, 13.5f, bold: true));
             ui.TextFit(artist, layout.MetaRect, Kit.Txt(pal.TextDim, 11.5f));
             if (_store.MiniLyricsVisible)
@@ -983,6 +950,7 @@ internal sealed class MiniPlayer : IWindowApp
         }
         else
         {
+            ui.InteractiveRegion(layout.SeekHit);
             CommitOpenSeek();
         }
 
