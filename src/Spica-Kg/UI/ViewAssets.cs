@@ -16,7 +16,7 @@ internal sealed class ViewAssets
     private const int SmTarget = 128;
     private const int AvatarTarget = 96;
 
-    private readonly ImageStore _store;
+    private ImageStore _store;
     private readonly Dictionary<string, string> _pathLg = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> _pathMd = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> _pathSm = new(StringComparer.Ordinal);
@@ -35,15 +35,22 @@ internal sealed class ViewAssets
 
     public void ReleaseAllCovers()
     {
-        ReleaseAll(_lg);
-        ReleaseAll(_md);
-        ReleaseAll(_sm);
-        ReleaseAll(_avatar);
+        ReleaseHandles();
         _pathLg.Clear();
         _pathMd.Clear();
         _pathSm.Clear();
         _pathAvatar.Clear();
     }
+
+    public void ReleaseHandles()
+    {
+        ReleaseAll(_lg);
+        ReleaseAll(_md);
+        ReleaseAll(_sm);
+        ReleaseAll(_avatar);
+    }
+
+    public void Rebind(ImageStore store) => _store = store;
 
     private void ReleaseAll(Dictionary<string, ImageHandle> handles)
     {

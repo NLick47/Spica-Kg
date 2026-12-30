@@ -262,7 +262,7 @@ internal sealed partial class SpicaKgApp : IHostedApp
         UpdateHiddenReclaim();
         UpdateMediaSessionState();
 
-        if (_trace && frame.Index % 20 == 0 && _services is { } s)
+        if (_trace && frame.Index % 20 == 0 && _services is { IsMainWindowSuspended: false } s)
         {
             Console.WriteLine($"[trace] frame={frame.Index} " +
                               $"glyphRows={s.Renderer.Atlas.GlyphRegionUsedHeight} " +
@@ -273,6 +273,18 @@ internal sealed partial class SpicaKgApp : IHostedApp
                               $"ws={Environment.WorkingSet / 1048576}MB " +
                               $"cache={s.ImageDecodeCache.Bytes / 1048576}MB");
         }
+    }
+
+    public void Suspend()
+    {
+        _pendingTransition?.Dispose();
+        _pendingTransition = null;
+        _assets.ReleaseHandles();
+    }
+
+    public void Resume()
+    {
+        if (_services is not null) _assets.Rebind(_services.ImageStore);
     }
 
     public void Draw(ref Ui ui) => _view.Draw(ref ui);

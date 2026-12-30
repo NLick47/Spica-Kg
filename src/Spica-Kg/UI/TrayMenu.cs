@@ -84,6 +84,17 @@ internal sealed class TrayMenu : IWindowApp
         _imageStore = window.ImageStore;
     }
 
+    public void Suspend()
+    {
+        ReleaseCover();
+        _imageStore = null;
+    }
+
+    public void Resume()
+    {
+        _imageStore = _window?.ImageStore;
+    }
+
     public void Detach()
     {
         ReleaseCover();
@@ -96,6 +107,11 @@ internal sealed class TrayMenu : IWindowApp
         _pendingOpen = true;
         _openX = screenX;
         _openY = screenY;
+        if (_window is { } window)
+        {
+            window.Resume();
+            window.Visible = true;
+        }
     }
 
     private void Close()

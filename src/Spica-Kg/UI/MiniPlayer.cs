@@ -132,6 +132,25 @@ internal sealed class MiniPlayer : IWindowApp
         PlaceInitial(window);
     }
 
+    public void Suspend()
+    {
+        CommitOpenSeek();
+        ReleaseImages();
+        PersistPosition();
+        _imageStore = null;
+        _geometryInit = false;
+        _appliedW = _appliedH = 0;
+        _appliedWinX = _appliedWinY = 0;
+    }
+
+    public void Resume()
+    {
+        _imageStore = _window?.ImageStore;
+        _geometryInit = false;
+        _appliedW = _appliedH = 0;
+        _appliedWinX = _appliedWinY = 0;
+    }
+
     public void Detach()
     {
         CommitOpenSeek();
@@ -454,6 +473,8 @@ internal sealed class MiniPlayer : IWindowApp
 
         SyncGeometry(window, frame);
         window.Visible = true;
+        if (player.Loading) frame.Context.RequestWakeAt(frame.Now + 1.0 / 30.0);
+        else if (player.IsPlaying) frame.Context.RequestWakeAt(frame.Now + 1.0 / 20.0);
         _frames++;
 
         if (_shotPath is not null && !_shotCaptured

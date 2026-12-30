@@ -68,6 +68,7 @@ internal sealed partial class SpicaKgApp
         }
         _miniActive = false;
         CloseMiniWindow();
+        if (_services is not null && !_services.Window.Visible) OnMainWindowHidden();
     }
 
     private void ToggleMiniMode()
@@ -86,7 +87,10 @@ internal sealed partial class SpicaKgApp
             return;
         }
         if (_miniWindow is not null && _miniWindowOnTop != _store.MiniAlwaysOnTop)
-            CloseMiniWindow();
+        {
+            _miniWindowOnTop = _store.MiniAlwaysOnTop;
+            _miniWindow.SetAlwaysOnTop(_miniWindowOnTop);
+        }
         EnsureMiniWindow();
     }
 

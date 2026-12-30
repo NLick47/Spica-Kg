@@ -249,6 +249,7 @@ internal sealed class DesktopLyrics : IWindowApp
         }
 
         if (_shotPath is not null && window.Visible && _settled && ++_settledFrames == 3) window.Capture(_shotPath);
+        if (show && player.IsPlaying) frame.Context.RequestWakeAt(frame.Now + 1.0 / 20.0);
     }
 
     private void ApplyFontSize(SecondaryWindow window, float fontSize)

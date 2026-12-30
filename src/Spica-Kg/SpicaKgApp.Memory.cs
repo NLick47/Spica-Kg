@@ -7,7 +7,6 @@ namespace SpicaKg;
 
 internal sealed partial class SpicaKgApp
 {
-    private const int HiddenDecodeCacheBudgetBytes = 8 * 1024 * 1024;
     private const int HiddenReclaimDelayMs = 2000;
 
     private SecondaryWindow? _lyricsWindow;
@@ -35,6 +34,11 @@ internal sealed partial class SpicaKgApp
             }, _lyrics);
             _lyricsWindow = window;
         }
+        else if (want && _lyricsWindow is { IsSuspended: true } suspendedLyrics)
+        {
+            suspendedLyrics.Resume();
+            _services.RequestFrame();
+        }
         else if (!want && _lyricsWindow is not null)
         {
             _lyricsWindow.Dispose();
@@ -49,8 +53,9 @@ internal sealed partial class SpicaKgApp
         _pendingTransition?.Dispose();
         _pendingTransition = null;
         _view.OnHidden();
-        int releasedCovers = _assets.TrimUnusedSince(_services.ImageStore.CurrentFrame);
-        _services.ImageDecodeCache.TrimTo(HiddenDecodeCacheBudgetBytes);
+        int releasedCovers = _services.IsMainWindowSuspended
+            ? 0
+            : _assets.TrimUnusedSince(_services.ImageStore.CurrentFrame);
         EnsureDesktopLyricsWindow();
         if (_trace)
         {
